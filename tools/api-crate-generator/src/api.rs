@@ -277,9 +277,9 @@ pub enum Exception {
     ///
     /// Anything else is refused as E_FAIL and what was made is given back.
     OneOf { method: &'static str, value: &'static str, list: &'static str, default: &'static [i32] },
-    /// `method`'s description `param` meets `rule` (lengths.rs: the ranges the header states for it).
+    /// `method`'s description `param` meets `rule`, a function of the direct crate by its path (lengths.rs: the ranges the header states for it).
     ///
-    /// Both glues refuse it with E_INVALIDARG before either side sees it.
+    /// Both glues refuse any other, with E_INVALIDARG where the method has a status, before either side sees it.
     Checked { method: &'static str, param: &'static str, rule: &'static str },
     /// `method`'s count `count` is at most `most`, or is the header's `keep` value, which keeps what is bound.
     ///
@@ -596,11 +596,11 @@ const DIRECT3D_11_EXCEPTIONS: &[Exception] = &[
     // The ranges d3d11.h states for a description: a resource of at most the largest resource's bytes, sides and
     // slices within D3D11_REQ_TEXTURE*_DIMENSION, mips within the full chain, declared usages and flags; a swap
     // chain's buffers within the same sides (SPIKE.md: the defect the fuzzing found).
-    Exception::Checked { method: "ID3D11Device::CreateBuffer", param: "pDesc", rule: "checked_buffer" },
-    Exception::Checked { method: "ID3D11Device::CreateTexture1D", param: "pDesc", rule: "checked_texture_1d" },
-    Exception::Checked { method: "ID3D11Device::CreateTexture2D", param: "pDesc", rule: "checked_texture_2d" },
-    Exception::Checked { method: "ID3D11Device::CreateTexture3D", param: "pDesc", rule: "checked_texture_3d" },
-    Exception::Checked { method: "D3D11CreateDeviceAndSwapChain", param: "pSwapChainDesc", rule: "checked_swap_chain" },
+    Exception::Checked { method: "ID3D11Device::CreateBuffer", param: "pDesc", rule: "lengths::checked_buffer" },
+    Exception::Checked { method: "ID3D11Device::CreateTexture1D", param: "pDesc", rule: "lengths::checked_texture_1d" },
+    Exception::Checked { method: "ID3D11Device::CreateTexture2D", param: "pDesc", rule: "lengths::checked_texture_2d" },
+    Exception::Checked { method: "ID3D11Device::CreateTexture3D", param: "pDesc", rule: "lengths::checked_texture_3d" },
+    Exception::Checked { method: "D3D11CreateDeviceAndSwapChain", param: "pSwapChainDesc", rule: "lengths::checked_swap_chain" },
     // https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11devicechild-getdevice: the device that made
     // the object; https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11device-getimmediatecontext: the
     // device's one immediate context; a class instance's class linkage is the one that made it. Each stays the same for
@@ -930,6 +930,9 @@ const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
         made_by: "ID3D12Device::CreateCommittedResource",
         desc: "pDesc",
     },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_raytracing_acceleration_structure_srv: Location is
+    // "The GPU virtual address of the acceleration structure", which no method of this version makes.
+    Exception::Checked { method: "ID3D12Device::CreateShaderResourceView", param: "pDesc", rule: "addresses::checked_view" },
     // https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map: "ppData: A pointer to a memory block
     // that receives a pointer to the resource data"; "Nested Map calls are supported and are ref-counted. The first call to
     // Map allocates a CPU virtual address range for the resource. The last call to Unmap deallocates" it; a buffer's data is
@@ -1121,6 +1124,8 @@ pub enum Uint64 {
     /// Where the system writes or reads descriptors, carried only as (heap, index) checked against the heap's recorded
     /// description; until then, refused.
     DescriptorAddress,
+    /// A `D3D12_GPU_VIRTUAL_ADDRESS` in a description both glues refuse (a line `Exception::Checked`), so that none crosses.
+    InARefusedDescription,
 }
 
 /// Each UINT64 and SIZE_T of the Direct3D 12 subset's methods and structures, as d3d12.h declares it.
@@ -1154,6 +1159,8 @@ pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("D3D12_HEAP_DESC", "Alignment", Uint64::Number),
     ("D3D12_PLACED_SUBRESOURCE_FOOTPRINT", "Offset", Uint64::Number),
     ("D3D12_BUFFER_SRV", "FirstElement", Uint64::Number),
+    ("D3D12_BUFFER_RTV", "FirstElement", Uint64::Number),
+    ("D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV", "Location", Uint64::InARefusedDescription),
     ("D3D12_BUFFER_UAV", "FirstElement", Uint64::Number),
     ("D3D12_BUFFER_UAV", "CounterOffsetInBytes", Uint64::Number),
     ("ID3D12Fence::GetCompletedValue", crate::cheader::RETURN, Uint64::Number),

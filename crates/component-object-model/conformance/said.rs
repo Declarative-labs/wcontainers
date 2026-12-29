@@ -249,6 +249,8 @@ said! {
     LeftOut,
     #[error("are the types it has here and in the header")]
     TypeOtherwise,
+    #[error("are the addresses of the GPU's it has here and in the header")]
+    AddressOtherwise,
     #[error("is not the integer the enumeration is of")]
     OfAnotherInteger,
     #[error("is a word C writes, and none reads")]

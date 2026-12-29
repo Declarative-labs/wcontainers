@@ -1359,9 +1359,9 @@ impl<'g, 'a> Writer<'g, 'a> {
             let mut found = Vec::new();
             // A descriptor's address is carried by its own line, as (heap, index).
             for param in method.params.iter().filter(|param| self.g.descriptor_of(place, &param.name).is_none()) {
-                uint64s(&self.g.read.records, place, &param.name, &param.ty, &mut seen, &mut found);
+                uint64s(&self.g.read.records, [place, &param.name], &param.ty, None, &mut seen, &mut found);
             }
-            uint64s(&self.g.read.records, place, "return", &method.return_type, &mut seen, &mut found);
+            uint64s(&self.g.read.records, [place, crate::cheader::RETURN], &method.return_type, None, &mut seen, &mut found);
             // A GPU address is carried by its own line, as (resource, offset).
             found.retain(|(owner, field)| self.g.address_of(owner, field).is_none());
             let refused = uint64_refusals(found, crate::api::UINT64_JUDGED);
@@ -1941,7 +1941,7 @@ fn uint64_refusals(found: Vec<(String, String)>, judged: &[(&str, &str, crate::a
     found
         .into_iter()
         .filter_map(|(owner, field)| match judged.iter().find(|(o, f, _)| *o == owner && *f == field) {
-            Some((_, _, crate::api::Uint64::Number)) => None,
+            Some((_, _, crate::api::Uint64::Number | crate::api::Uint64::InARefusedDescription)) => None,
             Some((_, _, crate::api::Uint64::GpuAddress)) => Some(format!("{owner}.{field}: a GPU virtual address, carried only as (resource, offset) checked against the resource's recorded size, a line not yet written")),
             Some((_, _, crate::api::Uint64::DescriptorAddress)) => Some(format!("{owner}.{field}: an address of a descriptor heap's memory, carried only as (heap, index) checked against the heap's recorded description, a line not yet written")),
             None => {
@@ -1955,24 +1955,28 @@ fn uint64_refusals(found: Vec<(String, String)>, judged: &[(&str, &str, crate::a
 /// Finds every UINT64 `ty` reaches among `records`, as (method or structure, parameter or field).
 ///
 /// The type itself (a parameter of `owner` named `name`), what it points at, each element of a fixed array, and the
-/// fields of each structure or union it holds, once per structure (`seen`).
-fn uint64s(records: &BTreeMap<Key, Record>, owner: &str, name: &str, ty: &Type, seen: &mut BTreeSet<String>, found: &mut Vec<(String, String)>) {
+/// fields of each structure or union it holds, once per structure (`seen`). Those of a type `within` declares for itself are its own.
+fn uint64s(records: &BTreeMap<Key, Record>, [owner, name]: [&str; 2], ty: &Type, within: Option<&Record>, seen: &mut BTreeSet<String>, found: &mut Vec<(String, String)>) {
     match ty {
         Type::U64 | Type::I64 | Type::USize | Type::ISize => found.push((owner.to_string(), name.to_string())),
         Type::PtrConst(..) | Type::PtrMut(..) => {
             if let Some((inner, _, _)) = pointee(ty) {
-                uint64s(records, owner, name, inner, seen, found);
+                uint64s(records, [owner, name], inner, within, seen, found);
             }
         }
-        Type::ArrayFixed(inner, _) => uint64s(records, owner, name, inner, seen, found),
+        Type::ArrayFixed(inner, _) => uint64s(records, [owner, name], inner, within, seen, found),
         _ => {
             let Some(record_key) = named(ty) else { return };
+            if let Some(nested) = within.and_then(|within| within.nested.iter().find(|nested| nested.name == record_key.1)) {
+                nested.fields.iter().for_each(|field| uint64s(records, [owner, &field.name], &field.ty, Some(nested), seen, found));
+                return;
+            }
             let Some(record) = records.get(&record_key) else { return };
             if !matches!(record.kind, RecordKind::Struct | RecordKind::Union) || !seen.insert(record_key.1.clone()) {
                 return;
             }
             for field in &record.fields {
-                uint64s(records, &record.name, &field.name, &field.ty, seen, found);
+                uint64s(records, [&record.name, &field.name], &field.ty, Some(record), seen, found);
             }
         }
     }
@@ -2101,7 +2105,7 @@ mod uint64_tests {
         use windows_metadata::Type;
         let mut seen = BTreeSet::new();
         let mut found = Vec::new();
-        super::uint64s(&BTreeMap::new(), "M", "p", &Type::ArrayFixed(Box::new(Type::U64), 4), &mut seen, &mut found);
+        super::uint64s(&BTreeMap::new(), ["M", "p"], &Type::ArrayFixed(Box::new(Type::U64), 4), None, &mut seen, &mut found);
         assert_eq!(found, vec![("M".to_string(), "p".to_string())]);
     }
 
@@ -2120,8 +2124,8 @@ mod uint64_tests {
         let unmap = read.interfaces[&("Windows.Win32.Graphics.Direct3D12".to_string(), "ID3D12Resource".to_string())].methods.iter().find(|m| m.name == "Unmap").expect("Unmap");
         let range = &unmap.params.iter().find(|p| p.name == "pWrittenRange").expect("pWrittenRange").ty;
         let mut found = Vec::new();
-        super::uint64s(&read.records, "M", "p", range, &mut seen, &mut found);
-        super::uint64s(&read.records, "M", "p", range, &mut seen, &mut found);
+        super::uint64s(&read.records, ["M", "p"], range, None, &mut seen, &mut found);
+        super::uint64s(&read.records, ["M", "p"], range, None, &mut seen, &mut found);
         assert_eq!(found, vec![("D3D12_RANGE".to_string(), "Begin".to_string()), ("D3D12_RANGE".to_string(), "End".to_string())]);
     }
 }
@@ -2927,14 +2931,15 @@ mod made_up_tests {
     ///
     /// The UINT64 is a parameter, or a field of a structure the method points at or returns, and is named once.
     ///
-    /// Made up: `ID3D12Made::M` taking a UINT64 `Planted` and two pointers to `Made.S`, whose field `Wide` is a UINT64, and
-    /// returning a pointer to `Made.T`, which holds a UINT64 `Long` and an `S`.
+    /// Made up: `ID3D12Made::M` taking a UINT64 `Planted` and two pointers to `Made.S`, whose field `Wide` is a UINT64 and whose union without a
+    /// name holds a UINT64 `Deep`, and returning a pointer to `Made.T`, which holds a UINT64 `Long` and an `S`.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_unjudged_uint64_a_direct3d_12_method_reaches_refuses_it() {
         let made = |read: &mut crate::metadata::Namespaces| {
             let template = template(read);
-            let s = record("Made", "S", RecordKind::Struct, vec![("Wide", Type::U64)], Vec::new());
+            let of_its_own = record("", "_Anonymous_e__Union", RecordKind::Union, vec![("Deep", Type::U64)], Vec::new());
+            let s = record("Made", "S", RecordKind::Struct, vec![("Wide", Type::U64), ("Anonymous", named_type(&template, "", "_Anonymous_e__Union"))], vec![of_its_own]);
             let t = record("Made", "T", RecordKind::Struct, vec![("Long", Type::U64), ("Inner", named_type(&template, "Made", "S"))], Vec::new());
             for made in [s, t] {
                 read.records.insert((made.namespace.clone(), made.name.clone()), made);
@@ -2945,7 +2950,7 @@ mod made_up_tests {
             let params = vec![param("Planted", Type::U64, true, false, Vec::new()), param("pS", to("S"), true, false, Vec::new()), param("pAgain", to("S"), true, false, Vec::new())];
             let reaching = Method { return_type: to("T"), ..method("M", params) };
             let unjudged = |owner: &str| format!("{owner}: a UINT64 src/api.rs has not judged an address or a number");
-            assert_eq!(writer.glue_of(&reaching, "ID3D12Made::M").err(), Some([unjudged("ID3D12Made::M.Planted"), unjudged("S.Wide"), unjudged("T.Long")].join("; ")));
+            assert_eq!(writer.glue_of(&reaching, "ID3D12Made::M").err(), Some([unjudged("ID3D12Made::M.Planted"), unjudged("S.Wide"), unjudged("S.Deep"), unjudged("T.Long")].join("; ")));
         });
     }
 

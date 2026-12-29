@@ -352,14 +352,14 @@ impl Writer<'_, '_> {
                         // A description the header's ranges judge (an exception line) is judged as soon as it is read, so
                         // that nothing it counts is read past those ranges.
                         if let Some(rule) = self.g.checked_rule(place, metadata) {
-                            let _ = writeln!(inner, "            if {name}.as_ref().is_some_and(|value| !crate::lengths::{rule}(value)) {{ return {}; }}", refusal(status));
+                            let _ = writeln!(inner, "            if {name}.as_ref().is_some_and(|value| !crate::{rule}(value)) {{ return {}; }}", refusal(status));
                             judged_early.push(name.clone());
                         }
                         args.push(format!("{name}.as_ref()"));
                     } else {
                         let _ = writeln!(inner, "            let {name} = {};", fail(name, INVALID_ARGUMENT));
                         if let Some(rule) = self.g.checked_rule(place, metadata) {
-                            let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {}; }}", refusal(status));
+                            let _ = writeln!(inner, "            if !crate::{rule}(&{name}) {{ return {}; }}", refusal(status));
                             judged_early.push(name.clone());
                         }
                         args.push(format!("&{name}"));
@@ -1544,6 +1544,9 @@ fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> String {
     format!("    pub {}: {},\n", slot.name, writer.fn_type(glued, true))
 }
 
+/// How the path of a rule of lengths.rs starts, which only a crate with such a rule holds.
+const LENGTHS_RULES: &str = "lengths::";
+
 pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
     writer.current.set(api);
@@ -1968,7 +1971,10 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     serving.push_str(&exports_fn);
     serving.push_str(&serve);
     let abi_text = format!("//! {HEADER}\n//!\n//! The C tables of this API's interfaces, and its library's exports.\n\nuse wcontainers_component_object_model_direct::{{Interface, Raw, UnknownTable}};\n\n{abi}{library}");
-    let has_lengths = spec.exceptions.iter().any(|e| matches!(e, Exception::InitialData { .. } | Exception::Lent { .. } | Exception::Checked { .. }));
+    let has_lengths = spec.exceptions.iter().any(|e| match e {
+        Exception::Checked { rule, .. } => rule.starts_with(LENGTHS_RULES),
+        e => matches!(e, Exception::InitialData { .. } | Exception::Lent { .. }),
+    });
     // The rules, and the reference they are tested against (templates/direct3d-11-direct/lengths_reference.rs).
     let lengths_module = if has_lengths { "#[path = \"lengths.rs\"]\nmod lengths;\n#[cfg(test)]\n#[path = \"lengths_reference.rs\"]\nmod lengths_reference;\n#[cfg(test)]\n#[path = \"lengths_tests.rs\"]\nmod lengths_tests;\n" } else { "" };
     // Direct3D 12's descriptor rules (templates/direct3d-12-direct/descriptors.rs), the (heap, index) line's.

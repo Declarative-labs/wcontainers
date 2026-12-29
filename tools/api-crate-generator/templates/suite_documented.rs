@@ -280,6 +280,7 @@ pub fn facts_differing(aliases: &[&str], entries: &[&[Entry<'_>]], layouts: &[&[
     unused.iter().for_each(|(of, name)| found.say(name, of.text(), Said::OfNothingHere));
     found.0.extend(headers.left_out(&here).0);
     found.0.extend(headers.types_differing(&here, &types).0);
+    found.0.extend(headers.addresses_differing(&here).0);
     let tested = aliases.last().unwrap_or(&"");
     differences_from(found, &[named_of(OTHER_THAN_THE_HEADERS, tested), declared_otherwise(tested)].concat())
 }

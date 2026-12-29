@@ -162,6 +162,7 @@ pub(crate) const OTHER_THAN_THE_HEADERS: &[(&[&str], Shortage<'static>, &str)] =
     (COMMANDS, ("D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MAX_VALID", "29 and 26", Said::OtherThanTheHeader), GROWS),
     (COMMANDS, ("D3D12_STATE_SUBOBJECT_TYPE_MAX_VALID", "31 and 13", Said::OtherThanTheHeader), GROWS),
     (COMMANDS, ("D3D_HIGHEST_SHADER_MODEL", "105 and 103", Said::OtherThanTheHeader), GROWS),
+    (COMMANDS, ("D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV.Location", "0 and 1", Said::AddressOtherwise), "both glues refuse the one view that has it: no method served makes an acceleration structure"),
     (COMMANDS, ("ID3D12Device::CreateCommandSignature", "1 and 0", Said::OtherThanTheHeader), OLDER),
     (COMMANDS, ("ID3D12Device::CreateUnorderedAccessView", "1 and 0", Said::OtherThanTheHeader), OLDER),
     (EVERY, ("DXGI_SHARED_RESOURCE_RW", "u32", Said::OfAnotherInteger), "the two access rights a shared resource has are among those of a DWORD (its page: IDXGIResource1::CreateSharedHandle)"),

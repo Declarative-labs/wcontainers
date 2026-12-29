@@ -3229,6 +3229,12 @@ pub(crate) unsafe extern "system" fn device_create_shader_resource_view<V: direc
                     &desc_bytes,
                 )
             });
+            if desc
+                .as_ref()
+                .is_some_and(|value| !crate::addresses::checked_view(value))
+            {
+                return None;
+            }
             let call_device = crate::heaps::identity_of(&found);
             let dest_descriptor_found =
                 usize::try_from(dest_descriptor).ok().and_then(|address| {

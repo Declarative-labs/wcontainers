@@ -30,8 +30,8 @@ use core::ptr::null_mut;
 use wcontainers_component_object_model::structures::Guid;
 use wcontainers_component_object_model_direct::{Raw, guid_bytes};
 use wcontainers_direct3d_12::constants as ids;
-use wcontainers_direct3d_12::enumerations::{CommandListType, DescriptorHeapFlags, DescriptorHeapType};
-use wcontainers_direct3d_12::structures::{DescriptorHeapDesc, IndexBufferView, StreamOutputBufferView, VertexBufferView};
+use wcontainers_direct3d_12::enumerations::{BufferSrvFlags, CommandListType, DescriptorHeapFlags, DescriptorHeapType, SrvDimension};
+use wcontainers_direct3d_12::structures::{self, DescriptorHeapDesc, IndexBufferView, StreamOutputBufferView, VertexBufferView};
 use wcontainers_direct3d_12::{Descriptor, Device as _, Direct3D12 as _, GpuAddress, GraphicsCommandList as _, UnknownObject};
 use wcontainers_direct3d_12_direct::{Library, SystemDescriptorHeap, SystemDevice, SystemDirect3D12, SystemGraphicsCommandList, SystemResource, buffers_ranged, exports, heaps_numbered};
 use wcontainers_direct3d_12_recorder::{Recorder, answer_next, arguments_logged, arguments_since, calls, during_next, live};
@@ -61,6 +61,7 @@ unsafe extern "C" {
     fn desc_increment_as(device: Raw, this: Raw, heap_type: i32) -> u32;
     fn desc_create_rtv(device: Raw, handle: u64);
     fn desc_create_srv(device: Raw, handle: u64);
+    fn desc_create_srv_described(device: Raw, dimension: i32, location: u64, handle: u64);
     fn desc_create_list(device: Raw, allocator_riid: *const u8, list_riid: *const u8, allocator: *mut Raw, list: *mut Raw) -> i32;
     fn desc_create_by_allocator(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
     fn desc_create_list_with(device: Raw, allocator: Raw, list_riid: *const u8, list: *mut Raw) -> i32;
@@ -765,6 +766,47 @@ fn received_by_the_system(call: impl FnOnce()) -> Vec<u64> {
 
 fn d(heap: &SystemDescriptorHeap<SystemDirect3D12>, index: u32) -> Descriptor<'_, SystemDirect3D12> {
     Descriptor { heap, index }
+}
+
+/// Returns a view's description of the dimension `dimension`, whose every member is zeros.
+fn view_of(dimension: SrvDimension) -> structures::ShaderResourceViewDesc {
+    let anonymous = structures::ShaderResourceViewDescAnonymous {
+        buffer: structures::BufferSrv { first_element: 0, num_elements: 0, structure_byte_stride: 0, flags: BufferSrvFlags(0) },
+        texture_1d: structures::Tex1DSrv { most_detailed_mip: 0, mip_levels: 0, resource_min_lod_clamp: 0.0 },
+        texture_1d_array: structures::Tex1DArraySrv { most_detailed_mip: 0, mip_levels: 0, first_array_slice: 0, array_size: 0, resource_min_lod_clamp: 0.0 },
+        texture_2d: structures::Tex2DSrv { most_detailed_mip: 0, mip_levels: 0, plane_slice: 0, resource_min_lod_clamp: 0.0 },
+        texture_2d_array: structures::Tex2DArraySrv { most_detailed_mip: 0, mip_levels: 0, first_array_slice: 0, array_size: 0, plane_slice: 0, resource_min_lod_clamp: 0.0 },
+        texture_2dms: structures::Tex2DmsSrv { unused_field_nothing_to_define: 0 },
+        texture_2dms_array: structures::Tex2DmsArraySrv { first_array_slice: 0, array_size: 0 },
+        texture_3d: structures::Tex3DSrv { most_detailed_mip: 0, mip_levels: 0, resource_min_lod_clamp: 0.0 },
+        texture_cube: structures::TexcubeSrv { most_detailed_mip: 0, mip_levels: 0, resource_min_lod_clamp: 0.0 },
+        texture_cube_array: structures::TexcubeArraySrv { most_detailed_mip: 0, mip_levels: 0, first_2d_array_face: 0, num_cubes: 0, resource_min_lod_clamp: 0.0 },
+        raytracing_acceleration_structure: structures::RaytracingAccelerationStructureSrv { location: 0 },
+    };
+    structures::ShaderResourceViewDesc { format: wcontainers_directx_graphics_infrastructure::enumerations::Format(0), view_dimension: dimension, shader4_component_mapping: 0, anonymous }
+}
+
+/// A view of an acceleration structure holds an address of the GPU's, which would cross as a number: no glue passes one on, and each passes every other.
+///
+/// (<https://learn.microsoft.com/windows/win32/api/d3d12/ne-d3d12-d3d12_srv_dimension>, whose twelve values are 0 to 11, the last of such a structure.)
+#[test]
+fn a_view_that_holds_an_address_is_refused_by_both_glues() {
+    const OF_AN_ADDRESS: i32 = 11;
+    let served = Served::new();
+    let device = served.device();
+    let at = start(heap(device, CBV_SRV_UAV, 2, 7013));
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as `create_rtv`.
+    let described = |dimension| received_by_the_implementation(|| unsafe { desc_create_srv_described(device, dimension, 0x1_0000, at) });
+    let api = system();
+    let system_device = system_device(&api);
+    let heap = system_heap(&system_device, CBV_SRV_UAV, 2);
+    for dimension in 0..=OF_AN_ADDRESS + 1 {
+        let is_passed = usize::from(dimension != OF_AN_ADDRESS);
+        assert_eq!(described(dimension).len(), is_passed, "served, {dimension}");
+        let received = received_by_the_system(|| system_device.create_shader_resource_view(None, Some(&view_of(SrvDimension(dimension))), d(&heap, 0)));
+        assert_eq!(received, vec![heap_start(&heap); is_passed], "called, {dimension}");
+    }
 }
 
 #[test]

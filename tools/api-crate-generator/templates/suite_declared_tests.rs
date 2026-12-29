@@ -199,6 +199,19 @@ fn what_no_list_has_is_told_by_its_list() {
     assert_eq!(fields, ["field D3DMORE.in", "field D3DVECTOR.x", "field D3D_SHADER_MACRO.More"]);
 }
 
+#[test]
+fn an_address_said_to_be_a_number_is_told() {
+    let text = |ty: &str| format!("struct ID3D12GraphicsCommandListVtbl {{ void (*SetGraphicsRootConstantBufferView)(ID3D12GraphicsCommandList *This, UINT index, {ty} address); void (*More)({ty} address); }}; struct D3D12_STREAM_OUTPUT_BUFFER_VIEW {{ {ty} BufferLocation; UINT64 SizeInBytes; UINT64 BufferFilledSizeLocation; }};");
+    let told = |ty: &str| {
+        let entries = [("ID3D12GraphicsCommandList", "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView", 0)];
+        let here = Here { aliases: &["direct3d_12"], entries: &[&entries], layouts: &[&[("D3D12_STREAM_OUTPUT_BUFFER_VIEW", [24, 8], &[])]] };
+        Declared::read(&text(ty)).addresses_differing(&here).0.iter().map(|finding| format!("{} {}", finding.place, finding.part)).collect::<Vec<_>>()
+    };
+    let filled = "D3D12_STREAM_OUTPUT_BUFFER_VIEW.BufferFilledSizeLocation 1 and 0";
+    assert_eq!(told("D3D12_GPU_VIRTUAL_ADDRESS"), [filled]);
+    assert_eq!(told("UINT64"), [filled, "D3D12_STREAM_OUTPUT_BUFFER_VIEW.BufferLocation 1 and 0", "id3d12graphicscommandlist::setgraphicsrootconstantbufferview 1 and 0"]);
+}
+
 /// Returns what is told of the types `given` for what `text` declares.
 fn types(text: &str, entries: &[&str], given: &[(&str, &str)]) -> Vec<String> {
     let rows: Vec<Entry<'_>> = entries.iter().map(|entry| ("ID3DBlob", *entry, 0)).collect();

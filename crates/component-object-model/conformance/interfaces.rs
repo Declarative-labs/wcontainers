@@ -217,13 +217,31 @@ pub(crate) fn constants_of(alias: &str) -> Vec<Constant<'static>> {
 const PUBLIC_TYPE: &str = "\npub struct ";
 const OF_A_NUMBER: &str = "(pub ";
 
-/// Returns the types the file `text` declares, each by the name the headers give it, with what stands after its own.
-fn types_in(text: &str) -> impl Iterator<Item = (&str, &str)> {
+/// Returns the types the file `text` declares, each by the name the headers give it, with its own, and what stands after that.
+fn types_in(text: &str) -> impl Iterator<Item = (&str, (&str, &str))> {
     text.split(DOCUMENTED).filter_map(|page| {
         let (documented, rest) = page.split_once('`')?;
         let declared = rest.split_once(PUBLIC_TYPE)?.1;
-        Some((documented, &declared[word_length(declared)..]))
+        Some((documented, declared.split_at(word_length(declared))))
     })
+}
+
+/// Returns the fields of the structure of the APIs `aliases` the headers name `documented`, as its crate has them; none of one that has none.
+pub(crate) fn fields_of<'i>(
+    interfaces: &'i Interfaces,
+    aliases: &[&str],
+    documented: &str,
+) -> &'i [(String, Type)] {
+    let of_the_apis = SOURCES.iter().filter(|(alias, _)| aliases.contains(alias));
+    let own = of_the_apis
+        .flat_map(|(alias, [_, structures, _])| {
+            types_in(structures).map(move |(name, (own, _))| (name, [alias, own].join(PATH)))
+        })
+        .find(|(name, _)| *name == documented);
+    match own.and_then(|(_, own)| interfaces.shapes.get(&own)) {
+        Some(Shape::Fields(fields)) => fields,
+        _ => &[],
+    }
 }
 
 /// Returns the names the headers give the structures of the crate of the API `alias`.
@@ -234,7 +252,7 @@ pub(crate) fn structures_of(alias: &str) -> Vec<&'static str> {
         .map(|(_, [_, structures, _])| *structures);
     texts
         .flat_map(types_in)
-        .filter(|(_, declared)| !declared.starts_with(OF_A_NUMBER))
+        .filter(|(_, (_, declared))| !declared.starts_with(OF_A_NUMBER))
         .map(|(documented, _)| documented)
         .collect()
 }
@@ -247,7 +265,7 @@ pub(crate) fn enumerations_of(alias: &str) -> Vec<(&'static str, &'static str)> 
         .map(|(_, [.., enumerations])| *enumerations);
     texts
         .flat_map(types_in)
-        .filter_map(|(documented, declared)| {
+        .filter_map(|(documented, (_, declared))| {
             Some((
                 documented,
                 declared

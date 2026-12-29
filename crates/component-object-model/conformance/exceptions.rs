@@ -688,6 +688,15 @@ pub(crate) const OTHER_THAN_THE_HEADERS: &[(&[&str], Shortage<'static>, &str)] =
     (
         COMMANDS,
         (
+            "D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV.Location",
+            "0 and 1",
+            Said::AddressOtherwise,
+        ),
+        "both glues refuse the one view that has it: no method served makes an acceleration structure",
+    ),
+    (
+        COMMANDS,
+        (
             "ID3D12Device::CreateCommandSignature",
             "1 and 0",
             Said::OtherThanTheHeader,
