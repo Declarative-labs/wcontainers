@@ -13,6 +13,8 @@
 //!
 //! Pure functions of numbers: no object is reached here.
 
+use wcontainers_direct3d_12 as direct3d_12;
+
 /// Where the serving glue's first buffer starts: above every 32-bit number, so that null or a small number is no address.
 pub(crate) const SERVED_BASE: u64 = 1 << 32;
 
@@ -44,6 +46,16 @@ pub(crate) fn served_range(next: u64, width: u64) -> Option<(u64, u64)> {
     let end = next.checked_add(width)?;
     let after = end.checked_next_multiple_of(SERVED_ALIGNMENT)?;
     Some((next, after))
+}
+
+/// Returns whether a view's description holds no address of the GPU's, which would cross as a number.
+///
+/// That of an acceleration structure does: "The GPU virtual address of the acceleration structure"
+/// (<https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_raytracing_acceleration_structure_srv>).
+pub(crate) fn checked_view(
+    desc: &wcontainers_direct3d_12::structures::ShaderResourceViewDesc,
+) -> bool {
+    desc.view_dimension != wcontainers_direct3d_12::enumerations::D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE
 }
 
 #[cfg(test)]

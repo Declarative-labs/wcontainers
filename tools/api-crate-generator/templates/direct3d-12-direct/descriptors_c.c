@@ -270,6 +270,13 @@ void desc_create_rtv(void *device, uint64_t handle) {
     SLOT(device, 20, void (*)(void *, void *, const void *, uint64_t))(device, NULL, NULL, handle);
 }
 
+/* A view described as d3d12.h lays a D3D12_SHADER_RESOURCE_VIEW_DESC out: its format, dimension and mapping, then 24 bytes of the member the dimension
+ * picks, the first eight an acceleration structure's address. */
+void desc_create_srv_described(void *device, int32_t dimension, uint64_t location, uint64_t handle) {
+    struct { int32_t format, dimension; uint32_t mapping; uint64_t member[3]; } desc = {0, dimension, 5768, {location}};
+    SLOT(device, 18, void (*)(void *, void *, const void *, uint64_t))(device, NULL, &desc, handle);
+}
+
 void desc_create_srv(void *device, uint64_t handle) {
     SLOT(device, 18, void (*)(void *, void *, const void *, uint64_t))(device, NULL, NULL, handle);
 }

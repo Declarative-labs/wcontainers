@@ -7,7 +7,7 @@ use std::iter::Peekable;
 use std::vec::IntoIter;
 
 use super::documented::{Entry, Layout, RETURNED};
-use super::interfaces::{COMMA, CURLY, Constant, GROUPS, IN_PART, PATH, ROUND, SEMICOLON, SQUARE, constants_of, ends_a_word, enumerations_of, every_alias, exports_of, part_of, structures_of, words};
+use super::interfaces::{ADDRESS_PARAMETER, COMMA, CURLY, Constant, GPU_ADDRESS, GROUPS, IN_PART, Interfaces, OPTION, PATH, ROUND, SEMICOLON, SQUARE, Type, alias_of, constants_of, ends_a_word, enumerations_of, every_alias, exports_of, fields_of, interface_of, key, letters, part_of, structures_of, words};
 use super::said::Said;
 use super::whole::Found;
 
@@ -44,6 +44,8 @@ const OF_NO_VALUES: &[&str] = &["Vtbl", "__"];
 const TABLE: &str = OF_NO_VALUES[0];
 /// The integer an enumeration is of whose values the headers pass as an unsigned number.
 const UNSIGNED_INTEGER: &str = "u32";
+/// The headers' name of an address of the GPU's, which is a number to C.
+const ADDRESS_TO_THE_HEADERS: &str = "D3D12_GPU_VIRTUAL_ADDRESS";
 /// The entries every table starts with, which are COM's.
 const OF_EVERY_TABLE: &[&str] = &["QueryInterface", "AddRef", "Release"];
 
@@ -295,6 +297,11 @@ impl Reader {
     }
 }
 
+/// Returns whether `ty`, as an interface here has it, is an address of the GPU's, or one that may be left out.
+fn is_an_address(ty: &Type) -> bool {
+    matches!(ty, Type::Named(name, given) if name == GPU_ADDRESS || name.ends_with(ADDRESS_PARAMETER) || name == OPTION && given.iter().any(is_an_address))
+}
+
 /// How the headers' names of each API start; none of one that is not here.
 const STARTS: &[(&str, Option<&str>)] = &[("D3D10", None), ("D3D11", Some("direct3d_11")), ("D3D12", Some("direct3d_12")), ("D3D", Some("direct3d_common")), ("DX", Some("directx_graphics_infrastructure"))];
 /// What stands before that in the name of a tag, an interface, an id and a function.
@@ -503,6 +510,29 @@ impl Declared {
             // (The length of an array in a member without a name has the metadata's name for that between the two.)
             (LENGTHS, arrays.map(|(structure, member)| [structure, &last(&member, &IN_PART.to_string())].join(PATH)).collect(), documented(|constant| constant.is_a_length()).iter().filter_map(|name| name.split_once(PATH)).map(|(of, field)| [of, &last(field, PATH)].join(PATH)).collect()),
         ]
+    }
+
+    /// Returns each place where the headers have an address of the GPU's and the crates of `here` a number, or the other way round.
+    ///
+    /// C says nothing of it, to which both are one type. A place is a field, or a method, by how many addresses it takes.
+    pub(crate) fn addresses_differing(&self, here: &Here<'_>) -> Found {
+        let interfaces = Interfaces::of_every_api();
+        let entries: BTreeMap<String, &[Member]> = here.tables().into_iter().flat_map(|table| self.entries_of(table).into_iter().map(move |(entry, function)| (key(table, &entry), function))).collect();
+        let traits = interfaces.traits.iter().filter(|(name, _)| here.has(Some(alias_of(name))));
+        let methods = traits.flat_map(|(name, read)| read.methods.iter().map(move |method| (key(&interface_of(name), &method.name), method))).filter_map(|(place, method)| {
+            let theirs = entries.get(&place)?.iter().skip(1).filter(|member| member.ty == ADDRESS_TO_THE_HEADERS).count();
+            Some((place, method.parameters.iter().filter(|(_, ty)| is_an_address(ty)).count(), theirs))
+        });
+        let fields = here.layouts.iter().copied().flatten().flat_map(|(name, ..)| {
+            let ours = fields_of(&interfaces, here.aliases, name);
+            self.members_of(name).into_iter().filter_map(move |member| {
+                let (_, ty) = ours.iter().find(|(field, _)| letters(field) == letters(&member.name))?;
+                Some((part_of(name, &member.name), usize::from(is_an_address(ty)), usize::from(member.ty == ADDRESS_TO_THE_HEADERS)))
+            })
+        });
+        let mut found = Found::default();
+        methods.chain(fields).filter(|(_, ours, theirs)| ours != theirs).for_each(|(place, ours, theirs)| found.say(&place, &format!("{ours} and {theirs}"), Said::AddressOtherwise));
+        found
     }
 
     /// Returns what is wrong of the types that `given` says the functions and fields of `here` have, each by its documented path.

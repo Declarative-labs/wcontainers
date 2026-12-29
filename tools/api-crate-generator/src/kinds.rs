@@ -1550,6 +1550,34 @@ mod failure_tests {
         assert_eq!(declared, vec![format!("UNLINKED FLAGS JUDGED BY DECLARED VALUES: {place}: with no enumeration only Any (and a row) can judge it")]);
     }
 
+    /// Returns each number of Direct3D and DXGI linked to an enumeration, a method's by its parameter and a structure's by its field, with that enumeration.
+    fn linked(read: &crate::metadata::Namespaces) -> Vec<String> {
+        fn of_record(record: &crate::metadata::Record, found: &mut Vec<String>) {
+            let of_fields = record.fields.iter().filter_map(|field| Some(format!("{}.{}: {}", record.name, field.name, super::associated_enum(&field.attributes)?)));
+            found.extend(of_fields);
+            record.nested.iter().for_each(|nested| of_record(nested, found));
+        }
+        let methods = read.interfaces.values().flat_map(|interface| interface.methods.iter().map(move |method| (super::super::names::path(&interface.name, &method.name), method)));
+        let exports = read.functions.values().map(|export| (export.name.clone(), export));
+        let of_method = |(place, method): (String, &crate::metadata::Method)| method.params.iter().filter_map(|param| Some(format!("{place}({}): {}", param.name, super::associated_enum(&param.attributes)?))).collect::<Vec<_>>();
+        let mut found: Vec<String> = methods.chain(exports).flat_map(of_method).collect();
+        read.records.values().for_each(|record| of_record(record, &mut found));
+        found.retain(|place| ["D3D", "DXGI"].iter().any(|of_graphics| place.trim_start_matches('I').starts_with(of_graphics)));
+        found.sort();
+        found
+    }
+
+    /// Checks that each number linked to an enumeration is linked to the one its page names.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_number_is_of_the_enumeration_its_page_names() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let set = crate::api::SETS.iter().find(|set| set.name == "direct3d-glue").expect("the set");
+        let stated: Vec<&str> = include_str!("../tests/documented-flags.txt").lines().filter(|line| !line.starts_with('#')).collect();
+        assert_eq!(linked(&super::super::read_of(&index, set.apis)), stated);
+    }
+
     /// Checks that a value rule checks its parameter as the parameter's own integer type, whatever its enumeration's is.
     ///
     /// Made up from COM, d3dcommon and DXGI: CreateDXGIFactory2's Flags (a DXGI_CREATE_FACTORY_FLAGS, judged by its

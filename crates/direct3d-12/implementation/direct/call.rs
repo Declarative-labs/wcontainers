@@ -2442,6 +2442,10 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         desc: Option<&direct3d_12::structures::ShaderResourceViewDesc>,
         dest_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
+        // The ranges the header states (an exception line of src/api.rs): refused before the system sees them.
+        if desc.is_some_and(|value| !crate::addresses::checked_view(value)) {
+            return;
+        }
         let resource_raw: Raw = match resource {
             None => null_mut(),
             Some(held) => {

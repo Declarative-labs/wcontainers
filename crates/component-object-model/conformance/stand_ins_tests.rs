@@ -668,6 +668,10 @@ fn stand_ins(said: Said) -> Told {
         Said::OfNothingHere => [&[("I", "I::A", 24), ("I", "I::B", 32)][..], &[("I", "I::A", 24)]].map(entries),
         Said::LeftOut => ["struct D3D_SHADER_MACRO { int Name; };", "struct D3D_SHADER_MORE { int Name; };"].map(|text| declared(text, &[])),
         Said::TypeOtherwise => ["unsigned", "int"].map(|ty| declared(&format!("struct D3D_SHADER_MACRO {{ {ty} Name; }};"), &["C type D3D_SHADER_MACRO.Name=1 unsigned"])),
+        Said::AddressOtherwise => ["D3D12_GPU_VIRTUAL_ADDRESS", "UINT64"].map(|ty| {
+            let text = format!("struct D3D12_INDEX_BUFFER_VIEW {{ {ty} BufferLocation; unsigned SizeInBytes; }};");
+            plain(&documented::facts_differing(&["direct3d_12"], &[], &[&[("D3D12_INDEX_BUFFER_VIEW", [16, 8], &[])]], &text, &[]))
+        }),
         Said::OfAnotherInteger => ["int", "unsigned"].map(|ty| declared(&format!("struct D3D_SHADER_MACRO {{ {ty} Name; }};"), &["C type D3D_SHADER_MACRO.Name=1 D3D_FEATURE_LEVEL"])),
         Said::CountedOtherwise => ["2", "3"].map(|counted| plain(&documented::answered_otherwise("", &["C in IUnknown::Release This=object 8", "C out IUnknown::Release return=2", &format!("C out IUnknown::Release references={counted}")].map(str::to_string)))),
         Said::AnsweredByAnotherStatus => ["0", "1"].map(|status| plain(&documented::answered_otherwise("", &asks("id 1", status, "object 8")))),

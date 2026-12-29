@@ -4423,7 +4423,7 @@ mod exception_pair_tests {
     ///
     /// They are a Mapped line's data, a count's range, a checked description and the members of a list of descriptors.
     /// `ID3D12Resource::Map` lends through `ppData`; `OMSetRenderTargetsAndUnorderedAccessViews` counts `NumRTVs` to 8
-    /// and `NumUAVs` to 64; `CreateBuffer`'s `pDesc` is judged by `checked_buffer`; `OMSetRenderTargets` counts its
+    /// and `NumUAVs` to 64; `CreateBuffer`'s `pDesc` is judged by `lengths::checked_buffer`; `OMSetRenderTargets` counts its
     /// render targets by `NumRenderTargetDescriptors` with the range flag `RTsSingleHandleToDescriptorRange`.
     #[test]
     #[ignore = "needs GAC_WINMD"]
@@ -4438,7 +4438,7 @@ mod exception_pair_tests {
         };
         assert_eq!([most(both, "NumRTVs"), most(both, "NumUAVs"), most("ID3D11DeviceContext::IASetVertexBuffers", "NumUAVs")], [Some(8), Some(64), None]);
         let checked = [("ID3D11Device::CreateBuffer", "pDesc"), ("ID3D11Device::CreateTexture1D", "pDesc"), ("ID3D11Device::CreateBuffer", "pInitialData"), ("ID3D11Device::CreateQuery", "pDesc")].map(|(place, param)| g.checked_rule(place, param));
-        assert_eq!(checked, [Some("checked_buffer"), Some("checked_texture_1d"), None, None]);
+        assert_eq!(checked, [Some("lengths::checked_buffer"), Some("lengths::checked_texture_1d"), None, None]);
         let list = "ID3D12GraphicsCommandList::OMSetRenderTargets";
         let members = [(list, "NumRenderTargetDescriptors"), (list, "RTsSingleHandleToDescriptorRange"), (list, "pDepthStencilDescriptor"), ("ID3D12GraphicsCommandList::ClearRenderTargetView", "NumRenderTargetDescriptors")].map(|(place, param)| g.descriptor_list_member(place, param));
         assert_eq!(members, [Some(ListMember::Count), Some(ListMember::Range), None, None]);

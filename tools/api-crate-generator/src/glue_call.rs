@@ -458,9 +458,9 @@ impl Writer<'_, '_> {
                 let optional = glued.parts.iter().any(|(n, part)| *n == name && matches!(part, Part::StructIn { optional: true, .. }));
                 let _ = writeln!(body, "        // The ranges the header states (an exception line of src/api.rs): refused before the system sees them.");
                 if optional {
-                    let _ = writeln!(body, "        if {name}.is_some_and(|value| !crate::lengths::{rule}(value)) {{ {fail} }}");
+                    let _ = writeln!(body, "        if {name}.is_some_and(|value| !crate::{rule}(value)) {{ {fail} }}");
                 } else {
-                    let _ = writeln!(body, "        if !crate::lengths::{rule}({name}) {{ {fail} }}");
+                    let _ = writeln!(body, "        if !crate::{rule}({name}) {{ {fail} }}");
                 }
             }
             if let Exception::Mapped { until, subresource, .. } = exception
