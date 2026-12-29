@@ -37,7 +37,7 @@ struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) v: vec4u
 ";
 
 #[test]
-fn shadows_go_with_their_buffer_or_layout() {
+pub(super) fn shadows_go_with_their_buffer_or_layout() {
     let mut b = device();
     let program = draw::program(&mut b, POINTS_WGSL).unwrap();
     let blend = b.create_blend(&draw::opaque()).unwrap();
@@ -118,7 +118,7 @@ fn shadows_go_with_their_buffer_or_layout() {
 /// A buffer that a program writes as storage is converted anew for the draws after it, though another set of the same range, which
 /// its programs only read, lives and was made first; and a set is taken by no program that writes what the set only lets it read.
 #[test]
-fn a_range_is_converted_again_after_it_is_written_through_a_set_of_its_own() {
+pub(super) fn a_range_is_converted_again_after_it_is_written_through_a_set_of_its_own() {
     const STORAGE: u32 = 160;
     let compute = |b: &mut WebGpu, access: &str, body: &str| {
         let source = format!(

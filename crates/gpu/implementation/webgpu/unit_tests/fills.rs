@@ -393,7 +393,7 @@ fn positioned(n: u32) -> Vec<u8> {
 /// A frame drawn into a window texture (`PresentConverted`) holds the frame's colours there, each channel in its place: `rgba8unorm`
 /// texels into `bgra8unorm`, then into their own format, and into the first again.
 #[test]
-fn a_frame_presented_by_a_draw_keeps_its_colours() {
+pub(super) fn a_frame_presented_by_a_draw_keeps_its_colours() {
     let mut gpu = device();
     for (bgra, texel) in [
         (true, [30, 20, 10, 255]),
@@ -466,7 +466,7 @@ fn a_frame_presented_by_a_draw_keeps_each_texel_in_its_place() {
 /// a four-sample texture cleared to (0.4, 0.2, 0.6, 1) resolves to (102, 51, 153, 255), in one format, then in another, and in the
 /// first again.
 #[test]
-fn a_resolve_by_a_draw_writes_the_samples_colour() {
+pub(super) fn a_resolve_by_a_draw_writes_the_samples_colour() {
     let mut gpu = device();
     for (format, texel) in [
         (wgpu::TextureFormat::Rgba8Unorm, [102, 51, 153, 255]),
@@ -1123,7 +1123,7 @@ fn a_converted_3d_region_copies_in_and_out_at_its_place() {
 /// a part of a level) read back as written from those layers, by draws reading part of a level: each
 /// layer from its own rows of the buffer.
 #[test]
-fn depth_and_stencil_by_draws_reach_each_layer() {
+pub(super) fn depth_and_stencil_by_draws_reach_each_layer() {
     let mut gpu = device();
     let format = Format::Depth32FloatStencil8;
     if !gpu.caps().formats.uses[format as usize]

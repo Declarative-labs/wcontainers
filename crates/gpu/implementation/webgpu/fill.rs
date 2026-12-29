@@ -13,6 +13,8 @@ use wcontainers_gpu::{
 };
 
 use crate::{Stream, WebGpu, convert};
+#[cfg(test)]
+use wcontainers_gpu_conformance::keys::made;
 
 /// The vertices of the triangle covering the viewport.
 pub(crate) const COVER_VERTICES: Range<u32> = 0..3;
@@ -143,28 +145,89 @@ struct StencilProgram {
     layout: wgpu::BindGroupLayout,
 }
 
+/// What a clear by a draw is found by: the targets of its pass, and which of them it clears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ClearKey {
+    pub(crate) targets: TargetLayout,
+    pub(crate) index: usize,
+}
+
+/// What a draw writing depths is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct DepthKey {
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) source: DepthSource,
+}
+
+/// What a draw between a converted format's held texels and its raw blocks is found by: whether it widens the blocks into the texture,
+/// and whether that is a volume (a widening program reads the same either way; the two are kept apart all the same).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ConvertKey {
+    pub(crate) format: Format,
+    pub(crate) into: bool,
+    pub(crate) volume: bool,
+}
+
+/// What a draw rounding a target to its packed format's bits is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct QuantiseKey {
+    pub(crate) format: Format,
+    pub(crate) samples: u32,
+}
+
+/// What the copy such a target is rounded from is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct QuantiseCopyKey {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) samples: u32,
+}
+
+/// The keys of one part: the format of the stencil written, of the depth compared, of the window shown in and of the resolve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct StencilKey {
+    pub(crate) format: wgpu::TextureFormat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct EqualKey {
+    pub(crate) format: wgpu::TextureFormat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PresentKey {
+    pub(crate) format: wgpu::TextureFormat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ResolveKey {
+    pub(crate) format: wgpu::TextureFormat,
+}
+
+/// What a draw reading an aspect is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ReadKey {
+    pub(crate) read: AspectRead,
+}
+
 /// The programs of these draws, made at their first use.
 #[derive(Default)]
 pub(crate) struct Fills {
     cover: Option<wgpu::ShaderModule>,
     no_fragment: Option<wgpu::ShaderModule>,
     clear_layout: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
-    clears: HashMap<(TargetLayout, usize), wgpu::RenderPipeline>,
-    depths: HashMap<(wgpu::TextureFormat, DepthSource), DepthProgram>,
-    stencils: HashMap<wgpu::TextureFormat, StencilProgram>,
-    reads: HashMap<AspectRead, DepthProgram>,
-    /// The comparison passes after a 24-bit depth read ([`EQUAL_WGSL`]), by the depth format.
-    equals: HashMap<wgpu::TextureFormat, DepthProgram>,
-    presents: HashMap<wgpu::TextureFormat, DepthProgram>,
-    resolves: HashMap<wgpu::TextureFormat, DepthProgram>,
-    /// Keyed by the converted format, whether it widens into the texture, and whether that is 3D
-    /// (a widening program reads the same either way; the two are kept apart all the same).
-    converts: HashMap<(Format, bool, bool), DepthProgram>,
-    /// Keyed by the packed format and the sample count.
-    quantises: HashMap<(Format, u32), DepthProgram>,
-    /// The copies packed targets are rounded from, by width, height and sample count, at most
-    /// [`crate::draw::MOST_SIZES`].
-    quantise_copies: HashMap<(u32, u32, u32), wgpu::Texture>,
+    clears: HashMap<ClearKey, wgpu::RenderPipeline>,
+    depths: HashMap<DepthKey, DepthProgram>,
+    stencils: HashMap<StencilKey, StencilProgram>,
+    reads: HashMap<ReadKey, DepthProgram>,
+    /// The comparison passes after a 24-bit depth read ([`EQUAL_WGSL`]).
+    equals: HashMap<EqualKey, DepthProgram>,
+    presents: HashMap<PresentKey, DepthProgram>,
+    resolves: HashMap<ResolveKey, DepthProgram>,
+    converts: HashMap<ConvertKey, DepthProgram>,
+    quantises: HashMap<QuantiseKey, DepthProgram>,
+    /// The copies packed targets are rounded from, at most [`crate::draw::MOST_SIZES`].
+    quantise_copies: HashMap<QuantiseCopyKey, wgpu::Texture>,
 }
 
 #[cfg(test)]
@@ -428,11 +491,14 @@ pub(crate) fn resolve_by_draw(
     format: wgpu::TextureFormat,
 ) {
     gpu.record_slow_path(SlowPath::ResolveByDraw);
-    if !gpu.fills.resolves.contains_key(&format) {
+    let key = ResolveKey { format };
+    if !gpu.fills.resolves.contains_key(&key) {
+        #[cfg(test)]
+        made(&key);
         let program = texel_program(gpu, RESOLVE_WGSL, true, format, 1);
-        gpu.fills.resolves.insert(format, program);
+        gpu.fills.resolves.insert(key, program);
     }
-    let program = &gpu.fills.resolves[&format];
+    let program = &gpu.fills.resolves[&key];
     let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &program.layout,
@@ -471,11 +537,17 @@ pub(crate) fn quantise(gpu: &mut WebGpu, target: &PackedTarget) {
     let (width, height) = (size.width, size.height);
     let device = &gpu.device;
     let copies = &mut gpu.fills.quantise_copies;
-    let key = (width, height, samples);
+    let key = QuantiseCopyKey {
+        width,
+        height,
+        samples,
+    };
     crate::memory::room(copies, &key, crate::draw::MOST_SIZES);
     let copy = copies
         .entry(key)
         .or_insert_with(|| {
+            #[cfg(test)]
+            made(&key);
             device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
                 size: wgpu::Extent3d {
@@ -495,8 +567,13 @@ pub(crate) fn quantise(gpu: &mut WebGpu, target: &PackedTarget) {
             })
         })
         .clone();
-    let key = (target.format, samples);
+    let key = QuantiseKey {
+        format: target.format,
+        samples,
+    };
     if !gpu.fills.quantises.contains_key(&key) {
+        #[cfg(test)]
+        made(&key);
         let source =
             crate::packed::quantise_program(target.format, TextureDesc::multisampled(samples));
         let program = texel_program(
@@ -569,11 +646,14 @@ pub(crate) fn quantise(gpu: &mut WebGpu, target: &PackedTarget) {
 pub(crate) fn present_by_draw(gpu: &mut WebGpu, frame: &wgpu::Texture, window: &wgpu::Texture) {
     gpu.record_slow_path(SlowPath::PresentConverted);
     let format = window.format();
-    if !gpu.fills.presents.contains_key(&format) {
+    let key = PresentKey { format };
+    if !gpu.fills.presents.contains_key(&key) {
+        #[cfg(test)]
+        made(&key);
         let program = texel_program(gpu, PRESENT_WGSL, false, format, 1);
-        gpu.fills.presents.insert(format, program);
+        gpu.fills.presents.insert(key, program);
     }
-    let program = &gpu.fills.presents[&format];
+    let program = &gpu.fills.presents[&key];
     let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &program.layout,
@@ -617,12 +697,18 @@ pub(crate) fn convert_by_draw(
 ) {
     let (texture, mip, first, [x, y]) = held;
     let three_d = texture.dimension() == wgpu::TextureDimension::D3;
-    let key = (format, into, three_d);
+    let key = ConvertKey {
+        format,
+        into,
+        volume: three_d,
+    };
     // Held texels are moved as their bytes: an sRGB texture through its linear twin.
     let linear = texture.format().remove_srgb_suffix();
     if !gpu.fills.converts.contains_key(&key) {
         let target = if into { linear } else { raw.format() };
-        let program = packing_program(gpu, format, into, key.2, target);
+        #[cfg(test)]
+        made(&key);
+        let program = packing_program(gpu, format, into, three_d, target);
         gpu.fills.converts.insert(key, program);
     }
     let held_view = |slice: Option<u32>| {
@@ -790,11 +876,17 @@ pub(crate) fn clear_by_draw(
     } else {
         SlowPath::IntegerClearByDraw
     });
-    let pipeline = match gpu.fills.clears.get(&(*targets, index)) {
+    let key = ClearKey {
+        targets: *targets,
+        index,
+    };
+    let pipeline = match gpu.fills.clears.get(&key) {
         Some(p) => p.clone(),
         None => {
+            #[cfg(test)]
+            made(&key);
             let p = clear_pipeline(gpu, targets, index);
-            gpu.fills.clears.insert((*targets, index), p.clone());
+            gpu.fills.clears.insert(key, p.clone());
             p
         }
     };
@@ -919,9 +1011,15 @@ pub(crate) fn depth_by_draw(
     let (src_tex, src_format, how) = src;
     let (dst_tex, dst_format) = dst;
     let (raw_src, raw_dst) = (src_tex.format(), dst_tex.format());
-    if !gpu.fills.depths.contains_key(&(raw_dst, how)) {
+    let key = DepthKey {
+        format: raw_dst,
+        source: how,
+    };
+    if !gpu.fills.depths.contains_key(&key) {
+        #[cfg(test)]
+        made(&key);
         let program = depth_program(gpu, raw_dst, how);
-        gpu.fills.depths.insert((raw_dst, how), program);
+        gpu.fills.depths.insert(key, program);
     }
     let src_aspect = convert::aspect(false, src_format);
     let src_view_format = raw_src
@@ -957,7 +1055,7 @@ pub(crate) fn depth_by_draw(
             dst_at.0,
             dst_at.1 + l,
         );
-        let program = &gpu.fills.depths[&(raw_dst, how)];
+        let program = &gpu.fills.depths[&key];
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &program.layout,
@@ -1108,9 +1206,12 @@ pub(crate) fn stencil_by_draw(
 ) {
     gpu.record_slow_path(SlowPath::StencilWrittenByDraw);
     let raw = dst.format();
-    if !gpu.fills.stencils.contains_key(&raw) {
+    let key = StencilKey { format: raw };
+    if !gpu.fills.stencils.contains_key(&key) {
+        #[cfg(test)]
+        made(&key);
         let program = stencil_program(gpu, raw);
-        gpu.fills.stencils.insert(raw, program);
+        gpu.fills.stencils.insert(key, program);
     }
     let shift = [
         src_at.2[0].wrapping_sub(dst_at.2[0]),
@@ -1122,7 +1223,7 @@ pub(crate) fn stencil_by_draw(
     for l in 0..layers {
         let from = level_view(src.0, src.1, src_at.0, src_at.1 + l);
         let to = level_view(dst, wgpu::TextureAspect::All, dst_at.0, dst_at.1 + l);
-        let program = &gpu.fills.stencils[&raw];
+        let program = &gpu.fills.stencils[&key];
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &program.layout,
@@ -1240,9 +1341,12 @@ pub(crate) fn aspect_by_draw(
 ) {
     gpu.record_slow_path(SlowPath::DepthReadByDraw);
     let (src_tex, read) = src;
-    if !gpu.fills.reads.contains_key(&read) {
+    let key = ReadKey { read };
+    if !gpu.fills.reads.contains_key(&key) {
+        #[cfg(test)]
+        made(&key);
         let program = read_program(gpu, read, dst.format());
-        gpu.fills.reads.insert(read, program);
+        gpu.fills.reads.insert(key, program);
     }
     let aspect = match read {
         AspectRead::Stencil => wgpu::TextureAspect::StencilOnly,
@@ -1268,7 +1372,7 @@ pub(crate) fn aspect_by_draw(
     for l in 0..layers {
         let from = level_view(src_tex, aspect, src_at.0, src_at.1 + l);
         let to = level_view(dst, wgpu::TextureAspect::All, 0, l);
-        let program = &gpu.fills.reads[&read];
+        let program = &gpu.fills.reads[&key];
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &program.layout,
@@ -1478,9 +1582,14 @@ fn decide_colliding(
         view_formats: &[],
     });
     let depth_format = src_tex.format();
-    if !gpu.fills.equals.contains_key(&depth_format) {
+    let key = EqualKey {
+        format: depth_format,
+    };
+    if !gpu.fills.equals.contains_key(&key) {
+        #[cfg(test)]
+        made(&key);
         let program = equal_program(gpu, depth_format, target);
-        gpu.fills.equals.insert(depth_format, program);
+        gpu.fills.equals.insert(key, program);
     }
     let unshifted = uniform(&gpu.device, [0; 4]);
     let words: Vec<wgpu::Buffer> = gpu
@@ -1491,7 +1600,9 @@ fn decide_colliding(
     let from = level_view(src_tex, wgpu::TextureAspect::DepthOnly, mip, layer);
     let attached = level_view(src_tex, wgpu::TextureAspect::All, mip, layer);
     let to = level_view(&placed, wgpu::TextureAspect::All, 0, 0);
-    let read = &gpu.fills.reads[&AspectRead::Unorm24];
+    let read = &gpu.fills.reads[&ReadKey {
+        read: AspectRead::Unorm24,
+    }];
     let read_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &read.layout,
@@ -1507,7 +1618,7 @@ fn decide_colliding(
         ],
     });
     let read_pipeline = read.pipeline.clone();
-    let equal = &gpu.fills.equals[&depth_format];
+    let equal = &gpu.fills.equals[&key];
     let groups: Vec<wgpu::BindGroup> = words
         .iter()
         .map(|w| {
@@ -1681,4 +1792,22 @@ fn read_program(gpu: &mut WebGpu, read: AspectRead, target: wgpu::TextureFormat)
             cache: None,
         });
     DepthProgram { pipeline, layout }
+}
+
+/// The parts of the keys of the tables here.
+#[cfg(test)]
+mod key_parts {
+    use super::*;
+    use wcontainers_gpu_conformance::apart_by_field;
+
+    apart_by_field! { ClearKey: index; targets }
+    apart_by_field! { DepthKey: format source; }
+    apart_by_field! { ConvertKey: format into volume; }
+    apart_by_field! { QuantiseKey: format samples; }
+    apart_by_field! { QuantiseCopyKey: width height samples; }
+    apart_by_field! { StencilKey: format; }
+    apart_by_field! { EqualKey: format; }
+    apart_by_field! { PresentKey: format; }
+    apart_by_field! { ResolveKey: format; }
+    apart_by_field! { ReadKey: read; }
 }

@@ -1130,7 +1130,7 @@ fn halfway(v: f32) -> bool {
 /// unfilterable slots and are sampled at points, and refuse a linear sampler loudly; with
 /// `float32-filterable`, `r32float` filters.
 #[test]
-fn layouts_follow_each_views_filterability() {
+pub(super) fn layouts_follow_each_views_filterability() {
     for float32_filterable in [true, false] {
         let without = if float32_filterable {
             wgpu::Features::empty()
@@ -1666,7 +1666,7 @@ fn a_binding_set_made_again_while_recorded_work_holds_it_draws() {
 /// Programs whose bind groups differ make a bind group layout each, made once: one, two and
 /// three of them count one, two and three.
 #[test]
-fn each_distinct_bind_group_layout_is_made_once() {
+pub(super) fn each_distinct_bind_group_layout_is_made_once() {
     let mut b = device();
     let ub = constants(&mut b, 16, MapIntent::Rarely);
     let before = b.counters().group_layouts;
@@ -1789,7 +1789,7 @@ fn bind_groups_are_pruned_past_twice_the_last_kept_and_live_ones_stay() {
 /// Each compute program's pipeline is made once: one, two and three programs dispatched twice
 /// each count one, two and three pipelines; each destroyed takes its pipeline and layout along.
 #[test]
-fn each_compute_pipeline_is_made_once() {
+pub(super) fn each_compute_pipeline_is_made_once() {
     use wcontainers_gpu::{
         MAX_BINDING_SETS, draw::DispatchCall, draw::DispatchGroups, shader::ShaderStage,
     };

@@ -231,7 +231,7 @@ fn each_block_of_a_set_is_read_at_its_own_offset() {
 /// Sets over ranges of one buffer that differ in where they start alone, or in how long they are alone, all made before any is
 /// used, each give their program their own.
 #[test]
-fn each_range_of_a_buffer_is_a_set_of_its_own() {
+pub(super) fn each_range_of_a_buffer_is_a_set_of_its_own() {
     let mut b = device();
     let source = "
 @group(0) @binding(160) var<storage, read> range: array<u32>;

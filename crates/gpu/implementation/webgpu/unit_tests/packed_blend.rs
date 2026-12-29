@@ -743,7 +743,7 @@ struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: vec2
 /// A strip drawn a primitive at a time keeps the face of each of its triangles, whose corners turn the other way every second time:
 /// with back faces left out, a strip of two over the whole target draws both or, the front the other way, neither.
 #[test]
-fn pieces_of_a_strip_keep_their_face() {
+pub(super) fn pieces_of_a_strip_keep_their_face() {
     const WGSL: &str = "
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(f32(i >> 1u) * 2.0 - 1.0, 1.0 - f32(i & 1u) * 2.0, 0.0, 1.0);

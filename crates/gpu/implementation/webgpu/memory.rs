@@ -58,34 +58,46 @@ pub(crate) enum Spare {
 /// A buffer's key finds only buffers, and a texture's only textures.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SpareKey {
-    /// Size and usage.
-    Buffer(u64, u32),
-    /// Size, levels, samples, dimension, format and usage; the view formats follow the format.
-    Texture(
-        wgpu::Extent3d,
-        u32,
-        u32,
-        wgpu::TextureDimension,
-        wgpu::TextureFormat,
-        u32,
-    ),
+    Buffer(SpareBufferKey),
+    Texture(SpareTextureKey),
+}
+
+/// What a buffer's storage must share with another's to stand in for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SpareBufferKey {
+    pub(crate) size: u64,
+    pub(crate) usage: u32,
+}
+
+/// What a texture's storage must share with another's to stand in for it; the view formats follow the format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SpareTextureKey {
+    pub(crate) size: wgpu::Extent3d,
+    pub(crate) levels: u32,
+    pub(crate) samples: u32,
+    pub(crate) dimension: wgpu::TextureDimension,
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) usage: u32,
 }
 
 /// Returns what storage must share to stand in for this buffer.
 fn buffer_key(b: &wgpu::Buffer) -> SpareKey {
-    SpareKey::Buffer(b.size(), b.usage().bits())
+    SpareKey::Buffer(SpareBufferKey {
+        size: b.size(),
+        usage: b.usage().bits(),
+    })
 }
 
 /// Returns what storage must share to stand in for this texture.
 fn texture_key(t: &wgpu::Texture) -> SpareKey {
-    SpareKey::Texture(
-        t.size(),
-        t.mip_level_count(),
-        t.sample_count(),
-        t.dimension(),
-        t.format(),
-        t.usage().bits(),
-    )
+    SpareKey::Texture(SpareTextureKey {
+        size: t.size(),
+        levels: t.mip_level_count(),
+        samples: t.sample_count(),
+        dimension: t.dimension(),
+        format: t.format(),
+        usage: t.usage().bits(),
+    })
 }
 
 impl Spare {
@@ -150,7 +162,16 @@ impl Pool {
     }
 
     pub(crate) fn take(&mut self, key: SpareKey) -> Option<Spare> {
-        self.free.get_mut(&key).and_then(Vec::pop)
+        let found = self.free.get_mut(&key).and_then(Vec::pop);
+        #[cfg(test)]
+        if found.is_none() {
+            // The caller makes one.
+            match key {
+                SpareKey::Buffer(key) => wcontainers_gpu_conformance::keys::made(&key),
+                SpareKey::Texture(key) => wcontainers_gpu_conformance::keys::made(&key),
+            }
+        }
+        found
     }
 
     pub(crate) fn retire(&mut self, serial: u64, old: Spare) {
@@ -2358,3 +2379,8 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+wcontainers_gpu_conformance::apart_by_field! { SpareBufferKey: size usage; }
+#[cfg(test)]
+wcontainers_gpu_conformance::apart_by_field! { SpareTextureKey: size levels samples dimension format usage; }

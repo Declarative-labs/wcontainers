@@ -20,6 +20,9 @@ use wcontainers_gpu::{
     state::VertexLayoutDesc,
 };
 
+#[cfg(test)]
+use wcontainers_gpu_conformance::keys::made;
+
 use crate::{
     HeldBuffer, HeldSampler, HeldView, WebGpu, buffer_of, convert, held, layout, program_of,
     query_set_of, set_of, texture_of, view_of,
@@ -113,7 +116,7 @@ impl<D> Default for BlockTable<D> {
     }
 }
 
-impl<D: Hash + Eq + Copy> BlockTable<D> {
+impl<D: Hash + Eq + Copy + 'static> BlockTable<D> {
     /// The block equal to `desc`, made with `id` if none is alive; says whether it was made.
     pub(crate) fn get(&mut self, desc: &D, id: u64) -> (Rc<Block<D>>, bool) {
         if let Some(b) = self.0.get(desc).and_then(Weak::upgrade) {
@@ -125,6 +128,8 @@ impl<D: Hash + Eq + Copy> BlockTable<D> {
             desc: *desc,
             holders: Cell::new(ONE_CREATION),
         });
+        #[cfg(test)]
+        made(desc);
         self.0.insert(*desc, Rc::downgrade(&b));
         (b, true)
     }
@@ -153,8 +158,7 @@ pub(crate) struct SetObj {
     holders: Cell<u32>,
     pub(crate) key: BindingLayoutKey,
     entries: Vec<(u32, SetRes)>,
-    /// By the number of the group layout.
-    groups: RefCell<HashMap<u64, Rc<SetGroup>>>,
+    groups: RefCell<HashMap<SetGroupKey, Rc<SetGroup>>>,
 }
 
 /// A set's bind group for one group layout, and where the set's dynamic offsets come from.
@@ -167,10 +171,29 @@ pub(crate) struct SetGroup {
     dynamic: Box<[usize]>,
 }
 
-/// What a bind group is made of: its layout, and per entry of that the resource (a buffer's storage number), the fixed offset (zero
-/// for a dynamic one; for a view, its texture's generation) and the size. Sets differing only in dynamic offsets, or naming different
-/// buffers of the uniform arena, share one bind group.
-type GroupKey = (u64, Vec<(u64, u64, u64)>);
+/// What a bind group is made of. Sets differing only in dynamic offsets, or naming different buffers of the uniform arena, share one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct GroupKey {
+    layout: u64,
+    /// One an entry of the layout.
+    entries: Vec<GroupEntry>,
+}
+
+/// One resource of a bind group.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct GroupEntry {
+    /// A buffer's storage number, or another resource's.
+    resource: u64,
+    /// The fixed offset, zero for a dynamic one; for a view, its texture's generation.
+    offset: u64,
+    size: u64,
+}
+
+/// What a set's bind group is found by in the set: the number of the group layout.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SetGroupKey {
+    layout: u64,
+}
 
 #[derive(Debug)]
 enum SetRes {
@@ -208,7 +231,7 @@ impl SetObj {
     /// The key of the bind group this set makes with `gl`, and the entries giving its dynamic
     /// offsets.
     fn group_key(&self, gl: &GroupLayout) -> Result<(GroupKey, Vec<usize>), &'static str> {
-        let mut key = Vec::with_capacity(gl.entries.len());
+        let mut entries = Vec::with_capacity(gl.entries.len());
         let mut dynamic = Vec::new();
         for le in &gl.entries {
             let i = self
@@ -216,7 +239,7 @@ impl SetObj {
                 .iter()
                 .position(|(b, _)| *b == le.binding)
                 .ok_or("a binding set lacks a binding its program reads")?;
-            key.push(match (&self.entries[i].1, &le.ty) {
+            entries.push(match (&self.entries[i].1, &le.ty) {
                 (
                     SetRes::Buffer {
                         buffer,
@@ -229,11 +252,16 @@ impl SetObj {
                     },
                 ) if *writable || !writes(&le.ty) => {
                     let b = &buffer.0;
-                    if *has_dynamic_offset {
+                    let offset = if *has_dynamic_offset {
                         dynamic.push(i);
-                        (b.storage.get(), 0, *size)
+                        0
                     } else {
-                        (b.storage.get(), b.base.get() + offset, *size)
+                        b.base.get() + offset
+                    };
+                    GroupEntry {
+                        resource: b.storage.get(),
+                        offset,
+                        size: *size,
                     }
                 }
                 (
@@ -242,9 +270,17 @@ impl SetObj {
                 ) => {
                     // A renamed texture's views are made again, so the group is too.
                     let generation = v.0.texture.as_ref().map_or(0, |t| t.0.generation.get());
-                    (v.0.id, generation, 0)
+                    GroupEntry {
+                        resource: v.0.id,
+                        offset: generation,
+                        size: 0,
+                    }
                 }
-                (SetRes::Sampler(s), wgpu::BindingType::Sampler(_)) => (s.0.id, 0, 0),
+                (SetRes::Sampler(s), wgpu::BindingType::Sampler(_)) => GroupEntry {
+                    resource: s.0.id,
+                    offset: 0,
+                    size: 0,
+                },
                 _ => {
                     return Err(
                         "a binding set's resource is not of the kind its program reads, or is \
@@ -253,7 +289,11 @@ impl SetObj {
                 }
             });
         }
-        Ok(((gl.id, key), dynamic))
+        let key = GroupKey {
+            layout: gl.id,
+            entries,
+        };
+        Ok((key, dynamic))
     }
 
     /// Fills `out` with the dynamic offsets of `group`; says how many.
@@ -331,11 +371,43 @@ pub(crate) struct PipelineKey {
     flipped: bool,
 }
 
-type SetKey = Vec<(u32, bool, u64, u64, u64)>;
+/// One resource of a binding set, by which a set made of the same ones is found.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct SetEntry {
+    binding: u32,
+    /// A program may write it: another set than one it reads alone, as the write is noted.
+    written: bool,
+    /// The object's number; no two objects have one, of whatever kind.
+    object: u64,
+    offset: u64,
+    size: u64,
+}
+
+/// What a program's pipeline layout is found by.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ProgramLayoutKey {
+    program: u64,
+    sets: [BindingLayoutKey; MAX_BINDING_SETS],
+}
+
+/// What a dispatch's pipeline is found by.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ComputeKey {
+    program: u64,
+    sets: [BindingLayoutKey; MAX_BINDING_SETS],
+}
+
+/// What the target of a pass without attachments is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct OwnTargetKey {
+    width: u32,
+    height: u32,
+    samples: u32,
+}
 
 #[derive(Default)]
 pub(crate) struct Caches {
-    sets: HashMap<SetKey, Weak<SetObj>>,
+    sets: HashMap<Vec<SetEntry>, Weak<SetObj>>,
     /// How many binding sets were alive at the last pruning.
     sets_alive: usize,
     /// Bind groups by what they are made of, held while a set holds them or since the last
@@ -346,14 +418,11 @@ pub(crate) struct Caches {
     /// How many times the bind group table was pruned.
     group_prunings: u64,
     group_layouts: HashMap<Vec<wgpu::BindGroupLayoutEntry>, Rc<GroupLayout>>,
-    layouts: HashMap<(u64, [BindingLayoutKey; MAX_BINDING_SETS]), Rc<ProgramLayout>>,
+    layouts: HashMap<ProgramLayoutKey, Rc<ProgramLayout>>,
     pipelines: HashMap<PipelineKey, (u64, wgpu::RenderPipeline, Rc<ProgramLayout>)>,
-    computes: HashMap<
-        (u64, [BindingLayoutKey; MAX_BINDING_SETS]),
-        (wgpu::ComputePipeline, Rc<ProgramLayout>),
-    >,
-    /// The targets of passes without attachments, by size and sample count, at most [`MOST_SIZES`].
-    own_targets: HashMap<(u32, u32, u32), wgpu::TextureView>,
+    computes: HashMap<ComputeKey, (wgpu::ComputePipeline, Rc<ProgramLayout>)>,
+    /// The targets of passes without attachments, at most [`MOST_SIZES`].
+    own_targets: HashMap<OwnTargetKey, wgpu::TextureView>,
 }
 
 /// The sizes a table of the back end's own textures keeps, whatever number of them a guest draws at.
@@ -362,8 +431,8 @@ pub(crate) const MOST_SIZES: usize = 8;
 impl Caches {
     /// Forgets the layouts and pipelines made with program or block `id`, destroyed.
     pub(crate) fn forget(&mut self, id: u64) {
-        self.layouts.retain(|k, _| k.0 != id);
-        self.computes.retain(|k, _| k.0 != id);
+        self.layouts.retain(|k, _| k.program != id);
+        self.computes.retain(|k, _| k.program != id);
         self.pipelines.retain(|k, _| {
             ![
                 k.program,
@@ -586,7 +655,7 @@ pub(crate) fn binding_set(
     gpu: &mut WebGpu,
     entries: &[BindingEntry<'_, WebGpu>],
 ) -> Result<crate::BindingSet, GpuError> {
-    let mut key: SetKey = Vec::with_capacity(entries.len());
+    let mut key = Vec::with_capacity(entries.len());
     let mut layout_key = BindingLayoutKey::default();
     let mut res = Vec::with_capacity(entries.len());
     for e in entries {
@@ -633,9 +702,7 @@ pub(crate) fn binding_set(
             }
             BindingResource::Table(t) => match **t {},
         };
-        // No two objects have one number, of whatever kind.
-        let (written, id, offset, size) = match &r {
-            // What a program may write is another set than what it reads alone: the write is noted.
+        let (written, object, offset, size) = match &r {
             SetRes::Buffer {
                 buffer,
                 offset,
@@ -648,7 +715,13 @@ pub(crate) fn binding_set(
         if res.iter().any(|(b, _)| *b == e.binding) {
             return Err(GpuError::Invalid("two entries at one binding"));
         }
-        key.push((e.binding, written, id, offset, size));
+        key.push(SetEntry {
+            binding: e.binding,
+            written,
+            object,
+            offset,
+            size,
+        });
         res.push((e.binding, r));
     }
     key.sort_unstable();
@@ -667,6 +740,8 @@ pub(crate) fn binding_set(
         entries: res,
         groups: RefCell::default(),
     });
+    #[cfg(test)]
+    made(&key);
     gpu.caches.sets.insert(key, Rc::downgrade(&set));
     gpu.objects.sets.insert(number, crate::HeldSet(set));
     Ok(crate::BindingSet(number))
@@ -675,16 +750,20 @@ pub(crate) fn binding_set(
 fn program_layout(
     gpu: &mut WebGpu,
     program: &crate::ProgramObj,
-    keys: [BindingLayoutKey; MAX_BINDING_SETS],
+    sets: [BindingLayoutKey; MAX_BINDING_SETS],
 ) -> Result<Rc<ProgramLayout>, &'static str> {
-    if let Some(l) = gpu.caches.layouts.get(&(program.id(), keys)) {
+    let key = ProgramLayoutKey {
+        program: program.id(),
+        sets,
+    };
+    if let Some(l) = gpu.caches.layouts.get(&key) {
         return Ok(l.clone());
     }
     let max_dynamic = gpu
         .device
         .limits()
         .max_dynamic_uniform_buffers_per_pipeline_layout;
-    let groups = layout::derive(&program.stages().collect::<Vec<_>>(), &keys, max_dynamic)?;
+    let groups = layout::derive(&program.stages().collect::<Vec<_>>(), &sets, max_dynamic)?;
     let used = groups
         .iter()
         .rposition(|g| !g.is_empty())
@@ -709,6 +788,8 @@ fn program_layout(
                     raw,
                     entries: entries.clone(),
                 });
+                #[cfg(test)]
+                made(&entries);
                 gpu.caches.group_layouts.insert(entries, gl.clone());
                 gl
             }
@@ -731,7 +812,9 @@ fn program_layout(
         groups: out,
         immediates: program.immediate_size() as usize,
     });
-    gpu.caches.layouts.insert((program.id(), keys), l.clone());
+    #[cfg(test)]
+    made(&key);
+    gpu.caches.layouts.insert(key, l.clone());
     Ok(l)
 }
 
@@ -742,7 +825,8 @@ fn set_group(
     set: &SetObj,
     gl: &GroupLayout,
 ) -> Result<Rc<SetGroup>, &'static str> {
-    let found = set.groups.borrow().get(&gl.id).cloned();
+    let own = SetGroupKey { layout: gl.id };
+    let found = set.groups.borrow().get(&own).cloned();
     let now = gpu.caches.group_prunings;
     if let Some(g) = &found
         && g.epoch.get() == gpu.bind_epoch
@@ -771,7 +855,9 @@ fn set_group(
         group,
         dynamic: dynamic.into(),
     });
-    set.groups.borrow_mut().insert(gl.id, g.clone());
+    #[cfg(test)]
+    made(&own);
+    set.groups.borrow_mut().insert(own, g.clone());
     Ok(g)
 }
 
@@ -798,7 +884,7 @@ fn make_group(
         })
         .collect();
     let mut entries = Vec::with_capacity(gl.entries.len());
-    for (le, &(_, offset, size)) in gl.entries.iter().zip(&key.1) {
+    for (le, &GroupEntry { offset, size, .. }) in gl.entries.iter().zip(&key.entries) {
         let i = set
             .entries
             .iter()
@@ -851,6 +937,8 @@ fn make_group(
         key: key.clone(),
         used: Cell::new(0),
     });
+    #[cfg(test)]
+    made(&key);
     gpu.caches.groups.insert(key, g.clone());
     Ok(g)
 }
@@ -1216,11 +1304,17 @@ pub(crate) fn begin_pass_impl(gpu: &mut WebGpu, pass: &PassDesc<'_, WebGpu>) {
         (width, height) = (e.width, e.height);
         let device = &gpu.device;
         let own_targets = &mut gpu.caches.own_targets;
-        let key = (e.width, e.height, e.samples);
+        let key = OwnTargetKey {
+            width: e.width,
+            height: e.height,
+            samples: e.samples,
+        };
         crate::memory::room(own_targets, &key, MOST_SIZES);
         let view = own_targets
             .entry(key)
             .or_insert_with(|| {
+                #[cfg(test)]
+                made(&key);
                 device
                     .create_texture(&wgpu::TextureDescriptor {
                         label: None,
@@ -1403,6 +1497,8 @@ pub(crate) fn prepare_impl(gpu: &mut WebGpu, desc: &PrepareDesc<'_, WebGpu>) {
         }
         match render_pipeline(gpu, &key, desc) {
             Ok(p) => {
+                #[cfg(test)]
+                made(&key);
                 gpu.caches.pipelines.insert(key, p);
             }
             Err(why) => {
@@ -1790,6 +1886,8 @@ fn draw_in(
                         layouts,
                     },
                 )?;
+                #[cfg(test)]
+                made(&key);
                 gpu.caches.pipelines.insert(key, p.clone());
                 p
             }
@@ -1987,12 +2085,15 @@ pub(crate) fn dispatch_impl(
             *held = Some(set_of(gpu, set).ok_or(GpuError::Invalid(GpuError::GONE))?);
         }
     }
-    let keys = program.layout_keys(&sets);
-    let (pipeline, layout) = match gpu.caches.computes.get(&(*id, keys)) {
+    let key = ComputeKey {
+        program: *id,
+        sets: program.layout_keys(&sets),
+    };
+    let (pipeline, layout) = match gpu.caches.computes.get(&key) {
         Some(p) => p.clone(),
         None => {
             gpu.record_slow_path(SlowPath::PipelineMiss);
-            let layout = program_layout(gpu, &program, keys).map_err(GpuError::Invalid)?;
+            let layout = program_layout(gpu, &program, key.sets).map_err(GpuError::Invalid)?;
             let raw = gpu
                 .device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -2004,9 +2105,11 @@ pub(crate) fn dispatch_impl(
                     cache: None,
                 });
             gpu.counters.pipelines += 1;
+            #[cfg(test)]
+            made(&key);
             gpu.caches
                 .computes
-                .insert((*id, keys), (raw.clone(), layout.clone()));
+                .insert(key, (raw.clone(), layout.clone()));
             (raw, layout)
         }
     };
@@ -2154,4 +2257,26 @@ fn blend_component(c: wcontainers_gpu::state::BlendComponent) -> wgpu::BlendComp
         dst_factor: factor(c.dst),
         operation: convert::blend_op(c.op),
     }
+}
+
+/// The parts of the keys of the tables here, which unit_tests/keys.rs holds each to a test.
+#[cfg(test)]
+pub(crate) mod key_parts {
+    use super::*;
+    use wcontainers_gpu_conformance::apart_by_field;
+
+    /// The back end, which names the parts of `wgpu`'s own key.
+    pub(crate) struct Own;
+
+    apart_by_field! {
+        PipelineKey: program blend depth_stencil raster vertex_layout own_target topology strip_index flipped; targets layouts
+    }
+    apart_by_field! { SetEntry: binding written object offset size; }
+    apart_by_field! { SetGroupKey: layout; }
+    apart_by_field! { GroupEntry: resource offset size; }
+    apart_by_field! { GroupKey: layout; entries }
+    apart_by_field! { ProgramLayoutKey: program; sets }
+    apart_by_field! { ComputeKey: program; sets }
+    apart_by_field! { OwnTargetKey: width height samples; }
+    apart_by_field! { [Own] wgpu::BindGroupLayoutEntry: binding visibility ty count; }
 }

@@ -124,6 +124,7 @@ mod edge_costs;
 mod fills;
 mod first_draws;
 mod format_caps;
+mod keys;
 mod layout_kinds;
 mod ordering;
 mod packed_blend;

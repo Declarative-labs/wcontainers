@@ -355,7 +355,7 @@ fn arena_buffers_take_writes_from_held_bytes_in_place() {
 /// `Ordered` write since the last wait touches; elsewhere the write is `Ordered`.
 /// `WEBGPU_SEED` replays a run; `WEBGPU_CASES` is how many operations it runs (default 400).
 #[test]
-fn byte_granular_buffer_operations_match_a_model() {
+pub(super) fn byte_granular_buffer_operations_match_a_model() {
     const SIZE: usize = 1024;
     let seed = std::env::var("WEBGPU_SEED").map_or(0x5eed, |s| s.parse().unwrap());
     let cases: usize = std::env::var("WEBGPU_CASES").map_or(400, |s| s.parse().unwrap());

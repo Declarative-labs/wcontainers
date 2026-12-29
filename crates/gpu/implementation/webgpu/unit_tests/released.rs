@@ -285,7 +285,7 @@ fn each_object_takes_the_pipelines_made_with_it() {
 /// Passes without attachments, targets of a packed format and converted vertex streams of ever other sizes and offsets
 /// each hold no more textures or shadows than their table keeps, and draw as before.
 #[test]
-fn ever_other_sizes_and_offsets_hold_a_few() {
+pub(super) fn ever_other_sizes_and_offsets_hold_a_few() {
     let mut b = device();
     let most = crate::draw::MOST_SIZES;
     for n in 0..3 * most {

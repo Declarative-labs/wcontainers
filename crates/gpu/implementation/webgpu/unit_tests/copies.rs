@@ -1145,7 +1145,7 @@ fn texture_reads_into_a_buffer_keep_the_bytes_between_rows() {
 /// than the region's height take each layer from its own rows (wgpu's Direct3D 12 read them at the
 /// region's height). `WEBGPU_SEED` picks the bytes (default 1).
 #[test]
-fn buffer_copies_take_each_layer_from_its_rows() {
+pub(super) fn buffer_copies_take_each_layer_from_its_rows() {
     let mut b = device();
     let seed = std::env::var("WEBGPU_SEED")
         .ok()

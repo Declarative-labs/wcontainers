@@ -14,7 +14,8 @@
 use super::draw;
 
 use crate::memory::{
-    PATTERN_BLOCK, Pool, RING_ALIGN, RING_SIZE, Ring, STAGING_USAGE, Spare, SpareKey,
+    PATTERN_BLOCK, Pool, RING_ALIGN, RING_SIZE, Ring, STAGING_USAGE, Spare, SpareBufferKey,
+    SpareKey,
 };
 use std::collections::HashMap;
 use wcontainers_gpu::{
@@ -111,7 +112,7 @@ impl Model {
 /// destroyed) is the model's, and at each check exactly the storage the model destroyed is
 /// destroyed.
 #[test]
-fn the_pool_frees_and_destroys_storage_as_its_model_does() {
+pub(super) fn the_pool_frees_and_destroys_storage_as_its_model_does() {
     let b = device();
     let sizes = [16u64, 32, 48];
     let mut pool = Pool::default();
@@ -148,7 +149,10 @@ fn the_pool_frees_and_destroys_storage_as_its_model_does() {
             }
             7 | 8 => {
                 let size = sizes[steps.below(3) as usize];
-                let key = SpareKey::Buffer(size, wgpu::BufferUsages::COPY_DST.bits());
+                let key = SpareKey::Buffer(SpareBufferKey {
+                    size,
+                    usage: wgpu::BufferUsages::COPY_DST.bits(),
+                });
                 let want = model.free.entry(size).or_default().pop();
                 let got = pool.take(key);
                 match (got, want) {
@@ -166,7 +170,10 @@ fn the_pool_frees_and_destroys_storage_as_its_model_does() {
             _ => {
                 let size = sizes[steps.below(3) as usize];
                 let spares = steps.below(4);
-                let key = SpareKey::Buffer(size, wgpu::BufferUsages::COPY_DST.bits());
+                let key = SpareKey::Buffer(SpareBufferKey {
+                    size,
+                    usage: wgpu::BufferUsages::COPY_DST.bits(),
+                });
                 let want = model.give_back(size, spares, &mut gone);
                 assert_eq!(
                     pool.give_back(key, spares),
@@ -615,7 +622,7 @@ fn spares_given_back_by_each_destroy_add_up() {
 
 /// A texture's spare storage stands in for one like it alone: of its size, each way, its levels, samples, dimension, format and use.
 #[test]
-fn a_spare_texture_stands_in_for_one_like_it_alone() {
+pub(super) fn a_spare_texture_stands_in_for_one_like_it_alone() {
     use wgpu::{TextureDimension as D, TextureFormat as F, TextureUsages as U};
     let b = device();
     let own = wgpu::TextureDescriptor {
@@ -682,6 +689,8 @@ fn a_spare_texture_stands_in_for_one_like_it_alone() {
     ];
     let mut pool = Pool::default();
     let first = b.device.create_texture(&own);
+    let own_key = Spare::Texture(first.clone()).key();
+    assert!(pool.take(own_key).is_none(), "of an empty pool");
     pool.retire(1, Spare::Texture(first.clone()));
     pool.reclaim(1);
     for (what, other) in others {

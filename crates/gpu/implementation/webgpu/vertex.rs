@@ -320,6 +320,15 @@ struct Shadow {
     buffer: wgpu::Buffer,
 }
 
+/// What a converted stream is found by: the buffer it is of and where in it, and the layout and stream it is read as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ShadowKey {
+    buffer: u64,
+    offset: u64,
+    layout: u64,
+    slot: usize,
+}
+
 /// The program, the plans of vertex layouts that need shadows, and the shadows made.
 #[derive(Default)]
 pub(crate) struct Vertices {
@@ -330,8 +339,8 @@ pub(crate) struct Vertices {
         wgpu::BindGroupLayout,
     )>,
     pub(crate) plans: HashMap<u64, Plan>,
-    /// By source buffer, offset, layout and stream, at most [`MOST_SHADOWS`].
-    shadows: HashMap<(u64, u64, u64, usize), Shadow>,
+    /// At most [`MOST_SHADOWS`].
+    shadows: HashMap<ShadowKey, Shadow>,
 }
 
 /// The shadows kept, each as long as what is left of its source at its offset: a guest drawing from ever other offsets
@@ -341,7 +350,7 @@ pub(crate) const MOST_SHADOWS: usize = 256;
 impl Vertices {
     /// Drops the shadows of a destroyed buffer.
     pub(crate) fn forget(&mut self, buffer: u64) {
-        self.shadows.retain(|k, _| k.0 != buffer);
+        self.shadows.retain(|k, _| k.buffer != buffer);
     }
 
     /// How many vertex layouts have plans and how many shadows are held.
@@ -353,7 +362,7 @@ impl Vertices {
     /// Drops the plan and shadows of a destroyed vertex layout.
     pub(crate) fn forget_layout(&mut self, layout: u64) {
         if self.plans.remove(&layout).is_some() {
-            self.shadows.retain(|k, _| k.2 != layout);
+            self.shadows.retain(|k, _| k.layout != layout);
         }
     }
 }
@@ -388,7 +397,12 @@ pub(crate) fn vertex_shadows(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> O
             gpu.fail(NO_ELEMENT);
             return None;
         }
-        let key = (src.id, vb.offset, layout, slot);
+        let key = ShadowKey {
+            buffer: src.id,
+            offset: vb.offset,
+            layout,
+            slot,
+        };
         let written = src.written.get();
         if let Some(s) = gpu.vertices.shadows.get(&key)
             && s.written == written
@@ -410,6 +424,8 @@ pub(crate) fn vertex_shadows(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> O
         let id = gpu.id();
         bound.push((slot, id, buffer.clone()));
         crate::memory::room(&mut gpu.vertices.shadows, &key, MOST_SHADOWS);
+        #[cfg(test)]
+        wcontainers_gpu_conformance::keys::made(&key);
         gpu.vertices.shadows.insert(
             key,
             Shadow {
@@ -665,3 +681,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+wcontainers_gpu_conformance::apart_by_field! { ShadowKey: buffer offset layout slot; }
