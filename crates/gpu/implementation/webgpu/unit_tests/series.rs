@@ -754,8 +754,7 @@ fn both_rings_start_again_at_each_submit() {
         // More of each than half a ring holds.
         let part = crate::memory::RING_SIZE / 2 + 256;
         for _ in 0..part / 256 {
-            let read = read_buffer_back(&mut b, &held, 4);
-            drop(read);
+            let _never_waited_for = read_buffer_back(&mut b, &held, 4);
             b.write_buffer(&held, 0, &[1; 256], WriteMode::Ordered);
             b.resolve_queries(&set, 0, 4, &held, 0).unwrap();
         }
