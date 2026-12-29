@@ -26,12 +26,11 @@ pub enum Literal {
     Integer(i128),
     Float(f64),
     Text(String),
-    Bool(bool),
 }
 
 pub fn literal_of(value: Value) -> Literal {
     match value {
-        Value::Bool(value) => Literal::Bool(value),
+        Value::Bool(value) => Literal::Integer(value.into()),
         Value::U8(value) => Literal::Integer(value.into()),
         Value::I8(value) => Literal::Integer(value.into()),
         Value::U16(value) => Literal::Integer(value.into()),

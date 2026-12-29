@@ -321,7 +321,6 @@ mod helper_tests {
         assert_eq!(literal_text(&Literal::Float(1.5), crate::rust_types::F32), "1.5_f32");
         assert_eq!(literal_text(&Literal::Float(1.5), crate::rust_types::F64), "1.5");
         assert_eq!(literal_text(&Literal::Text("a".to_string()), "&str"), "\"a\"");
-        assert_eq!(literal_text(&Literal::Bool(true), crate::rust_types::BOOL), "true");
     }
 }
 
@@ -354,7 +353,6 @@ fn literal_text(value: &Literal, rust_type: &str) -> String {
         Literal::Float(value) if rust_type == rust_types::F32 => format!("{:?}_f32", *value as f32),
         Literal::Float(value) => format!("{value:?}"),
         Literal::Text(text) => format!("{text:?}"),
-        Literal::Bool(value) => format!("{value}"),
     }
 }
 
