@@ -73,16 +73,21 @@ pub fn every_answer_of<A, O>(suite: &Suite<A, O>, api: A) -> Vec<String> {
     driven(suite, api, None).1.into_every().0
 }
 
-/// Returns `answers_of`'s lines while the implementation answers as `set` sets it, each followed by what it received.
-fn received_while<A, O>(suite: &Suite<A, O>, api: A, set: fn(bool), logs: Logs) -> Vec<String> {
+/// Returns what a drive of every method of `api` notes while the implementation answers as `set` sets it.
+fn driven_while<A, O>(suite: &Suite<A, O>, api: A, set: fn(bool), logs: Logs) -> Answers {
     with_objects(suite, api, |objects| {
         let answers = Answers::reading(logs);
         answers.meet(|| (suite.ask_all)(objects));
         set(true);
         (suite.drive)(objects, &answers);
         set(false);
-        answers.into_lines()
+        answers
     })
+}
+
+/// Returns `answers_of`'s lines while the implementation answers as `set` sets it, each followed by what it received.
+fn received_while<A, O>(suite: &Suite<A, O>, api: A, set: fn(bool), logs: Logs) -> Vec<String> {
+    driven_while(suite, api, set, logs).into_lines()
 }
 
 /// Returns the limit drive's lines on `objects`, less the calling glue's own calls (`extra`), and what is wrong of the drive.
@@ -151,11 +156,14 @@ pub fn calls_not_whole<A, O>(suite: &Suite<A, O>, api: impl Fn() -> A, logs: Log
     whole::differences(suite.alias, &lines, &limits, &made)
 }
 
-/// Returns each value of the drive of `api` that C between its two glues reads otherwise by the header's own names.
+/// Returns each value of the drives of `api` that C between its two glues reads otherwise by the header's own names.
 ///
-/// `logs` are the implementation's, each call's followed by C's notes of it.
-pub fn misread_by_the_header<A, O>(suite: &Suite<A, O>, api: A, logs: Logs) -> Vec<String> {
-    documented::differences(suite.alias, &driven(suite, api, Some(logs)).1.into_lines())
+/// `logs` are the implementation's, each call's followed by C's notes of it. The drives are one of known values, and one of each of `others`,
+/// in which the implementation answers otherwise.
+pub fn misread_by_the_header<A, O>(suite: &Suite<A, O>, api: impl Fn() -> A, logs: Logs, others: &[fn(bool)]) -> Vec<String> {
+    let known = driven(suite, api(), Some(logs)).1;
+    let drives: Vec<_> = std::iter::once(known).chain(others.iter().map(|set| driven_while(suite, api(), *set, logs))).map(Answers::into_lines_and_every).collect();
+    documented::differences(suite.alias, &drives)
 }
 
 /// Returns each answer of the recorder `api` that is not what each of `others` asks of it (otherwise.rs `differences`).

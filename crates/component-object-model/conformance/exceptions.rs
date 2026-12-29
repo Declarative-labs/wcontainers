@@ -534,8 +534,155 @@ pub(crate) const READ_BY_C_ALONE: &[(&[&str], Shortage<'static>, &str)] = &[
     ),
     (
         DEVICES,
-        ("ID3D11DeviceContext::GetData", ANSWER, Said::NotHandedOut),
-        "S_OK says that the data was there, and S_FALSE that it was not",
+        (
+            "ID3D11DeviceContext::Map",
+            "mappedresource.data=memory",
+            Said::HandedOutAlone,
+        ),
+        "the memory lent is compared by what the program reads and writes of it (the recorder's tests/lending.rs)",
+    ),
+    (
+        DEVICES,
+        (
+            "ID3D11DeviceContext::Unmap",
+            "subresource=1",
+            Said::ReadByCAlone,
+        ),
+        "it ends the mapping the drive made of that subresource, which the serving glue does itself",
+    ),
+];
+
+/// The methods that answer by their status alone whether what they are asked for was ready: S_OK, or S_FALSE where it was not.
+///
+/// "A return value of S_OK indicates that the data at pData is available for the calling application to access. A return value of S_FALSE indicates
+/// that the data is not yet available."
+/// (<https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-getdata>)
+pub(crate) const READY_OR_NOT: &[&str] = &["ID3D11DeviceContext::GetData"];
+
+/// How many elements an array that a parameter points at holds, which C's own type of the parameter does not say, by the page of its method.
+///
+/// Each is of the method's page at <https://learn.microsoft.com/windows/win32/api>.
+pub(crate) const LENGTHS_OF_PARAMETERS: &[(&str, &str, &str)] = &[
+    (
+        "direct3d_11",
+        "ID3D11DeviceContext::OMSetBlendState(BlendFactor)",
+        "4",
+    ),
+    (
+        "direct3d_11",
+        "ID3D11DeviceContext::OMGetBlendState(BlendFactor)",
+        "4",
+    ),
+    (
+        "direct3d_11",
+        "ID3D11DeviceContext::ClearRenderTargetView(ColorRGBA)",
+        "4",
+    ),
+    (
+        "direct3d_11",
+        "ID3D11DeviceContext::ClearUnorderedAccessViewUint(Values)",
+        "4",
+    ),
+    (
+        "direct3d_11",
+        "ID3D11DeviceContext::ClearUnorderedAccessViewFloat(Values)",
+        "4",
+    ),
+    ("direct3d_11", "ID3D11DeviceContext1::ClearView(Color)", "4"),
+    (
+        "direct3d_12",
+        "ID3D12GraphicsCommandList::ClearRenderTargetView(ColorRGBA)",
+        "4",
+    ),
+];
+
+const GROWS: &str = "it ends the list, and the list grows with each version of the SDK: the headers' is of another than the metadata's";
+const NAMES_A_VERSION: &str =
+    "it names a version of the SDK, and the headers are of another than the metadata's";
+
+/// Everything a crate has otherwise than the headers it is held to, each with the suites, both values, and why the crate's is right.
+pub(crate) const OTHER_THAN_THE_HEADERS: &[(&[&str], Shortage<'static>, &str)] = &[
+    (
+        DEVICES,
+        ("D3D11_FENCE_FLAG_NONE", "0 and 1", Said::OtherThanTheHeader),
+        "Microsoft's page has 0 (https://learn.microsoft.com/windows/win32/api/d3d11_3/ne-d3d11_3-d3d11_fence_flag), and so has its SDK",
+    ),
+    (
+        DEVICES,
+        (
+            "D3D11_MESSAGE_ID_D3D11_MESSAGES_END",
+            "2097424 and 2097423",
+            Said::OtherThanTheHeader,
+        ),
+        GROWS,
+    ),
+    (
+        DEVICES,
+        (
+            "D3D11_MESSAGE_ID_D3D11_1_MESSAGES_END",
+            "3146118 and 3146084",
+            Said::OtherThanTheHeader,
+        ),
+        GROWS,
+    ),
+    (
+        DEVICES,
+        (
+            "D3D11_MESSAGE_ID_D3D11_5_MESSAGES_END",
+            "3146284 and 3146285",
+            Said::OtherThanTheHeader,
+        ),
+        GROWS,
+    ),
+    (
+        COMMANDS,
+        ("D3D12_SDK_VERSION", "614 and 602", Said::OtherThanTheHeader),
+        NAMES_A_VERSION,
+    ),
+    (
+        COMMANDS,
+        (
+            "D3D12_PREVIEW_SDK_VERSION",
+            "714 and 702",
+            Said::OtherThanTheHeader,
+        ),
+        NAMES_A_VERSION,
+    ),
+    (
+        COMMANDS,
+        (
+            "D3D12_MESSAGE_ID_D3D12_MESSAGES_END",
+            "1421 and 1280",
+            Said::OtherThanTheHeader,
+        ),
+        GROWS,
+    ),
+    (
+        COMMANDS,
+        (
+            "D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MAX_VALID",
+            "29 and 26",
+            Said::OtherThanTheHeader,
+        ),
+        GROWS,
+    ),
+    (
+        COMMANDS,
+        (
+            "D3D12_STATE_SUBOBJECT_TYPE_MAX_VALID",
+            "31 and 13",
+            Said::OtherThanTheHeader,
+        ),
+        GROWS,
+    ),
+    (
+        COMMANDS,
+        (
+            "D3D_HIGHEST_SHADER_MODEL",
+            "105 and 103",
+            Said::OtherThanTheHeader,
+        ),
+        GROWS,
     ),
 ];
 

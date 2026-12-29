@@ -22,6 +22,8 @@ pub struct Api {
     pub interface_prefixes: &'static [&'static str],
     /// Interfaces of these namespaces that belong to another library (another API), with the reason.
     pub left_out: &'static [&'static str],
+    /// What the names of the constants and structures of those interfaces' library start with, which are left out with them.
+    pub left_out_data: &'static [&'static str],
     /// Interfaces only ever met as the base of other interfaces: no object is of exactly this kind.
     pub abstract_bases: &'static [&'static str],
     /// The other crates of the set this crate's interface names.
@@ -386,10 +388,10 @@ pub enum Exception {
     TextOrNull { record: &'static str, field: &'static str },
     /// The structure `record`'s union field `union` holds the member its field `selector` picks, as the structure's documentation states.
     ///
-    /// Each value in `members` with the union field it picks. The trait drops `selector` and holds the union as an enum
-    /// of those members, one variant each; the serving glue refuses any other value before anything of the member is
-    /// read, and the calling glue writes each variant's value.
-    Selected { record: &'static str, selector: &'static str, union: &'static str, members: &'static [(i32, &'static str)] },
+    /// Each of the union's fields `members` is picked by the constant of its name in `selector`'s enumeration. The trait
+    /// drops `selector` and holds the union as an enum of those members, one variant each; the serving glue refuses any
+    /// other value before anything of the member is read, and the calling glue writes each variant's value.
+    Selected { record: &'static str, selector: &'static str, union: &'static str, members: &'static [&'static str] },
 }
 
 /// What the system reads from a GPU address (the line's `AddressOf`): the glues refuse an address from which it would read past the resource's width.
@@ -419,6 +421,7 @@ pub const COMPONENT_OBJECT_MODEL: Api = Api {
     type_prefixes: &[],
     interface_prefixes: &["I"],
     left_out: &[],
+    left_out_data: &[],
     abstract_bases: &[],
     depends_on: &[],
     supertraits: &[],
@@ -444,6 +447,7 @@ pub const DIRECT3D_COMMON: Api = Api {
     interface_prefixes: &["ID3D"],
     // ID3DInclude is the shader compiler's callback (d3dcompiler_47.dll), and not a COM interface.
     left_out: &["ID3DInclude"],
+    left_out_data: &[],
     abstract_bases: &[],
     depends_on: &["component-object-model"],
     supertraits: &[],
@@ -468,6 +472,7 @@ pub const DIRECTX_GRAPHICS_INFRASTRUCTURE: Api = Api {
     type_prefixes: &["DXGI_"],
     interface_prefixes: &["IDXGI", "IDX"],
     left_out: &[],
+    left_out_data: &[],
     abstract_bases: &["IDXGIObject", "IDXGIDeviceSubObject"],
     depends_on: &["component-object-model"],
     supertraits: &[],
@@ -516,6 +521,7 @@ pub const DIRECT3D_11: Api = Api {
         "ID3DX11Scan",
         "ID3DX11SegmentedScan",
     ],
+    left_out_data: &["D3DX11_", "D3DCSX_"],
     abstract_bases: &["ID3D11DeviceChild", "ID3D11Resource", "ID3D11View", "ID3D11Asynchronous"],
     depends_on: &["component-object-model", "direct3d-common", "directx-graphics-infrastructure"],
     supertraits: &["direct3d-common", "directx-graphics-infrastructure"],
@@ -868,6 +874,7 @@ pub const DIRECT3D_12: Api = Api {
         "ID3D12ShaderReflectionType",
         "ID3D12ShaderReflectionVariable",
     ],
+    left_out_data: &[],
     abstract_bases: &["ID3D12Object", "ID3D12DeviceChild", "ID3D12Pageable", "ID3D12CommandList"],
     depends_on: &["component-object-model", "direct3d-common", "directx-graphics-infrastructure"],
     supertraits: &["direct3d-common"],
@@ -953,8 +960,8 @@ const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
     Exception::TextOrNull { record: "D3D12_SO_DECLARATION_ENTRY", field: "SemanticName" },
     // https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_barrier: "Type: A
     // D3D12_RESOURCE_BARRIER_TYPE-typed value that specifies the type of resource barrier. This member determines which
-    // type to use in the union below"; ne-d3d12-d3d12_resource_barrier_type: TRANSITION 0, ALIASING 1, UAV 2.
-    Exception::Selected { record: "D3D12_RESOURCE_BARRIER", selector: "Type", union: "Anonymous", members: &[(0, "Transition"), (1, "Aliasing"), (2, "UAV")] },
+    // type to use in the union below".
+    Exception::Selected { record: "D3D12_RESOURCE_BARRIER", selector: "Type", union: "Anonymous", members: &["Transition", "Aliasing", "UAV"] },
 ];
 
 /// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata links to none.
@@ -1400,7 +1407,6 @@ pub const SUITE_EXTRA_CALLS: &[(&str, &str, &str)] = &[
     ("D3D11CreateDeviceAndSwapChain", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),
 ];
 
-/// Which sets write glue, as each set's line in `SETS` says.
 #[cfg(test)]
 mod shape_tests {
     use super::Shape;

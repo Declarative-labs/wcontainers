@@ -5736,6 +5736,74 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_range(
     );
 }
 
+/// Writes down how each structure is laid out.
+macro_rules! layouts {
+    ($($mirror:ident of $structure:ident { $($field:ident at $($path:ident).+,)* })*) => {
+        &[$((stringify!($structure), [size_of::<$mirror>(), align_of::<$mirror>()], &[$((stringify!($field), offset_of!($mirror, $($path).+)),)*]),)*]
+    };
+}
+
+/// How each structure this crate passes is laid out: its documented name, its size and alignment, and where each of its fields lies.
+///
+/// The C between the glues (tests/documented) says how the header lays out each.
+pub const LAYOUTS: &[(&str, [usize; 2], &[(&str, usize)])] = layouts! {
+    WindowsWin32GraphicsDirect3d12D3d12DescriptorHeapDescLayout of D3D12_DESCRIPTOR_HEAP_DESC { Type at type_, NumDescriptors at num_descriptors, Flags at flags, NodeMask at node_mask, }
+    WindowsWin32GraphicsDirect3d12D3d12CommandQueueDescLayout of D3D12_COMMAND_QUEUE_DESC { Type at type_, Priority at priority, Flags at flags, NodeMask at node_mask, }
+    WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout of D3D12_SHADER_BYTECODE { pShaderBytecode at shader_bytecode, BytecodeLength at bytecode_length, }
+    WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout of D3D12_SO_DECLARATION_ENTRY { Stream at stream, SemanticName at semantic_name, SemanticIndex at semantic_index, StartComponent at start_component, ComponentCount at component_count, OutputSlot at output_slot, }
+    WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout of D3D12_STREAM_OUTPUT_DESC { pSODeclaration at so_declaration, NumEntries at num_entries, pBufferStrides at buffer_strides, NumStrides at num_strides, RasterizedStream at rasterized_stream, }
+    WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout of D3D12_RENDER_TARGET_BLEND_DESC { BlendEnable at blend_enable, LogicOpEnable at logic_op_enable, SrcBlend at src_blend, DestBlend at dest_blend, BlendOp at blend_op, SrcBlendAlpha at src_blend_alpha, DestBlendAlpha at dest_blend_alpha, BlendOpAlpha at blend_op_alpha, LogicOp at logic_op, RenderTargetWriteMask at render_target_write_mask, }
+    WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout of D3D12_BLEND_DESC { AlphaToCoverageEnable at alpha_to_coverage_enable, IndependentBlendEnable at independent_blend_enable, RenderTarget at render_target, }
+    WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout of D3D12_RASTERIZER_DESC { FillMode at fill_mode, CullMode at cull_mode, FrontCounterClockwise at front_counter_clockwise, DepthBias at depth_bias, DepthBiasClamp at depth_bias_clamp, SlopeScaledDepthBias at slope_scaled_depth_bias, DepthClipEnable at depth_clip_enable, MultisampleEnable at multisample_enable, AntialiasedLineEnable at antialiased_line_enable, ForcedSampleCount at forced_sample_count, ConservativeRaster at conservative_raster, }
+    WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout of D3D12_DEPTH_STENCILOP_DESC { StencilFailOp at stencil_fail_op, StencilDepthFailOp at stencil_depth_fail_op, StencilPassOp at stencil_pass_op, StencilFunc at stencil_func, }
+    WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout of D3D12_DEPTH_STENCIL_DESC { DepthEnable at depth_enable, DepthWriteMask at depth_write_mask, DepthFunc at depth_func, StencilEnable at stencil_enable, StencilReadMask at stencil_read_mask, StencilWriteMask at stencil_write_mask, FrontFace at front_face, BackFace at back_face, }
+    WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout of D3D12_INPUT_ELEMENT_DESC { SemanticName at semantic_name, SemanticIndex at semantic_index, Format at format, InputSlot at input_slot, AlignedByteOffset at aligned_byte_offset, InputSlotClass at input_slot_class, InstanceDataStepRate at instance_data_step_rate, }
+    WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout of D3D12_INPUT_LAYOUT_DESC { pInputElementDescs at input_element_descs, NumElements at num_elements, }
+    WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout of DXGI_SAMPLE_DESC { Count at count, Quality at quality, }
+    WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout of D3D12_CACHED_PIPELINE_STATE { pCachedBlob at cached_blob, CachedBlobSizeInBytes at cached_blob_size_in_bytes, }
+    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout of D3D12_GRAPHICS_PIPELINE_STATE_DESC { pRootSignature at root_signature, VS at vs, PS at ps, DS at ds, HS at hs, GS at gs, StreamOutput at stream_output, BlendState at blend_state, SampleMask at sample_mask, RasterizerState at rasterizer_state, DepthStencilState at depth_stencil_state, InputLayout at input_layout, IBStripCutValue at ib_strip_cut_value, PrimitiveTopologyType at primitive_topology_type, NumRenderTargets at num_render_targets, RTVFormats at rtv_formats, DSVFormat at dsv_format, SampleDesc at sample_desc, NodeMask at node_mask, CachedPSO at cached_pso, Flags at flags, }
+    WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout of D3D12_COMPUTE_PIPELINE_STATE_DESC { pRootSignature at root_signature, CS at cs, NodeMask at node_mask, CachedPSO at cached_pso, Flags at flags, }
+    WindowsWin32GraphicsDirect3d12D3d12BufferSrvLayout of D3D12_BUFFER_SRV { FirstElement at first_element, NumElements at num_elements, StructureByteStride at structure_byte_stride, Flags at flags, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex1dSrvLayout of D3D12_TEX1D_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, ResourceMinLODClamp at resource_min_lod_clamp, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex1dArraySrvLayout of D3D12_TEX1D_ARRAY_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, FirstArraySlice at first_array_slice, ArraySize at array_size, ResourceMinLODClamp at resource_min_lod_clamp, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex2dSrvLayout of D3D12_TEX2D_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, PlaneSlice at plane_slice, ResourceMinLODClamp at resource_min_lod_clamp, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex2dArraySrvLayout of D3D12_TEX2D_ARRAY_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, FirstArraySlice at first_array_slice, ArraySize at array_size, PlaneSlice at plane_slice, ResourceMinLODClamp at resource_min_lod_clamp, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex2dmsSrvLayout of D3D12_TEX2DMS_SRV { UnusedField_NothingToDefine at unused_field_nothing_to_define, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArraySrvLayout of D3D12_TEX2DMS_ARRAY_SRV { FirstArraySlice at first_array_slice, ArraySize at array_size, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex3dSrvLayout of D3D12_TEX3D_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, ResourceMinLODClamp at resource_min_lod_clamp, }
+    WindowsWin32GraphicsDirect3d12D3d12TexcubeSrvLayout of D3D12_TEXCUBE_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, ResourceMinLODClamp at resource_min_lod_clamp, }
+    WindowsWin32GraphicsDirect3d12D3d12TexcubeArraySrvLayout of D3D12_TEXCUBE_ARRAY_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, First2DArrayFace at first_2d_array_face, NumCubes at num_cubes, ResourceMinLODClamp at resource_min_lod_clamp, }
+    WindowsWin32GraphicsDirect3d12D3d12RaytracingAccelerationStructureSrvLayout of D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV { Location at location, }
+    WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout of D3D12_SHADER_RESOURCE_VIEW_DESC { Format at format, ViewDimension at view_dimension, Shader4ComponentMapping at shader4_component_mapping, Buffer at anonymous.buffer, Texture1D at anonymous.texture_1d, Texture1DArray at anonymous.texture_1d_array, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, Texture2DMS at anonymous.texture_2dms, Texture2DMSArray at anonymous.texture_2dms_array, Texture3D at anonymous.texture_3d, TextureCube at anonymous.texture_cube, TextureCubeArray at anonymous.texture_cube_array, RaytracingAccelerationStructure at anonymous.raytracing_acceleration_structure, }
+    WindowsWin32GraphicsDirect3d12D3d12BufferRtvLayout of D3D12_BUFFER_RTV { FirstElement at first_element, NumElements at num_elements, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout of D3D12_TEX1D_RTV { MipSlice at mip_slice, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex1dArrayRtvLayout of D3D12_TEX1D_ARRAY_RTV { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout of D3D12_TEX2D_RTV { MipSlice at mip_slice, PlaneSlice at plane_slice, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex2dArrayRtvLayout of D3D12_TEX2D_ARRAY_RTV { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, PlaneSlice at plane_slice, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex2dmsRtvLayout of D3D12_TEX2DMS_RTV { UnusedField_NothingToDefine at unused_field_nothing_to_define, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArrayRtvLayout of D3D12_TEX2DMS_ARRAY_RTV { FirstArraySlice at first_array_slice, ArraySize at array_size, }
+    WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout of D3D12_TEX3D_RTV { MipSlice at mip_slice, FirstWSlice at first_w_slice, WSize at w_size, }
+    WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout of D3D12_RENDER_TARGET_VIEW_DESC { Format at format, ViewDimension at view_dimension, Buffer at anonymous.buffer, Texture1D at anonymous.texture_1d, Texture1DArray at anonymous.texture_1d_array, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, Texture2DMS at anonymous.texture_2dms, Texture2DMSArray at anonymous.texture_2dms_array, Texture3D at anonymous.texture_3d, }
+    WindowsWin32GraphicsDirect3d12D3d12HeapPropertiesLayout of D3D12_HEAP_PROPERTIES { Type at type_, CPUPageProperty at cpu_page_property, MemoryPoolPreference at memory_pool_preference, CreationNodeMask at creation_node_mask, VisibleNodeMask at visible_node_mask, }
+    WindowsWin32GraphicsDirect3d12D3d12ResourceDescLayout of D3D12_RESOURCE_DESC { Dimension at dimension, Alignment at alignment, Width at width, Height at height, DepthOrArraySize at depth_or_array_size, MipLevels at mip_levels, Format at format, SampleDesc at sample_desc, Layout at layout, Flags at flags, }
+    WindowsWin32GraphicsDirect3d12D3d12DepthStencilValueLayout of D3D12_DEPTH_STENCIL_VALUE { Depth at depth, Stencil at stencil, }
+    WindowsWin32GraphicsDirect3d12D3d12ClearValueLayout of D3D12_CLEAR_VALUE { Format at format, Color at anonymous.color, DepthStencil at anonymous.depth_stencil, }
+    WindowsWin32GraphicsDirect3d12D3d12SubresourceFootprintLayout of D3D12_SUBRESOURCE_FOOTPRINT { Format at format, Width at width, Height at height, Depth at depth, RowPitch at row_pitch, }
+    WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout of D3D12_PLACED_SUBRESOURCE_FOOTPRINT { Offset at offset, Footprint at footprint, }
+    WindowsWin32GraphicsDirect3d12D3d12QueryHeapDescLayout of D3D12_QUERY_HEAP_DESC { Type at type_, Count at count, NodeMask at node_mask, }
+    WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout of D3D12_TEXTURE_COPY_LOCATION { pResource at resource, Type at type_, PlacedFootprint at anonymous.placed_footprint, SubresourceIndex at anonymous.subresource_index, }
+    WindowsWin32GraphicsDirect3d12D3d12BoxLayout of D3D12_BOX { left at left, top at top, front at front, right at right, bottom at bottom, back at back, }
+    WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout of D3D12_RESOURCE_TRANSITION_BARRIER { pResource at resource, Subresource at subresource, StateBefore at state_before, StateAfter at state_after, }
+    WindowsWin32GraphicsDirect3d12D3d12ResourceAliasingBarrierLayout of D3D12_RESOURCE_ALIASING_BARRIER { pResourceBefore at resource_before, pResourceAfter at resource_after, }
+    WindowsWin32GraphicsDirect3d12D3d12ResourceUavBarrierLayout of D3D12_RESOURCE_UAV_BARRIER { pResource at resource, }
+    WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout of D3D12_RESOURCE_BARRIER { Type at type_, Flags at flags, Transition at anonymous, Aliasing at anonymous, UAV at anonymous, }
+    WindowsWin32GraphicsDirect3d12D3d12IndexBufferViewLayout of D3D12_INDEX_BUFFER_VIEW { BufferLocation at buffer_location, SizeInBytes at size_in_bytes, Format at format, }
+    WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout of D3D12_VERTEX_BUFFER_VIEW { BufferLocation at buffer_location, SizeInBytes at size_in_bytes, StrideInBytes at stride_in_bytes, }
+    WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout of D3D12_STREAM_OUTPUT_BUFFER_VIEW { BufferLocation at buffer_location, SizeInBytes at size_in_bytes, BufferFilledSizeLocation at buffer_filled_size_location, }
+    WindowsWin32FoundationRectLayout of RECT { left at left, top at top, right at right, bottom at bottom, }
+    WindowsWin32GraphicsDirect3d12D3d12RangeLayout of D3D12_RANGE { Begin at begin, End at end, }
+};
+
 /// `D3D12_DESCRIPTOR_HEAP_DESC`: every byte of its layout is written, whatever the buffer held.
 #[cfg(test)]
 #[test]

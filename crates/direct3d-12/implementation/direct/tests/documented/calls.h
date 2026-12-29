@@ -68,7 +68,7 @@ static void read_D3D12_RENDER_TARGET_BLEND_DESC(const D3D12_RENDER_TARGET_BLEND_
 static void read_D3D12_BLEND_DESC(const D3D12_BLEND_DESC *of) {
     VALUE("AlphaToCoverageEnable", note_signed(of->AlphaToCoverageEnable));
     VALUE("IndependentBlendEnable", note_signed(of->IndependentBlendEnable));
-    EACH("RenderTarget", of->RenderTarget, 8, read_D3D12_RENDER_TARGET_BLEND_DESC(&of->RenderTarget[at]));
+    EACH("RenderTarget", of->RenderTarget, 8, read_D3D12_RENDER_TARGET_BLEND_DESC(&((const D3D12_RENDER_TARGET_BLEND_DESC *)of->RenderTarget)[at]));
 }
 #endif
 
@@ -168,7 +168,7 @@ static void read_D3D12_GRAPHICS_PIPELINE_STATE_DESC(const D3D12_GRAPHICS_PIPELIN
     VALUE("IBStripCutValue", note_signed(of->IBStripCutValue));
     VALUE("PrimitiveTopologyType", note_signed(of->PrimitiveTopologyType));
     VALUE("NumRenderTargets", note_unsigned(of->NumRenderTargets));
-    EACH("RTVFormats", of->RTVFormats, 8, note_signed(of->RTVFormats[at]));
+    EACH("RTVFormats", of->RTVFormats, 8, note_signed(((const int32_t *)of->RTVFormats)[at]));
     VALUE("DSVFormat", note_signed(of->DSVFormat));
     VALUE("SampleDesc", read_DXGI_SAMPLE_DESC(&of->SampleDesc));
     VALUE("NodeMask", note_unsigned(of->NodeMask));
@@ -307,17 +307,17 @@ static void read_D3D12_SHADER_RESOURCE_VIEW_DESC(const D3D12_SHADER_RESOURCE_VIE
     VALUE("Format", note_signed(of->Format));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
     VALUE("Shader4ComponentMapping", note_unsigned(of->Shader4ComponentMapping));
-    VALUE("|Buffer", read_D3D12_BUFFER_SRV(&of->Buffer));
-    VALUE("|Texture1D", read_D3D12_TEX1D_SRV(&of->Texture1D));
-    VALUE("|Texture1DArray", read_D3D12_TEX1D_ARRAY_SRV(&of->Texture1DArray));
-    VALUE("|Texture2D", read_D3D12_TEX2D_SRV(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D12_TEX2D_ARRAY_SRV(&of->Texture2DArray));
-    VALUE("|Texture2DMS", read_D3D12_TEX2DMS_SRV(&of->Texture2DMS));
-    VALUE("|Texture2DMSArray", read_D3D12_TEX2DMS_ARRAY_SRV(&of->Texture2DMSArray));
-    VALUE("|Texture3D", read_D3D12_TEX3D_SRV(&of->Texture3D));
-    VALUE("|TextureCube", read_D3D12_TEXCUBE_SRV(&of->TextureCube));
-    VALUE("|TextureCubeArray", read_D3D12_TEXCUBE_ARRAY_SRV(&of->TextureCubeArray));
-    VALUE("|RaytracingAccelerationStructure", read_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV(&of->RaytracingAccelerationStructure));
+    VALUE("Buffer", read_D3D12_BUFFER_SRV(&of->Buffer));
+    VALUE("Texture1D", read_D3D12_TEX1D_SRV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D12_TEX1D_ARRAY_SRV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D12_TEX2D_SRV(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D12_TEX2D_ARRAY_SRV(&of->Texture2DArray));
+    VALUE("Texture2DMS", read_D3D12_TEX2DMS_SRV(&of->Texture2DMS));
+    VALUE("Texture2DMSArray", read_D3D12_TEX2DMS_ARRAY_SRV(&of->Texture2DMSArray));
+    VALUE("Texture3D", read_D3D12_TEX3D_SRV(&of->Texture3D));
+    VALUE("TextureCube", read_D3D12_TEXCUBE_SRV(&of->TextureCube));
+    VALUE("TextureCubeArray", read_D3D12_TEXCUBE_ARRAY_SRV(&of->TextureCubeArray));
+    VALUE("RaytracingAccelerationStructure", read_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV(&of->RaytracingAccelerationStructure));
 }
 #endif
 
@@ -399,14 +399,14 @@ static void read_D3D12_TEX3D_RTV(const D3D12_TEX3D_RTV *of) {
 static void read_D3D12_RENDER_TARGET_VIEW_DESC(const D3D12_RENDER_TARGET_VIEW_DESC *of) {
     VALUE("Format", note_signed(of->Format));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Buffer", read_D3D12_BUFFER_RTV(&of->Buffer));
-    VALUE("|Texture1D", read_D3D12_TEX1D_RTV(&of->Texture1D));
-    VALUE("|Texture1DArray", read_D3D12_TEX1D_ARRAY_RTV(&of->Texture1DArray));
-    VALUE("|Texture2D", read_D3D12_TEX2D_RTV(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D12_TEX2D_ARRAY_RTV(&of->Texture2DArray));
-    VALUE("|Texture2DMS", read_D3D12_TEX2DMS_RTV(&of->Texture2DMS));
-    VALUE("|Texture2DMSArray", read_D3D12_TEX2DMS_ARRAY_RTV(&of->Texture2DMSArray));
-    VALUE("|Texture3D", read_D3D12_TEX3D_RTV(&of->Texture3D));
+    VALUE("Buffer", read_D3D12_BUFFER_RTV(&of->Buffer));
+    VALUE("Texture1D", read_D3D12_TEX1D_RTV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D12_TEX1D_ARRAY_RTV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D12_TEX2D_RTV(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D12_TEX2D_ARRAY_RTV(&of->Texture2DArray));
+    VALUE("Texture2DMS", read_D3D12_TEX2DMS_RTV(&of->Texture2DMS));
+    VALUE("Texture2DMSArray", read_D3D12_TEX2DMS_ARRAY_RTV(&of->Texture2DMSArray));
+    VALUE("Texture3D", read_D3D12_TEX3D_RTV(&of->Texture3D));
 }
 #endif
 
@@ -449,8 +449,8 @@ static void read_D3D12_DEPTH_STENCIL_VALUE(const D3D12_DEPTH_STENCIL_VALUE *of) 
 #define READS_D3D12_CLEAR_VALUE
 static void read_D3D12_CLEAR_VALUE(const D3D12_CLEAR_VALUE *of) {
     VALUE("Format", note_signed(of->Format));
-    EACH("|Color", of->Color, 4, note_float(of->Color[at]));
-    VALUE("|DepthStencil", read_D3D12_DEPTH_STENCIL_VALUE(&of->DepthStencil));
+    EACH("Color", of->Color, 4, note_float(((const float *)of->Color)[at]));
+    VALUE("DepthStencil", read_D3D12_DEPTH_STENCIL_VALUE(&of->DepthStencil));
 }
 #endif
 
@@ -487,8 +487,8 @@ static void read_D3D12_QUERY_HEAP_DESC(const D3D12_QUERY_HEAP_DESC *of) {
 static void read_D3D12_TEXTURE_COPY_LOCATION(const D3D12_TEXTURE_COPY_LOCATION *of) {
     VALUE("pResource", note_object(of->pResource));
     VALUE("Type", note_signed(of->Type));
-    VALUE("|PlacedFootprint", read_D3D12_PLACED_SUBRESOURCE_FOOTPRINT(&of->PlacedFootprint));
-    VALUE("|SubresourceIndex", note_unsigned(of->SubresourceIndex));
+    VALUE("PlacedFootprint", read_D3D12_PLACED_SUBRESOURCE_FOOTPRINT(&of->PlacedFootprint));
+    VALUE("SubresourceIndex", note_unsigned(of->SubresourceIndex));
 }
 #endif
 
@@ -534,9 +534,9 @@ static void read_D3D12_RESOURCE_UAV_BARRIER(const D3D12_RESOURCE_UAV_BARRIER *of
 static void read_D3D12_RESOURCE_BARRIER(const D3D12_RESOURCE_BARRIER *of) {
     VALUE("Type", note_signed(of->Type));
     VALUE("Flags", note_signed(of->Flags));
-    VALUE("|Transition", read_D3D12_RESOURCE_TRANSITION_BARRIER(&of->Transition));
-    VALUE("|Aliasing", read_D3D12_RESOURCE_ALIASING_BARRIER(&of->Aliasing));
-    VALUE("|UAV", read_D3D12_RESOURCE_UAV_BARRIER(&of->UAV));
+    if (of->Type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION) VALUE("Transition", read_D3D12_RESOURCE_TRANSITION_BARRIER(&of->Transition));
+    if (of->Type == D3D12_RESOURCE_BARRIER_TYPE_ALIASING) VALUE("Aliasing", read_D3D12_RESOURCE_ALIASING_BARRIER(&of->Aliasing));
+    if (of->Type == D3D12_RESOURCE_BARRIER_TYPE_UAV) VALUE("UAV", read_D3D12_RESOURCE_UAV_BARRIER(&of->UAV));
 }
 #endif
 
@@ -825,18 +825,22 @@ static void STDMETHODCALLTYPE between_ID3D12Device_CopyDescriptorsSimple(void *T
     handing_out("ID3D12Device::CopyDescriptorsSimple");
 }
 
-static void STDMETHODCALLTYPE between_ID3D12Device_GetResourceAllocationInfo(void *This, void * RetVal, uint32_t visibleMask, uint32_t numResourceDescs, void * pResourceDescs) {
+static void * STDMETHODCALLTYPE between_ID3D12Device_GetResourceAllocationInfo(void *This, void * RetVal, uint32_t visibleMask, uint32_t numResourceDescs, void * pResourceDescs) {
     giving("ID3D12Device::GetResourceAllocationInfo");
     VALUE("This", note_object(This));
-    ((const ID3D12DeviceVtbl *)of_the_glue(This))->GetResourceAllocationInfo(This, RetVal, visibleMask, numResourceDescs, pResourceDescs);
+    void *answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->GetResourceAllocationInfo(This, RetVal, visibleMask, numResourceDescs, pResourceDescs);
     handing_out("ID3D12Device::GetResourceAllocationInfo");
+    VALUE("return", note_unsigned(answer == RetVal));
+    return answer;
 }
 
-static void STDMETHODCALLTYPE between_ID3D12Device_GetCustomHeapProperties(void *This, void * RetVal, uint32_t nodeMask, int32_t heapType) {
+static void * STDMETHODCALLTYPE between_ID3D12Device_GetCustomHeapProperties(void *This, void * RetVal, uint32_t nodeMask, int32_t heapType) {
     giving("ID3D12Device::GetCustomHeapProperties");
     VALUE("This", note_object(This));
-    ((const ID3D12DeviceVtbl *)of_the_glue(This))->GetCustomHeapProperties(This, RetVal, nodeMask, heapType);
+    void *answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->GetCustomHeapProperties(This, RetVal, nodeMask, heapType);
     handing_out("ID3D12Device::GetCustomHeapProperties");
+    VALUE("return", note_unsigned(answer == RetVal));
+    return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateCommittedResource(void *This, void * pHeapProperties, int32_t HeapFlags, void * pDesc, int32_t InitialResourceState, void * pOptimizedClearValue, void * riidResource, void * ppvResource) {
@@ -1021,11 +1025,13 @@ static void STDMETHODCALLTYPE between_ID3D12Device_GetResourceTiling(void *This,
     handing_out("ID3D12Device::GetResourceTiling");
 }
 
-static void STDMETHODCALLTYPE between_ID3D12Device_GetAdapterLuid(void *This, void * RetVal) {
+static void * STDMETHODCALLTYPE between_ID3D12Device_GetAdapterLuid(void *This, void * RetVal) {
     giving("ID3D12Device::GetAdapterLuid");
     VALUE("This", note_object(This));
-    ((const ID3D12DeviceVtbl *)of_the_glue(This))->GetAdapterLuid(This, RetVal);
+    void *answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->GetAdapterLuid(This, RetVal);
     handing_out("ID3D12Device::GetAdapterLuid");
+    VALUE("return", note_unsigned(answer == RetVal));
+    return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_ID3D12DeviceChild_GetDevice(void *This, void * riid, void * ppvDevice) {
@@ -1143,33 +1149,41 @@ static int32_t STDMETHODCALLTYPE between_ID3D12CommandQueue_GetClockCalibration(
     return answer;
 }
 
-static void STDMETHODCALLTYPE between_ID3D12CommandQueue_GetDesc(void *This, void * RetVal) {
+static void * STDMETHODCALLTYPE between_ID3D12CommandQueue_GetDesc(void *This, void * RetVal) {
     giving("ID3D12CommandQueue::GetDesc");
     VALUE("This", note_object(This));
-    ((const ID3D12CommandQueueVtbl *)of_the_glue(This))->GetDesc(This, RetVal);
+    void *answer = ((const ID3D12CommandQueueVtbl *)of_the_glue(This))->GetDesc(This, RetVal);
     handing_out("ID3D12CommandQueue::GetDesc");
+    VALUE("return", note_unsigned(answer == RetVal));
+    return answer;
 }
 
-static void STDMETHODCALLTYPE between_ID3D12DescriptorHeap_GetDesc(void *This, void * RetVal) {
+static void * STDMETHODCALLTYPE between_ID3D12DescriptorHeap_GetDesc(void *This, void * RetVal) {
     giving("ID3D12DescriptorHeap::GetDesc");
     VALUE("This", note_object(This));
-    ((const ID3D12DescriptorHeapVtbl *)of_the_glue(This))->GetDesc(This, RetVal);
+    void *answer = ((const ID3D12DescriptorHeapVtbl *)of_the_glue(This))->GetDesc(This, RetVal);
     handing_out("ID3D12DescriptorHeap::GetDesc");
+    VALUE("return", note_unsigned(answer == RetVal));
     ONE("RetVal", RetVal, read_D3D12_DESCRIPTOR_HEAP_DESC(&((const D3D12_DESCRIPTOR_HEAP_DESC *)RetVal)[0]));
+    return answer;
 }
 
-static void STDMETHODCALLTYPE between_ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(void *This, void * RetVal) {
+static void * STDMETHODCALLTYPE between_ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(void *This, void * RetVal) {
     giving("ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart");
     VALUE("This", note_object(This));
-    ((const ID3D12DescriptorHeapVtbl *)of_the_glue(This))->GetCPUDescriptorHandleForHeapStart(This, RetVal);
+    void *answer = ((const ID3D12DescriptorHeapVtbl *)of_the_glue(This))->GetCPUDescriptorHandleForHeapStart(This, RetVal);
     handing_out("ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart");
+    VALUE("return", note_unsigned(answer == RetVal));
+    return answer;
 }
 
-static void STDMETHODCALLTYPE between_ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart(void *This, void * RetVal) {
+static void * STDMETHODCALLTYPE between_ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart(void *This, void * RetVal) {
     giving("ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart");
     VALUE("This", note_object(This));
-    ((const ID3D12DescriptorHeapVtbl *)of_the_glue(This))->GetGPUDescriptorHandleForHeapStart(This, RetVal);
+    void *answer = ((const ID3D12DescriptorHeapVtbl *)of_the_glue(This))->GetGPUDescriptorHandleForHeapStart(This, RetVal);
     handing_out("ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart");
+    VALUE("return", note_unsigned(answer == RetVal));
+    return answer;
 }
 
 static uint64_t STDMETHODCALLTYPE between_ID3D12Fence_GetCompletedValue(void *This) {
@@ -1666,12 +1680,14 @@ static void STDMETHODCALLTYPE between_ID3D12Resource_Unmap(void *This, uint32_t 
     handing_out("ID3D12Resource::Unmap");
 }
 
-static void STDMETHODCALLTYPE between_ID3D12Resource_GetDesc(void *This, void * RetVal) {
+static void * STDMETHODCALLTYPE between_ID3D12Resource_GetDesc(void *This, void * RetVal) {
     giving("ID3D12Resource::GetDesc");
     VALUE("This", note_object(This));
-    ((const ID3D12ResourceVtbl *)of_the_glue(This))->GetDesc(This, RetVal);
+    void *answer = ((const ID3D12ResourceVtbl *)of_the_glue(This))->GetDesc(This, RetVal);
     handing_out("ID3D12Resource::GetDesc");
+    VALUE("return", note_unsigned(answer == RetVal));
     ONE("RetVal", RetVal, read_D3D12_RESOURCE_DESC(&((const D3D12_RESOURCE_DESC *)RetVal)[0]));
+    return answer;
 }
 
 static uint64_t STDMETHODCALLTYPE between_ID3D12Resource_GetGPUVirtualAddress(void *This) {
@@ -1930,143 +1946,5 @@ static void fill_ID3D12Resource(void *table) {
     ENTRY(entries, ReadFromSubresource, between_ID3D12Resource_ReadFromSubresource);
     ENTRY(entries, GetHeapProperties, between_ID3D12Resource_GetHeapProperties);
 }
-
-#define KNOWN_CALLS_DIRECT3D_12 \
-    {&IID_ID3D12Object, fill_ID3D12Object}, \
-    {&IID_ID3D12Device, fill_ID3D12Device}, \
-    {&IID_ID3D12DeviceChild, fill_ID3D12DeviceChild}, \
-    {&IID_ID3D12CommandList, fill_ID3D12CommandList}, \
-    {&IID_ID3D12Pageable, fill_ID3D12Pageable}, \
-    {&IID_ID3D12RootSignature, fill_ID3D12RootSignature}, \
-    {&IID_ID3D12CommandAllocator, fill_ID3D12CommandAllocator}, \
-    {&IID_ID3D12CommandQueue, fill_ID3D12CommandQueue}, \
-    {&IID_ID3D12DescriptorHeap, fill_ID3D12DescriptorHeap}, \
-    {&IID_ID3D12Fence, fill_ID3D12Fence}, \
-    {&IID_ID3D12GraphicsCommandList, fill_ID3D12GraphicsCommandList}, \
-    {&IID_ID3D12PipelineState, fill_ID3D12PipelineState}, \
-    {&IID_ID3D12QueryHeap, fill_ID3D12QueryHeap}, \
-    {&IID_ID3D12Resource, fill_ID3D12Resource}, \
-
-#define ENTRIES_CALLS_DIRECT3D_12 \
-    {"ID3D12Object::GetPrivateData", offsetof(ID3D12ObjectVtbl, GetPrivateData)}, \
-    {"ID3D12Object::SetPrivateData", offsetof(ID3D12ObjectVtbl, SetPrivateData)}, \
-    {"ID3D12Object::SetPrivateDataInterface", offsetof(ID3D12ObjectVtbl, SetPrivateDataInterface)}, \
-    {"ID3D12Object::SetName", offsetof(ID3D12ObjectVtbl, SetName)}, \
-    {"ID3D12Device::GetNodeCount", offsetof(ID3D12DeviceVtbl, GetNodeCount)}, \
-    {"ID3D12Device::CreateCommandQueue", offsetof(ID3D12DeviceVtbl, CreateCommandQueue)}, \
-    {"ID3D12Device::CreateCommandAllocator", offsetof(ID3D12DeviceVtbl, CreateCommandAllocator)}, \
-    {"ID3D12Device::CreateGraphicsPipelineState", offsetof(ID3D12DeviceVtbl, CreateGraphicsPipelineState)}, \
-    {"ID3D12Device::CreateComputePipelineState", offsetof(ID3D12DeviceVtbl, CreateComputePipelineState)}, \
-    {"ID3D12Device::CreateCommandList", offsetof(ID3D12DeviceVtbl, CreateCommandList)}, \
-    {"ID3D12Device::CheckFeatureSupport", offsetof(ID3D12DeviceVtbl, CheckFeatureSupport)}, \
-    {"ID3D12Device::CreateDescriptorHeap", offsetof(ID3D12DeviceVtbl, CreateDescriptorHeap)}, \
-    {"ID3D12Device::GetDescriptorHandleIncrementSize", offsetof(ID3D12DeviceVtbl, GetDescriptorHandleIncrementSize)}, \
-    {"ID3D12Device::CreateRootSignature", offsetof(ID3D12DeviceVtbl, CreateRootSignature)}, \
-    {"ID3D12Device::CreateConstantBufferView", offsetof(ID3D12DeviceVtbl, CreateConstantBufferView)}, \
-    {"ID3D12Device::CreateShaderResourceView", offsetof(ID3D12DeviceVtbl, CreateShaderResourceView)}, \
-    {"ID3D12Device::CreateUnorderedAccessView", offsetof(ID3D12DeviceVtbl, CreateUnorderedAccessView)}, \
-    {"ID3D12Device::CreateRenderTargetView", offsetof(ID3D12DeviceVtbl, CreateRenderTargetView)}, \
-    {"ID3D12Device::CreateDepthStencilView", offsetof(ID3D12DeviceVtbl, CreateDepthStencilView)}, \
-    {"ID3D12Device::CreateSampler", offsetof(ID3D12DeviceVtbl, CreateSampler)}, \
-    {"ID3D12Device::CopyDescriptors", offsetof(ID3D12DeviceVtbl, CopyDescriptors)}, \
-    {"ID3D12Device::CopyDescriptorsSimple", offsetof(ID3D12DeviceVtbl, CopyDescriptorsSimple)}, \
-    {"ID3D12Device::GetResourceAllocationInfo", offsetof(ID3D12DeviceVtbl, GetResourceAllocationInfo)}, \
-    {"ID3D12Device::GetCustomHeapProperties", offsetof(ID3D12DeviceVtbl, GetCustomHeapProperties)}, \
-    {"ID3D12Device::CreateCommittedResource", offsetof(ID3D12DeviceVtbl, CreateCommittedResource)}, \
-    {"ID3D12Device::CreateHeap", offsetof(ID3D12DeviceVtbl, CreateHeap)}, \
-    {"ID3D12Device::CreatePlacedResource", offsetof(ID3D12DeviceVtbl, CreatePlacedResource)}, \
-    {"ID3D12Device::CreateReservedResource", offsetof(ID3D12DeviceVtbl, CreateReservedResource)}, \
-    {"ID3D12Device::CreateSharedHandle", offsetof(ID3D12DeviceVtbl, CreateSharedHandle)}, \
-    {"ID3D12Device::OpenSharedHandle", offsetof(ID3D12DeviceVtbl, OpenSharedHandle)}, \
-    {"ID3D12Device::OpenSharedHandleByName", offsetof(ID3D12DeviceVtbl, OpenSharedHandleByName)}, \
-    {"ID3D12Device::MakeResident", offsetof(ID3D12DeviceVtbl, MakeResident)}, \
-    {"ID3D12Device::Evict", offsetof(ID3D12DeviceVtbl, Evict)}, \
-    {"ID3D12Device::CreateFence", offsetof(ID3D12DeviceVtbl, CreateFence)}, \
-    {"ID3D12Device::GetDeviceRemovedReason", offsetof(ID3D12DeviceVtbl, GetDeviceRemovedReason)}, \
-    {"ID3D12Device::GetCopyableFootprints", offsetof(ID3D12DeviceVtbl, GetCopyableFootprints)}, \
-    {"ID3D12Device::CreateQueryHeap", offsetof(ID3D12DeviceVtbl, CreateQueryHeap)}, \
-    {"ID3D12Device::SetStablePowerState", offsetof(ID3D12DeviceVtbl, SetStablePowerState)}, \
-    {"ID3D12Device::CreateCommandSignature", offsetof(ID3D12DeviceVtbl, CreateCommandSignature)}, \
-    {"ID3D12Device::GetResourceTiling", offsetof(ID3D12DeviceVtbl, GetResourceTiling)}, \
-    {"ID3D12Device::GetAdapterLuid", offsetof(ID3D12DeviceVtbl, GetAdapterLuid)}, \
-    {"ID3D12DeviceChild::GetDevice", offsetof(ID3D12DeviceChildVtbl, GetDevice)}, \
-    {"ID3D12CommandList::GetType", offsetof(ID3D12CommandListVtbl, GetType)}, \
-    {"ID3D12CommandAllocator::Reset", offsetof(ID3D12CommandAllocatorVtbl, Reset)}, \
-    {"ID3D12CommandQueue::UpdateTileMappings", offsetof(ID3D12CommandQueueVtbl, UpdateTileMappings)}, \
-    {"ID3D12CommandQueue::CopyTileMappings", offsetof(ID3D12CommandQueueVtbl, CopyTileMappings)}, \
-    {"ID3D12CommandQueue::ExecuteCommandLists", offsetof(ID3D12CommandQueueVtbl, ExecuteCommandLists)}, \
-    {"ID3D12CommandQueue::SetMarker", offsetof(ID3D12CommandQueueVtbl, SetMarker)}, \
-    {"ID3D12CommandQueue::BeginEvent", offsetof(ID3D12CommandQueueVtbl, BeginEvent)}, \
-    {"ID3D12CommandQueue::EndEvent", offsetof(ID3D12CommandQueueVtbl, EndEvent)}, \
-    {"ID3D12CommandQueue::Signal", offsetof(ID3D12CommandQueueVtbl, Signal)}, \
-    {"ID3D12CommandQueue::Wait", offsetof(ID3D12CommandQueueVtbl, Wait)}, \
-    {"ID3D12CommandQueue::GetTimestampFrequency", offsetof(ID3D12CommandQueueVtbl, GetTimestampFrequency)}, \
-    {"ID3D12CommandQueue::GetClockCalibration", offsetof(ID3D12CommandQueueVtbl, GetClockCalibration)}, \
-    {"ID3D12CommandQueue::GetDesc", offsetof(ID3D12CommandQueueVtbl, GetDesc)}, \
-    {"ID3D12DescriptorHeap::GetDesc", offsetof(ID3D12DescriptorHeapVtbl, GetDesc)}, \
-    {"ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart", offsetof(ID3D12DescriptorHeapVtbl, GetCPUDescriptorHandleForHeapStart)}, \
-    {"ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart", offsetof(ID3D12DescriptorHeapVtbl, GetGPUDescriptorHandleForHeapStart)}, \
-    {"ID3D12Fence::GetCompletedValue", offsetof(ID3D12FenceVtbl, GetCompletedValue)}, \
-    {"ID3D12Fence::SetEventOnCompletion", offsetof(ID3D12FenceVtbl, SetEventOnCompletion)}, \
-    {"ID3D12Fence::Signal", offsetof(ID3D12FenceVtbl, Signal)}, \
-    {"ID3D12GraphicsCommandList::Close", offsetof(ID3D12GraphicsCommandListVtbl, Close)}, \
-    {"ID3D12GraphicsCommandList::Reset", offsetof(ID3D12GraphicsCommandListVtbl, Reset)}, \
-    {"ID3D12GraphicsCommandList::ClearState", offsetof(ID3D12GraphicsCommandListVtbl, ClearState)}, \
-    {"ID3D12GraphicsCommandList::DrawInstanced", offsetof(ID3D12GraphicsCommandListVtbl, DrawInstanced)}, \
-    {"ID3D12GraphicsCommandList::DrawIndexedInstanced", offsetof(ID3D12GraphicsCommandListVtbl, DrawIndexedInstanced)}, \
-    {"ID3D12GraphicsCommandList::Dispatch", offsetof(ID3D12GraphicsCommandListVtbl, Dispatch)}, \
-    {"ID3D12GraphicsCommandList::CopyBufferRegion", offsetof(ID3D12GraphicsCommandListVtbl, CopyBufferRegion)}, \
-    {"ID3D12GraphicsCommandList::CopyTextureRegion", offsetof(ID3D12GraphicsCommandListVtbl, CopyTextureRegion)}, \
-    {"ID3D12GraphicsCommandList::CopyResource", offsetof(ID3D12GraphicsCommandListVtbl, CopyResource)}, \
-    {"ID3D12GraphicsCommandList::CopyTiles", offsetof(ID3D12GraphicsCommandListVtbl, CopyTiles)}, \
-    {"ID3D12GraphicsCommandList::ResolveSubresource", offsetof(ID3D12GraphicsCommandListVtbl, ResolveSubresource)}, \
-    {"ID3D12GraphicsCommandList::IASetPrimitiveTopology", offsetof(ID3D12GraphicsCommandListVtbl, IASetPrimitiveTopology)}, \
-    {"ID3D12GraphicsCommandList::RSSetViewports", offsetof(ID3D12GraphicsCommandListVtbl, RSSetViewports)}, \
-    {"ID3D12GraphicsCommandList::RSSetScissorRects", offsetof(ID3D12GraphicsCommandListVtbl, RSSetScissorRects)}, \
-    {"ID3D12GraphicsCommandList::OMSetBlendFactor", offsetof(ID3D12GraphicsCommandListVtbl, OMSetBlendFactor)}, \
-    {"ID3D12GraphicsCommandList::OMSetStencilRef", offsetof(ID3D12GraphicsCommandListVtbl, OMSetStencilRef)}, \
-    {"ID3D12GraphicsCommandList::SetPipelineState", offsetof(ID3D12GraphicsCommandListVtbl, SetPipelineState)}, \
-    {"ID3D12GraphicsCommandList::ResourceBarrier", offsetof(ID3D12GraphicsCommandListVtbl, ResourceBarrier)}, \
-    {"ID3D12GraphicsCommandList::ExecuteBundle", offsetof(ID3D12GraphicsCommandListVtbl, ExecuteBundle)}, \
-    {"ID3D12GraphicsCommandList::SetDescriptorHeaps", offsetof(ID3D12GraphicsCommandListVtbl, SetDescriptorHeaps)}, \
-    {"ID3D12GraphicsCommandList::SetComputeRootSignature", offsetof(ID3D12GraphicsCommandListVtbl, SetComputeRootSignature)}, \
-    {"ID3D12GraphicsCommandList::SetGraphicsRootSignature", offsetof(ID3D12GraphicsCommandListVtbl, SetGraphicsRootSignature)}, \
-    {"ID3D12GraphicsCommandList::SetComputeRootDescriptorTable", offsetof(ID3D12GraphicsCommandListVtbl, SetComputeRootDescriptorTable)}, \
-    {"ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable", offsetof(ID3D12GraphicsCommandListVtbl, SetGraphicsRootDescriptorTable)}, \
-    {"ID3D12GraphicsCommandList::SetComputeRoot32BitConstant", offsetof(ID3D12GraphicsCommandListVtbl, SetComputeRoot32BitConstant)}, \
-    {"ID3D12GraphicsCommandList::SetGraphicsRoot32BitConstant", offsetof(ID3D12GraphicsCommandListVtbl, SetGraphicsRoot32BitConstant)}, \
-    {"ID3D12GraphicsCommandList::SetComputeRoot32BitConstants", offsetof(ID3D12GraphicsCommandListVtbl, SetComputeRoot32BitConstants)}, \
-    {"ID3D12GraphicsCommandList::SetGraphicsRoot32BitConstants", offsetof(ID3D12GraphicsCommandListVtbl, SetGraphicsRoot32BitConstants)}, \
-    {"ID3D12GraphicsCommandList::SetComputeRootConstantBufferView", offsetof(ID3D12GraphicsCommandListVtbl, SetComputeRootConstantBufferView)}, \
-    {"ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView", offsetof(ID3D12GraphicsCommandListVtbl, SetGraphicsRootConstantBufferView)}, \
-    {"ID3D12GraphicsCommandList::SetComputeRootShaderResourceView", offsetof(ID3D12GraphicsCommandListVtbl, SetComputeRootShaderResourceView)}, \
-    {"ID3D12GraphicsCommandList::SetGraphicsRootShaderResourceView", offsetof(ID3D12GraphicsCommandListVtbl, SetGraphicsRootShaderResourceView)}, \
-    {"ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView", offsetof(ID3D12GraphicsCommandListVtbl, SetComputeRootUnorderedAccessView)}, \
-    {"ID3D12GraphicsCommandList::SetGraphicsRootUnorderedAccessView", offsetof(ID3D12GraphicsCommandListVtbl, SetGraphicsRootUnorderedAccessView)}, \
-    {"ID3D12GraphicsCommandList::IASetIndexBuffer", offsetof(ID3D12GraphicsCommandListVtbl, IASetIndexBuffer)}, \
-    {"ID3D12GraphicsCommandList::IASetVertexBuffers", offsetof(ID3D12GraphicsCommandListVtbl, IASetVertexBuffers)}, \
-    {"ID3D12GraphicsCommandList::SOSetTargets", offsetof(ID3D12GraphicsCommandListVtbl, SOSetTargets)}, \
-    {"ID3D12GraphicsCommandList::OMSetRenderTargets", offsetof(ID3D12GraphicsCommandListVtbl, OMSetRenderTargets)}, \
-    {"ID3D12GraphicsCommandList::ClearDepthStencilView", offsetof(ID3D12GraphicsCommandListVtbl, ClearDepthStencilView)}, \
-    {"ID3D12GraphicsCommandList::ClearRenderTargetView", offsetof(ID3D12GraphicsCommandListVtbl, ClearRenderTargetView)}, \
-    {"ID3D12GraphicsCommandList::ClearUnorderedAccessViewUint", offsetof(ID3D12GraphicsCommandListVtbl, ClearUnorderedAccessViewUint)}, \
-    {"ID3D12GraphicsCommandList::ClearUnorderedAccessViewFloat", offsetof(ID3D12GraphicsCommandListVtbl, ClearUnorderedAccessViewFloat)}, \
-    {"ID3D12GraphicsCommandList::DiscardResource", offsetof(ID3D12GraphicsCommandListVtbl, DiscardResource)}, \
-    {"ID3D12GraphicsCommandList::BeginQuery", offsetof(ID3D12GraphicsCommandListVtbl, BeginQuery)}, \
-    {"ID3D12GraphicsCommandList::EndQuery", offsetof(ID3D12GraphicsCommandListVtbl, EndQuery)}, \
-    {"ID3D12GraphicsCommandList::ResolveQueryData", offsetof(ID3D12GraphicsCommandListVtbl, ResolveQueryData)}, \
-    {"ID3D12GraphicsCommandList::SetPredication", offsetof(ID3D12GraphicsCommandListVtbl, SetPredication)}, \
-    {"ID3D12GraphicsCommandList::SetMarker", offsetof(ID3D12GraphicsCommandListVtbl, SetMarker)}, \
-    {"ID3D12GraphicsCommandList::BeginEvent", offsetof(ID3D12GraphicsCommandListVtbl, BeginEvent)}, \
-    {"ID3D12GraphicsCommandList::EndEvent", offsetof(ID3D12GraphicsCommandListVtbl, EndEvent)}, \
-    {"ID3D12GraphicsCommandList::ExecuteIndirect", offsetof(ID3D12GraphicsCommandListVtbl, ExecuteIndirect)}, \
-    {"ID3D12PipelineState::GetCachedBlob", offsetof(ID3D12PipelineStateVtbl, GetCachedBlob)}, \
-    {"ID3D12Resource::Map", offsetof(ID3D12ResourceVtbl, Map)}, \
-    {"ID3D12Resource::Unmap", offsetof(ID3D12ResourceVtbl, Unmap)}, \
-    {"ID3D12Resource::GetDesc", offsetof(ID3D12ResourceVtbl, GetDesc)}, \
-    {"ID3D12Resource::GetGPUVirtualAddress", offsetof(ID3D12ResourceVtbl, GetGPUVirtualAddress)}, \
-    {"ID3D12Resource::WriteToSubresource", offsetof(ID3D12ResourceVtbl, WriteToSubresource)}, \
-    {"ID3D12Resource::ReadFromSubresource", offsetof(ID3D12ResourceVtbl, ReadFromSubresource)}, \
-    {"ID3D12Resource::GetHeapProperties", offsetof(ID3D12ResourceVtbl, GetHeapProperties)}, \
 
 #endif

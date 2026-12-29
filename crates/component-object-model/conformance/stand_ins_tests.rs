@@ -43,12 +43,17 @@ impl Call<'_> {
         ]
     }
 
-    /// Returns the lines of a round that answers `answer` and logs `arguments`, of which C notes `notes`.
+    /// Returns the lines of a round that answers `answer` and logs `arguments`, of which C notes `notes`, each what it is a note of and the rest.
     fn noted(&self, answer: &str, arguments: &str, notes: &[&str]) -> Vec<String> {
         let own = format!("{}({arguments}) on #{}@0", self.place, self.kind);
         let received: Vec<String> = [own]
             .into_iter()
-            .chain(notes.iter().map(|note| format!("C {} {note}", self.place)))
+            .chain(
+                notes
+                    .iter()
+                    .filter_map(|note| note.split_once(' '))
+                    .map(|(of, rest)| format!("C {of} {} {rest}", self.place)),
+            )
             .collect();
         vec![
             format!("{} -> {answer}", self.place),
@@ -58,9 +63,12 @@ impl Call<'_> {
 
     /// Returns what is told of the call where C notes `notes` of it.
     fn read_by_c(&self, answer: &str, arguments: &str, notes: &[&str]) -> Vec<String> {
-        of(
-            self.place,
-            said::told(documented::misread(self.alias, &self.noted(answer, arguments, notes)).0),
+        said::told(
+            documented::misread(
+                self.alias,
+                &(self.noted(answer, arguments, notes), Vec::new()),
+            )
+            .0,
         )
     }
 
@@ -172,11 +180,51 @@ const SESSION: Call<'static> = Call {
     more: "",
 };
 
-/// Returns what is told of the tables whose entries lie as `laid_out` has them, of a header whose one table has two.
+/// Returns what is told of tables whose entries lie as `laid_out` has them, of headers whose one table has two.
 fn entries(laid_out: &[(&str, &str, usize)]) -> Vec<String> {
-    documented::entries_misplaced(
-        &[laid_out],
-        &["C entry I::A at 24", "C entry I::B at 32"].map(str::to_string),
+    let noted = [
+        "C entry I::A=24",
+        "C type I::A=1",
+        "C entry I::B=32",
+        "C type I::B=1",
+    ]
+    .map(str::to_string);
+    documented::facts_differing(&[], &[laid_out], &[], &noted)
+        .iter()
+        .map(|told| told.replace(&Said::Unexplained.to_string(), ""))
+        .collect()
+}
+
+/// Returns what is told where C writes the words of a note but `less`, and `more`.
+fn by_words(less: &str, more: &[&str]) -> Vec<String> {
+    let words = [
+        "in",
+        "out",
+        "entry",
+        "type",
+        "constant",
+        "length",
+        "size",
+        "alignment",
+        "field",
+        "word",
+        "null",
+        "memory",
+        "object",
+        "text",
+        "id",
+        "list",
+        "room",
+        "float",
+        "double",
+    ];
+    documented::words_differing(
+        &words
+            .iter()
+            .filter(|word| **word != less)
+            .chain(more)
+            .map(|word| format!("C word {word}=0"))
+            .collect::<Vec<_>>(),
     )
 }
 
@@ -519,20 +567,50 @@ fn stand_ins(said: Said) -> Told {
         Said::ReceivedPast => by_glues(Wrong::TakesMore),
         Said::AnsweredPast => by_glues(Wrong::AnswersMoreOtherwise),
         Said::LoggedAsAnother => [Wrong::Nothing, Wrong::LogsNoCall].map(|wrong| differences_through_both_glues(&suite(), || MadeUp::through_glues(Wrong::Nothing), &suite(), || MadeUp::wrong(wrong), LOGS, &DESIGN)),
-        Said::NotReadByC => by_notes(["in This=@a", "in MaxLatency=2"], &[]),
-        Said::NotWhatCReads => by_notes(["in This=@d0", "in MaxLatency=2"], &["in This=@d0"]),
-        Said::ReadByCAlone => by_notes(["in This=@d0", "in MaxLatency=2"], &["in This=@d0", "in MaxLatency=2", "in Flags=3"]),
-        Said::NotHandedOut => {
+        Said::NotReadByC => by_notes(["in This=object 13", "in MaxLatency=2"], &[]),
+        Said::NotWhatCReads => by_notes(["in This=object 13", "in MaxLatency=2"], &["in This=object 13"]),
+        Said::ReadByCAlone => by_notes(["in This=object 13", "in MaxLatency=2"], &["in This=object 13", "in MaxLatency=2", "in Flags=3"]),
+        Said::NoNote => by_notes(["in This=object 13", "in MaxLatency=2"], &["in This=object 13", "in MaxLatency=2", "size S=3"]),
+        Said::NotHandedOut | Said::StatusOtherwise | Said::HandedOutAlone => {
             let lowest = Call { place: "IDXGIDevice1::GetMaximumFrameLatency", ..LATENCY };
-            ["out pMaxLatency=2", "out pMaxLatency=3"].map(|read| lowest.read_by_c("Ok(2)", "", &["in This=@d0", "out return=0", read]))
+            let wrong = match said {
+                Said::NotHandedOut => vec!["out return=0"],
+                Said::StatusOtherwise => vec!["out return=1", "out pMaxLatency=2"],
+                _ => vec!["out return=0", "out pMaxLatency=2", "out pMore=3"],
+            };
+            [vec!["out return=0", "out pMaxLatency=2"], wrong].map(|notes| lowest.read_by_c("Ok(2)", "", &[&["in This=object 13"], &notes[..]].concat()))
         }
-        Said::OneAddressForTwo => ["@b0", "@a0"].map(|from| {
-            let notes = ["in This=@c0", "in pDstBuffer=@a0", "in DstOffset=2", &format!("in pSrcBuffer={from}"), "in SrcOffset=3", "in NumBytes=4"];
-            let lines = COPY.noted("nothing", "dst_buffer=\"#direct3d_12::Resource@0\", dst_offset=2, src_buffer=\"#direct3d_12::Resource@1\", src_offset=3, num_bytes=4", &notes);
-            said::told(documented::misread(COPY.alias, &lines).0)
+        Said::ByteOtherwise => ["2", "3"].map(|byte| {
+            let mut lines = SESSION.noted("Ok(())", "certificate=\"1 bytes\"", &["in This=object 13", "in CertificateSize=1", "in pCertificate=room 1", "out return=0", "out pCertificate=list 1", &format!("out pCertificate[0]={byte}")]);
+            lines.insert(1, format!("{CERTIFICATE} wrote [2]"));
+            said::told(documented::misread(SESSION.alias, &(lines, Vec::new())).0)
         }),
-        Said::LiesElsewhere => [32, 40].map(|at| entries(&[("I", "I::A", 24), ("I", "I::B", at)])),
-        Said::InNoTable => [&[("I", "I::A", 24), ("I", "I::B", 32)][..], &[("I", "I::A", 24)]].map(entries),
+        Said::OfNoMethod | Said::AnswerNotNoted => {
+            let latency = "IDXGIDevice1::GetMaximumFrameLatency";
+            let other = if said == Said::OfNoMethod { "IDXGIDevice1::GetMaximumFrameLatencies" } else { latency };
+            [(latency, vec![format!("{latency} -> Ok(2)")]), (other, Vec::new())].map(|(place, every)| {
+                let own = [format!("{}(max_latency=2) on #{}@0", LATENCY.place, LATENCY.kind), format!("{place}() on #{}@0", LATENCY.kind)];
+                let notes = [format!("C in {} This=object 13", LATENCY.place), format!("C in {} MaxLatency=2", LATENCY.place), format!("C out {} return=0", LATENCY.place), format!("C in {place} This=object 13"), format!("C out {place} return=0"), format!("C out {place} pMaxLatency=2")];
+                let lines = vec![format!("{} -> Ok(())", LATENCY.place), LATENCY.received(&format!("{:?}", [&own[..], &notes].concat()))];
+                said::told(documented::misread(LATENCY.alias, &(lines, every)).0)
+            })
+        }
+        Said::NoObjectNamed => ["13", "14"].map(|other| {
+            let fence = Call { place: "ID3D12Fence::GetCompletedValue", kind: "direct3d_12::Fence", ..QUEUE };
+            let unlogged = format!("{:?}", [format!("C in {} This=object {other}", fence.place), format!("C out {} return=7", fence.place)]);
+            let lines = [fence.noted("7", "", &["in This=object 13", "out return=7"]), vec![format!("{} -> 7", fence.place), fence.received(&unlogged)]].concat();
+            said::told(documented::misread(fence.alias, &(lines, Vec::new())).0)
+        }),
+        Said::OneAddressForTwo => ["176", "160"].map(|from| {
+            let notes = ["in This=object 192", "in pDstBuffer=object 160", "in DstOffset=2", &format!("in pSrcBuffer=object {from}"), "in SrcOffset=3", "in NumBytes=4"];
+            COPY.read_by_c("nothing", "dst_buffer=\"#direct3d_12::Resource@0\", dst_offset=2, src_buffer=\"#direct3d_12::Resource@1\", src_offset=3, num_bytes=4", &notes)
+        }),
+        Said::NoFact => [&[][..], &["C more"]].map(|more: &[&str]| documented::facts_differing(&[], &[], &[], &more.iter().map(ToString::to_string).collect::<Vec<_>>()).iter().map(|told| told.replace(&Said::Unexplained.to_string(), "")).collect()),
+        Said::OtherThanTheHeader => [32, 40].map(|at| entries(&[("I", "I::A", 24), ("I", "I::B", at)])),
+        Said::NotInTheHeaders => [&[("I", "I::A", 24), ("I", "I::B", 32)][..], &[("I", "I::A", 24), ("I", "I::B", 32), ("I", "I::C", 40)]].map(entries),
+        Said::OfNothingHere => [&[("I", "I::A", 24), ("I", "I::B", 32)][..], &[("I", "I::A", 24)]].map(entries),
+        Said::WordNotRead => [by_words("", &[]), by_words("", &["more"])],
+        Said::WordNotWritten => [by_words("", &[]), by_words("room", &[])],
         Said::Panicked => [Wrong::Nothing, Wrong::Panics].map(|wrong| every_method_answers(&suite(), MadeUp::wrong(wrong))),
         Said::CalledNothing => [Wrong::Nothing, Wrong::MakesNothing].map(|wrong| every_method_answers(&suite(), MadeUp::wrong(wrong))),
         Said::HoldsAZero => [Wrong::Nothing, Wrong::AnswersZero].map(|wrong| answers_not_known(&suite(), MadeUp::wrong(wrong))),

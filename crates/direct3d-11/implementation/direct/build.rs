@@ -24,9 +24,12 @@ const CALLERS: [&str; 3] = [
     "tests/descriptors/descriptors.c",
 ];
 
-/// The C between the glues, and the folder of what it includes beside the generated text.
+/// The C between the glues, that which compares the types of functions, and the folder of what both include beside the generated text.
 #[cfg(feature = "c-caller")]
-const DOCUMENTED: &str = "tests/documented/documented.c";
+const DOCUMENTED: [&str; 2] = [
+    "tests/documented/documented.c",
+    "tests/documented/signatures.c",
+];
 #[cfg(feature = "c-caller")]
 const DOCUMENTED_INCLUDES: &str =
     "../../../component-object-model/implementation/direct/tests/documented";
@@ -107,7 +110,7 @@ fn c_tests() {
         return;
     }
     build()
-        .file(DOCUMENTED)
+        .files(DOCUMENTED)
         .flag("-std=gnu11")
         .include(DOCUMENTED_INCLUDES)
         .include(&empty)
@@ -123,7 +126,11 @@ fn c_tests() {
     // again after them: on aarch64 Linux the C needs `__stack_chk_guard` (glibc) and the outlined atomics (libgcc).
     println!("cargo:rustc-link-arg-tests=-lgcc");
     println!("cargo:rustc-link-arg-tests=-lc");
-    for file in callers.into_iter().chain([DOCUMENTED, DOCUMENTED_INCLUDES]) {
+    for file in callers
+        .into_iter()
+        .chain(DOCUMENTED)
+        .chain([DOCUMENTED_INCLUDES])
+    {
         println!("cargo:rerun-if-changed={file}");
     }
     println!("cargo:rerun-if-env-changed=STAND_INS_ASAN");

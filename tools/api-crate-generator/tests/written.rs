@@ -757,7 +757,7 @@ fn each_suite_calls_every_method_of_every_kind() {
 /// The checks of the suites' crate, by its files, that each API's crates run, and the file of each whose test asserts that it finds nothing.
 ///
 /// Those of a suite are run where the API has one, and those of the C caller by Direct3D 11's crate alone.
-const CHECKS_RUN: [(&str, &str, &str); 16] = [
+const CHECKS_RUN: [(&str, &str, &str); 17] = [
     ("drives.rs", "every_method_answers", "conformance/suite.rs"),
     ("drives.rs", "differences_through_both_glues", "implementation/recorder/conformance_through_glues.rs"),
     ("drives.rs", "calls_not_whole", "implementation/recorder/conformance_run.rs"),
@@ -773,7 +773,8 @@ const CHECKS_RUN: [(&str, &str, &str); 16] = [
     ("swept.rs", "limits_differing", C_CALLER),
     ("swept.rs", "ids_differing", C_CALLER),
     ("drives.rs", "misread_by_the_header", "implementation/direct/tests/documented/main.rs"),
-    ("documented.rs", "entries_misplaced", "implementation/direct/tests/documented/main.rs"),
+    ("documented.rs", "facts_differing", "implementation/direct/tests/documented/main.rs"),
+    ("documented.rs", "words_differing", "implementation/direct/tests/documented/main.rs"),
 ];
 /// The C caller's test, where two calls stand in one list whose every member is asserted to be nothing.
 const C_CALLER: &str = "implementation/direct/tests/c_caller/main.rs";
@@ -861,7 +862,7 @@ fn each_run_through_both_glues_is_of_the_implementation_served() {
 fn the_c_between_the_glues_stands_for_every_export() {
     let (report, texts) = direct3d_set("between");
     let of_the_graphics = ["direct3d-common", "directx-graphics-infrastructure"];
-    let interfaces = |folder: &str| texts[&format!("{folder}/implementation/direct/tests/documented/calls.h")].matches("    {&IID_").count();
+    let interfaces = |folder: &str| texts[&format!("{folder}/implementation/direct/tests/documented/calls.h")].matches("static void fill_").count();
     for (api, exports, within) in [
         ("directx-graphics-infrastructure", &["CreateDXGIFactory", "CreateDXGIFactory1", "CreateDXGIFactory2", "DXGIDeclareAdapterRemovalSupport", "DXGIDisableVBlankVirtualization", "DXGIGetDebugInterface1"][..], &["directx-graphics-infrastructure"][..]),
         ("direct3d-11", &["D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain"], &[of_the_graphics[0], of_the_graphics[1], "direct3d-11"]),
@@ -878,26 +879,115 @@ fn the_c_between_the_glues_stands_for_every_export() {
             assert!(main.contains(&format!("{field}:between_{field}")), "{api}: {export}");
         }
         let suite = format!("wcontainers_{}_conformance", api.replace('-', "_"));
-        assert!(main.contains("#[test]fnevery_value_that_crosses_is_what_its_documented_name_reads(){let_alone=NOTES.lock();letlibrary=exports(") && main.contains(&format!("assert_eq!({suite}::drives::misread_by_the_header(&{suite}::suite(),api,LOGS),Vec::<String>::new());")), "{api}: {main}");
-        assert!(main.contains("since:since_with_notes") && main.contains("::received_since(from).into_iter().chain(noted()).collect()") && main.contains("lines_of(&(0..between_noted()).map(|at|between_character(at)).collect::<Vec<u8>>())") && !main.contains('@'), "{api}");
+        assert!(main.contains("letapi=||{letlibrary=exports(") && main.contains(&format!("assert_eq!({suite}::drives::misread_by_the_header(&{suite}::suite(),api,LOGS,&[answer_failures,answer_none,answer_one_short]),Vec::<String>::new());")), "{api}: {main}");
+        assert!(main.contains("since:since_with_notes") && main.contains("::received_since(from).into_iter().chain(notes).collect()") && !main.contains('@'), "{api}");
         let c = of("tests/documented/documented.c");
         assert_eq!(c.lines().filter_map(|line| line.strip_prefix("#include \"../../../../../")?.strip_suffix("/implementation/direct/tests/documented/calls.h\"")).collect::<Vec<_>>(), within, "{api}");
-        let known: Vec<String> = within.iter().map(|folder| format!("KNOWN_CALLS_{}", folder.replace('-', "_").to_uppercase())).collect();
-        assert!(c.contains(&format!("\nKNOWN({})\nHEADER_TABLES({})\n", known.join(" "), known.join(" ").replace("KNOWN_", "ENTRIES_"))) && c.contains(&format!("{{ exports_{}[at] = entry; }}", api.replace('-', "_"))), "{api}: {c}");
+        // The names of each list are COM's and those of each API; they are listed before what takes them in.
+        let named: Vec<&str> = ["component-object-model"].into_iter().chain(within.iter().copied()).collect();
+        let lists = [("INTERFACES", "row"), ("METHODS", "row"), ("EXPORTS", "row"), ("STRUCTURES", "size, field"), ("LENGTHS", "row"), ("IDS", "row"), ("CONSTANTS", "row")];
+        let one_list = |(list, of): (&str, &str)| format!("#define {list}({of}) {}\n", named.iter().map(|folder| format!("{list}_{}({of})", folder.replace('-', "_").to_uppercase())).collect::<Vec<_>>().join(" "));
+        assert!(named.iter().all(|folder| texts[&format!("{folder}/implementation/direct/tests/documented/names.h")].contains(&format!("#define CONSTANTS_{}(row) ", folder.replace('-', "_").to_uppercase()))), "{api}");
+        let names: String = named.iter().map(|folder| format!("#include \"../../../../../{folder}/implementation/direct/tests/documented/names.h\"\n")).collect();
+        assert!(c.contains(&format!("{names}{}\n#include \"between.h\"\n", lists.map(one_list).concat())) && c.contains("\n#include \"facts.h\"\n#include \"made_up.h\"\n") && c.contains(&format!("{{ exports_{}[at] = entry; }}", api.replace('-', "_"))), "{api}: {c}");
+        assert!(of("tests/documented/signatures.c").ends_with(&format!("{names}{}{}\n#include \"signatures.h\"\n", one_list(lists[1]), one_list(lists[2]))), "{api}");
         assert_eq!(of("build.rs"), include_str!("../harness/documented/build.rs"), "{api}");
         assert!(of("Cargo.toml").contains("\nname = \"documented\"\npath = \"tests/documented/main.rs\"\nrequired-features = [\"c-caller\"]\n"), "{api}");
         assert!(report.lines().any(|line| line.starts_with(&format!("C BETWEEN {api}: {} exports, ", exports.len())) && line.ends_with(&format!(" {} interfaces of {}", within.iter().map(|folder| interfaces(folder)).sum::<usize>(), within.join(" ")))), "{api}");
-        // Each API's tables are held to the header, by the crate of each.
-        let held: Vec<String> = within.iter().map(|folder| format!("wcontainers_{}_direct::ENTRIES", folder.replace('-', "_"))).collect();
-        assert!(main.contains(&format!("between_forget();between_tables();assert_eq!(entries_misplaced(&[{}],&noted()),Vec::<String>::new());", held.join(","))), "{api}: {main}");
+        // Each API's tables, structures and constants are held to the headers, by the crate of each.
+        let held = |of: &str| within.iter().map(|folder| format!("wcontainers_{}_direct::{of}", folder.replace('-', "_"))).collect::<Vec<_>>().join(",");
+        let aliases: Vec<String> = named.iter().map(|folder| format!("\"{}\"", folder.replace('-', "_"))).collect();
+        assert!(main.contains(&format!("let_turn=turn();between_facts();assert_eq!(facts_differing(&[{}],&[{}],&[{}],&noted()),Vec::<String>::new());", aliases.join(","), held("ENTRIES"), held("LAYOUTS"))), "{api}: {main}");
+    }
+    // Each structure a crate passes is laid out in its data.rs, once, and is named to C.
+    for (api, structures) in [("direct3d-common", 0), ("directx-graphics-infrastructure", 1), ("direct3d-11", 1), ("direct3d-12", 1)] {
+        let of = |file: &str| texts[&format!("{api}/implementation/direct/{file}")].as_str();
+        let laid_out = of("data.rs").split_once("= layouts! {\n").and_then(|(_, rows)| rows.split_once("\n};")).map_or("", |(rows, _)| rows);
+        let mut laid_out: Vec<&str> = laid_out.lines().filter_map(|row| row.split_once(" of ")?.1.split_once(" {")).map(|(name, _)| name).collect();
+        let mut named: Vec<&str> = of("tests/documented/names.h").split("size(").skip(1).filter_map(|row| row.split_once(')')).map(|(name, _)| name).collect();
+        laid_out.sort_unstable();
+        named.sort_unstable();
+        assert!(laid_out.len() >= structures && laid_out.windows(2).all(|two| two[0] != two[1]), "{api}: {laid_out:?}");
+        assert_eq!(laid_out, named, "{api}");
     }
     // Only an API of objects has calls, and only one of exports a test between its glues.
     assert!(!texts.contains_key("component-object-model/implementation/direct/tests/documented/calls.h") && !texts.contains_key("direct3d-common/implementation/direct/tests/documented/documented.c"));
-    for (file, text) in [("windows_types.h", include_str!("../harness/documented/windows_types.h")), ("absent.h", include_str!("../harness/documented/absent.h")), ("between.h", include_str!("../harness/documented/between.h"))] {
-        assert_eq!(texts[&format!("component-object-model/implementation/direct/tests/documented/{file}")], text);
+    let by_hand = std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/documented")).expect("the C written by hand");
+    let by_hand: Vec<PathBuf> = by_hand.map(|file| file.expect("a file").path()).filter(|file| file.extension().is_some_and(|extension| extension == "h")).collect();
+    assert_eq!(by_hand.len(), 8);
+    for file in by_hand {
+        let name = file.file_name().and_then(|name| name.to_str()).expect("a name");
+        assert_eq!(texts[&format!("component-object-model/implementation/direct/tests/documented/{name}")], std::fs::read_to_string(&file).expect("its text"));
     }
     // Every interface of each API is known by its id.
     assert_eq!(["direct3d-common", "directx-graphics-infrastructure", "direct3d-11", "direct3d-12"].map(interfaces), [2, 47, 77, 14]);
+}
+
+/// Returns the folder of the Windows C library's files that zig carries, as `zig env` tells its library's.
+fn windows_library() -> PathBuf {
+    let told = Command::new("zig").arg("env").output().expect("zig: run inside `nix develop`");
+    let text = String::from_utf8(told.stdout).expect("text");
+    let line = text.lines().find(|line| line.contains("lib_dir")).expect("its library's folder");
+    Path::new(line.split('"').rev().nth(1).expect("a path")).join("libc/mingw/lib-common")
+}
+
+/// Checks that each export the calling glue links or looks up is one of the library it takes it from, as MinGW-w64's definition of that library has it.
+///
+/// One export is newer than the definitions: its page says which library has it
+/// (<https://learn.microsoft.com/windows/win32/api/dxgi1_6/nf-dxgi1_6-dxgidisablevblankvirtualization>, "DLL: Dxgi.dll").
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn each_export_is_one_of_its_library() {
+    let (_, texts) = direct3d_set("exports");
+    let every = [
+        ("directx-graphics-infrastructure", "dxgi", &["CreateDXGIFactory", "CreateDXGIFactory1", "CreateDXGIFactory2", "DXGIDeclareAdapterRemovalSupport", "DXGIDisableVBlankVirtualization", "DXGIGetDebugInterface1"][..]),
+        ("direct3d-11", "d3d11", &["D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain"]),
+        ("direct3d-12", "d3d12", &["D3D12CreateDevice"]),
+    ];
+    for (api, library, exports) in every {
+        let defined = std::fs::read_to_string(windows_library().join(format!("{library}.def"))).expect("the library's definition");
+        assert!(defined.lines().any(|line| line == format!("LIBRARY \"{library}.dll\"")), "{library}");
+        let serve: String = texts[&format!("{api}/implementation/direct/serve.rs")].split_whitespace().collect();
+        let after = |mark: &str, end: &str| serve.split(mark).skip(1).filter_map(|rest| rest.split(end).next()).map(str::to_string).collect::<Vec<_>>();
+        let linked = after("#[link_name=\"", "\"");
+        let looked_up = after("GetProcAddress(module,c\"", "\"");
+        assert!(linked.iter().all(|export| defined.lines().any(|line| line == export)), "{api}: {linked:?}");
+        assert_eq!(looked_up, if api == "directx-graphics-infrastructure" { vec!["DXGIDisableVBlankVirtualization"] } else { Vec::new() });
+        let mut every = [linked, looked_up].concat();
+        every.sort();
+        assert_eq!(every, exports, "{api}");
+        // They are taken from that library, by its name for the linker, or for the system.
+        let from = if exports.len() > 2 { vec![library, "kernel32"] } else { vec![library] };
+        assert_eq!(after("#[link(name=\"", "\""), from);
+        let units: Vec<String> = format!("{library}.dll\0").encode_utf16().map(|unit| unit.to_string()).collect();
+        assert_eq!(after("constSYSTEM_MODULE:[u16;", "];"), if from.len() > 1 { vec![format!("{}]=[{}", units.len(), units.join(","))] } else { Vec::new() });
+        // Each function stands under its own name: `system_` and that in snake case, whose letters are the export's.
+        for (export, declared) in after("#[link_name=\"", "(").iter().filter_map(|declared| declared.split_once("\"]fnsystem_")) {
+            assert_eq!(letters(declared), letters(export), "{api}");
+        }
+    }
+}
+
+/// Checks that every function C calls or is called by is of the system's calling convention, which the headers give each (signatures.h compares it).
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn each_function_c_calls_or_is_called_by_is_of_the_systems_convention() {
+    let (_, texts) = direct3d_set("conventions");
+    let mut held = 0;
+    for (file, text) in texts.iter().filter(|(file, _)| file.contains("/implementation/direct/") && !file.contains("/tests/") && file.ends_with(".rs")) {
+        let conventions: Vec<&str> = text.split("extern \"").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+        // (The C library's own `memcpy` is of C's, where the glue copies what another party may change.)
+        let others: Vec<&str> = conventions.iter().filter(|convention| **convention != "system").copied().collect();
+        assert_eq!(others, if file == "component-object-model/implementation/direct/pointers.rs" { vec!["C"] } else { Vec::new() }, "{file}");
+        held += conventions.len();
+        // An entry of a table is a function, and none is of Rust's own convention.
+        for table in text.split("\n#[repr(C)]\npub").skip(1).filter(|table| table.lines().next().is_some_and(|line| line.contains("Table {"))) {
+            let entries = table.split("\n}\n").next().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").replace(" pub(crate) ", " pub ");
+            let entries: Vec<(&str, &str)> = entries.split(" pub ").skip(1).filter_map(|entry| entry.split_once(": ")).collect();
+            assert!(entries.len() > 1 && entries.iter().filter(|(name, _)| *name != "unknown").all(|(_, ty)| ty.starts_with("unsafe extern \"system\" fn(")), "{file}: {entries:?}");
+        }
+    }
+    assert!(held > 1000, "{held} functions");
 }
 
 /// Checks the first lines of the reports of Gallium's crate, counted here from the files written with them. It needs `GAC_MESA`.

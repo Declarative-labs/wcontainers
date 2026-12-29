@@ -70,3 +70,15 @@ pub(crate) fn put_guid(
 pub(crate) struct GuidLayout(
     [u32; wcontainers_component_object_model_direct::GUID_SIZE / size_of::<u32>()],
 );
+
+/// Writes down how each structure is laid out.
+macro_rules! layouts {
+    ($($mirror:ident of $structure:ident { $($field:ident at $($path:ident).+,)* })*) => {
+        &[$((stringify!($structure), [size_of::<$mirror>(), align_of::<$mirror>()], &[$((stringify!($field), offset_of!($mirror, $($path).+)),)*]),)*]
+    };
+}
+
+/// How each structure this crate passes is laid out: its documented name, its size and alignment, and where each of its fields lies.
+///
+/// The C between the glues (tests/documented) says how the header lays out each.
+pub const LAYOUTS: &[(&str, [usize; 2], &[(&str, usize)])] = layouts! {};

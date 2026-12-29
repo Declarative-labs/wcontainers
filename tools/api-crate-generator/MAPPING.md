@@ -5,9 +5,9 @@ and returns of the set it was written for each row maps.
 
 | Row | C form -> Rust form | Uses |
 |---|---|---|
-| Scalar | integer or float by value -> the same Rust primitive | 1728 |
+| Scalar | integer or float by value -> the same Rust primitive | 1721 |
 | Bool | BOOL -> bool (any nonzero is true) | 281 |
-| Enumeration | C enum or flags -> a newtype over its integer, its values as constants | 531 |
+| Enumeration | C enum or flags -> a newtype over its integer, its values as constants | 530 |
 | Handle | handle typedef (HWND, HMODULE, HANDLE, ...) -> a newtype over usize | 61 |
 | Guid | GUID, REFGUID, REFIID -> Guid, &Guid | 206 |
 | StructureByValue | struct by value -> the struct | 566 |
@@ -31,7 +31,7 @@ and returns of the set it was written for each row maps.
 | WideStringIn | PCWSTR in -> &[u16] (no terminator) | 7 |
 | CountDropped | a count another parameter's or field's annotation names, or a length a bytes field's exception line names -> dropped (the slice's or the Vec's len) | 152 |
 | StatusResult | HRESULT return -> Result<outs, HResult> | 352 |
-| FixedArrayField | fixed array field -> [T; N] | 60 |
+| FixedArrayField | fixed array field -> [T; N] | 57 |
 | BytesField | void pointer field -> Vec<u8>, its length the field an exception line names, dropped; at most 1 << 24 bytes in either glue | 19 |
 | ArrayField | pointer field (one level) whose NativeArrayInfo names a count field -> Vec<T>, the count dropped where it counts that field alone; at most 1 << 16 elements in either glue | 12 |
 | StringField | PCSTR field -> CString; Option<CString> where an exception line says null is documented (a gap) | 51 |

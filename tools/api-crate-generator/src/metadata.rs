@@ -286,3 +286,95 @@ pub fn read(index: &TypeIndex, namespaces: &[&str]) -> Namespaces {
     }
     read
 }
+
+/// The parameters of the methods and exports the Direct3D crates carry, held to what Microsoft states of each.
+#[cfg(test)]
+mod documented_tests {
+    use super::{ARRAY, BYTES_PARAMETER, COUNT_CONSTANT, COUNT_PARAMETER, Literal, MEMORY_SIZE, Method, Param, attribute_named, read};
+    use windows_metadata::Type;
+
+    /// What Microsoft states of each, one line for each method (the file says from where).
+    const STATED: &str = include_str!("../tests/documented-parameters.txt");
+    /// What the metadata has otherwise, each with what it has: how the SDK's own header annotates the parameter, which the page leaves out.
+    const OTHERWISE: [(&str, &str); 11] = [
+        ("ID3D11Device5::CreateFence ppFence", "out optional"),
+        ("ID3D11VideoContext::DecryptionBlt pIV", "in out optional"),
+        ("ID3D11VideoContext::EncryptionBlt pIV", "in out optional"),
+        ("ID3D11VideoContext::VideoProcessorSetOutputTargetRect pRect", "in optional"),
+        ("ID3D11VideoContext::VideoProcessorSetStreamDestRect pRect", "in optional"),
+        ("ID3D11VideoContext::VideoProcessorSetStreamPalette pEntries", "in optional"),
+        ("ID3D11VideoContext::VideoProcessorSetStreamSourceRect pRect", "in optional"),
+        ("ID3D11VideoDevice::SetPrivateData pData", "in optional"),
+        ("ID3D11VideoDevice::SetPrivateDataInterface pData", "in optional"),
+        ("IDXGIFactory7::RegisterAdaptersChangedEvent pdwCookie", "out"),
+        ("IDXGIObject::SetPrivateDataInterface pUnknown", "in optional"),
+    ];
+    /// The memory whose size the metadata leaves out: a line of src/api.rs says it, or the glues refuse the method.
+    const OF_NO_SIZE: [&str; 2] = ["ID3D11VideoContext::VideoProcessorSetOutputExtension pData", "ID3D11VideoContext::VideoProcessorSetStreamExtension pData"];
+
+    /// Returns the words that say how `param` is passed, as the file has them.
+    fn passed(param: &Param) -> String {
+        [(param.is_in, "in"), (param.is_out, "out"), (param.is_optional, "optional")].into_iter().filter(|(is_so, _)| *is_so).map(|(_, word)| word).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Returns how many elements, or bytes, the metadata says the memory `param` points at is, as the file has it.
+    fn counted(method: &Method, param: &Param) -> Option<String> {
+        let of = |attribute: &str, argument: &str| attribute_named(&param.attributes, attribute)?.arguments.iter().find(|(name, _)| name == argument).map(|(_, value)| value.clone());
+        let named = |value: Literal| if let Literal::Integer(at) = value { usize::try_from(at).ok().and_then(|at| method.params.get(at)).map(|param| param.name.clone()) } else { None };
+        let number = |value: Literal| if let Literal::Integer(number) = value { Some(number.to_string()) } else { None };
+        let elements = of(ARRAY, COUNT_PARAMETER).and_then(named).or_else(|| of(ARRAY, COUNT_CONSTANT).and_then(number));
+        // (An element of memory of no type is a byte.)
+        let is_of_bytes = matches!(&param.ty, Type::PtrMut(inner, 1) | Type::PtrConst(inner, 1) if **inner == Type::Void);
+        let elements = elements.map(|count| if is_of_bytes { format!("{count} bytes") } else { count });
+        elements.or_else(|| of(MEMORY_SIZE, BYTES_PARAMETER).and_then(named).map(|size| format!("{size} bytes")))
+    }
+
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_parameter_is_passed_as_microsoft_states() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let graphics = ["Direct3D", "Direct3D11", "Direct3D12", "Dxgi"].map(|name| format!("Windows.Win32.Graphics.{name}"));
+        let read = read(&index, &graphics.iter().map(String::as_str).collect::<Vec<_>>());
+        let method_at = |place: &str| match place.split_once("::") {
+            Some((interface, method)) => read.interfaces.values().find(|of| of.name == interface)?.methods.iter().find(|of| of.name == method),
+            None => read.functions.values().find(|of| of.name == place),
+        };
+        let (mut otherwise, mut held) = (Vec::new(), [0; 4]);
+        for (place, parameters) in STATED.lines().filter(|line| !line.starts_with('#')).filter_map(|line| line.rsplit_once(':')) {
+            let method = method_at(place).unwrap_or_else(|| panic!("no {place}"));
+            let stated: Vec<&str> = parameters.split(',').map(str::trim).filter(|stated| !stated.is_empty()).collect();
+            // (A method no page has has no parameter stated.)
+            let names = |names: Vec<&str>| names.iter().map(|name| name.to_lowercase()).collect::<Vec<_>>();
+            if !stated.is_empty() && names(method.params.iter().map(|param| param.name.as_str()).collect()) != names(stated.iter().filter_map(|stated| stated.split(' ').next()).collect()) {
+                otherwise.push(format!("{place} has {:?}", method.params.iter().map(|param| &param.name).collect::<Vec<_>>()));
+            }
+            for (param, stated) in method.params.iter().zip(stated) {
+                let place = format!("{place} {}", param.name);
+                let (words, count) = stated.split_once(' ').map_or("", |(_, words)| words).split_once("of ").map_or_else(|| (stated.split_once(' ').map_or("", |(_, words)| words), None), |(words, count)| (words.trim(), Some(count)));
+                // A value is given, whatever the page leaves out; an interface is a pointer.
+                let is_an_object = matches!(&param.ty, Type::Name(name) if name.name == "IUnknown" || read.interfaces.contains_key(&(name.namespace.clone(), name.name.clone())));
+                let is_a_value = !is_an_object && !matches!(param.ty, Type::PtrMut(..) | Type::PtrConst(..));
+                let words = if words == "-" && is_a_value { "in" } else { words };
+                let other = OTHERWISE.iter().find(|(of, _)| *of == place).map(|(_, words)| *words);
+                held[0] += usize::from(words != "-");
+                held[1] += usize::from(other.is_some_and(|other| other != words));
+                if words != "-" && passed(param) != other.unwrap_or(words) {
+                    otherwise.push(format!("{place} is {}, stated {words}", passed(param)));
+                }
+                if let Some(count) = count {
+                    held[2] += 1;
+                    if OF_NO_SIZE.contains(&place.as_str()) && counted(method, param).is_none() {
+                        held[3] += 1;
+                        continue;
+                    }
+                    if counted(method, param).is_none_or(|counted| !counted.eq_ignore_ascii_case(count)) {
+                        otherwise.push(format!("{place} is of {:?}, stated {count}", counted(method, param)));
+                    }
+                }
+            }
+        }
+        assert_eq!(otherwise, Vec::<String>::new());
+        assert_eq!(held, [1816, OTHERWISE.len(), 238, OF_NO_SIZE.len()], "how many are stated: how they are passed and of what count, and what the metadata has otherwise of each");
+    }
+}

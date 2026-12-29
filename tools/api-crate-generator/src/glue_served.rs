@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::Writer;
+use super::write::Head;
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
@@ -115,6 +116,9 @@ struct ServedMethod {
     place: String,
 }
 
+/// How this glue implements a trait.
+const HEAD: Head = Head { implemented: "impl<S: Serve>", generic: "S", api: "Served<S>" };
+
 impl Writer<'_, '_> {
     /// Returns the APIs a served crate of API `api` implements: its own, then each it extends.
     ///
@@ -171,7 +175,7 @@ impl Writer<'_, '_> {
         let mut named: Vec<(String, String)> = Vec::new();
         for &of in &self.served_apis(api) {
             let top = format!("<{SERVED_API} as {}::{}>::", alias(g.apis[of]), g.apis[of].top_trait.unwrap_or_default());
-            for kind in (0..g.kinds.len()).filter(|&kind| g.kinds[kind].api == of) {
+            for kind in g.kinds_of(of) {
                 named.push((format!("{top}{}", g.kinds[kind].name), format!("{SERVED_PREFIX}{}<Self>", kind_prefix(self, kind, api))));
             }
             for (name, kind) in self.bound_names(of, api) {
@@ -201,19 +205,18 @@ impl Writer<'_, '_> {
         out.replace(SERVED_API, "Served<Self>")
     }
 
-    /// Returns the names API `of`'s top-level trait binds to a kind in the served crate of API `api`, each with its kind.
+    /// Returns the names API `of`'s top-level trait binds to a kind in a crate of API `api`, each with its kind.
     ///
     /// They are the API's own bound objects, or (an API it extends) the names `api` binds in it, as the recorder binds
     /// them.
-    fn bound_names(&self, of: usize, api: usize) -> Vec<(&'static str, usize)> {
+    pub(super) fn bound_names(&self, of: usize, api: usize) -> Vec<(&'static str, usize)> {
         let g = self.g;
-        let kind_named = |kind: &str| g.interface_api.keys().find(|k| k.1 == kind).and_then(|k| g.kind_of.get(k)).copied();
         g.apis[api]
             .exceptions
             .iter()
             .filter_map(|exception| match exception {
-                Exception::BoundObject { name, kind, .. } if of == api => kind_named(kind).map(|kind| (*name, kind)),
-                Exception::Binds { api: bound, name, kind } if of != api && *bound == g.apis[of].folder => kind_named(kind).map(|kind| (*name, kind)),
+                Exception::BoundObject { name, kind, .. } if of == api => g.kind_named(kind).map(|kind| (*name, kind)),
+                Exception::Binds { api: bound, name, kind } if of != api && *bound == g.apis[of].folder => g.kind_named(kind).map(|kind| (*name, kind)),
                 _ => None,
             })
             .collect()
@@ -224,7 +227,7 @@ impl Writer<'_, '_> {
         let g = self.g;
         let spec = g.apis[api];
         let apis = self.served_apis(api);
-        let kinds: Vec<usize> = apis.iter().flat_map(|&of| (0..g.kinds.len()).filter(move |&kind| g.kinds[kind].api == of)).collect();
+        let kinds: Vec<usize> = apis.iter().flat_map(|&of| g.kinds_of(of)).collect();
         let mut text = String::new();
         let _ = writeln!(text, "//! {HEADER}\n//!\n//! The served form of {}'s traits: an implementation implements `Serve`, a type per object kind", spec.folder);
         let _ = writeln!(text, "//! (`core::convert::Infallible` for a kind it never makes) and a function per method it serves; `Served<S>` implements");
@@ -244,12 +247,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(wrappers, "impl<S: Serve> PartialEq for {wrapper}<S> {{\n    fn eq(&self, other: &{wrapper}<S>) -> bool {{\n        self.0 == other.0\n    }}\n}}\n\nimpl<S: Serve> Eq for {wrapper}<S> {{}}\n");
             let _ = writeln!(wrappers, "impl<S: Serve> Hash for {wrapper}<S> {{\n    fn hash<H: Hasher>(&self, state: &mut H) {{\n        self.0.hash(state);\n    }}\n}}\n");
             for (interface_key, trait_api) in self.served_traits(kind) {
-                let root_has_api = !g.apiless.borrow().contains(&g.chain_root(&interface_key));
-                let is_root = g.chain_root(&interface_key) == interface_key;
-                let _ = writeln!(wrappers, "impl<S: Serve> {} for {wrapper}<S> {{", self.trait_path(&interface_key));
-                if is_root && root_has_api {
-                    let _ = writeln!(wrappers, "    type Api = Served<S>;\n");
-                }
+                wrappers.push_str(&self.trait_head(&interface_key, &HEAD, &wrapper));
                 let trait_part = if trait_api == g.kinds[kind].api { super::snake(&g.trait_names[&interface_key]) } else { format!("{}_{}", alias(g.apis[trait_api]), super::snake(&g.trait_names[&interface_key])) };
                 for method in self.served_methods(&interface_key, trait_api) {
                     let function = format!("{}_{trait_part}_{}", super::snake(&prefix), method.rust_name);
@@ -268,7 +266,7 @@ impl Writer<'_, '_> {
         for &of in &apis {
             let Some(top_name) = g.apis[of].top_trait else { continue };
             let top = format!("{}{PATH_SEPARATOR}{top_name}", alias(g.apis[of]));
-            let mut bindings: Vec<String> = (0..g.kinds.len()).filter(|&kind| g.kinds[kind].api == of).map(|kind| format!("    type {} = Served{}<S>;", g.kinds[kind].name, kind_prefix(self, kind, api))).collect();
+            let mut bindings: Vec<String> = g.kinds_of(of).map(|kind| format!("    type {} = Served{}<S>;", g.kinds[kind].name, kind_prefix(self, kind, api))).collect();
             for (name, kind) in self.bound_names(of, api) {
                 if kinds.contains(&kind) {
                     bindings.push(format!("    type {name} = Served{}<S>;", kind_prefix(self, kind, api)));
@@ -388,6 +386,115 @@ mod failure_tests {
         with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL, &crate::api::DIRECT3D_COMMON, &BINDING], |writer| {
             let names = |of: usize| writer.bound_names(of, 2).into_iter().map(|(name, _)| name).collect::<Vec<&str>>();
             assert_eq!((names(2), names(1)), (vec!["Buffer"], Vec::new()));
+        });
+    }
+}
+
+#[cfg(test)]
+mod placed_tests {
+    use super::super::{Writer, api_in, writing};
+    use super::{kind_prefix, lends, nothing_of_one};
+    use crate::rust_types;
+
+    const FOLDERS: [&str; 3] = ["directx-graphics-infrastructure", "direct3d-11", "direct3d-12"];
+
+    fn kind(writer: &Writer<'_, '_>, name: &str) -> usize {
+        writer.g.kind_named(name).expect("a kind")
+    }
+
+    /// Checks that a kind keeps its own name in its own API's crate, and takes its API's before it in another's: two may name a kind alike.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_kind_of_another_api_is_named_with_its_api() {
+        writing("direct3d-11", |writer| {
+            let devices = ["IDXGIDevice", "ID3D11Device"].map(|name| kind_prefix(writer, kind(writer, name), api_in(writer, "direct3d-11")));
+            assert_eq!(devices, ["DirectXGraphicsInfrastructureDevice", "Device"]);
+        });
+    }
+
+    /// Checks which APIs lend memory by a Map: Direct3D 11 by its context's and Direct3D 12 by its resource's; DXGI's own Map is of neither form.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_api_lends_where_one_of_its_lines_says_so() {
+        writing("direct3d-11", |writer| {
+            let said = FOLDERS.map(|folder| writer.g.apis[api_in(writer, folder)].exceptions.iter().any(|exception| format!("{exception:?}").starts_with("Lent {") || format!("{exception:?}").starts_with("Mapped {")));
+            assert_eq!(FOLDERS.map(|folder| lends(writer, api_in(writer, folder))), said);
+            assert_eq!([said[1], said[2]], [true, true]);
+        });
+    }
+
+    /// Checks what a swap chain's buffer is in the crate of each API.
+    ///
+    /// It is DXGI's surface in DXGI's, Direct3D 11's texture in Direct3D 11's, and nothing in one that binds none
+    /// (<https://learn.microsoft.com/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getbuffer>)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_swap_chains_buffer_is_what_the_api_built_on_it_binds() {
+        writing("direct3d-11", |writer| {
+            let [graphics, eleven, twelve] = FOLDERS.map(|folder| api_in(writer, folder));
+            let bound = |of: usize, api: usize| writer.bound_names(of, api).into_iter().map(|(name, kind)| (name, writer.g.kinds[kind].name.as_str())).collect::<Vec<_>>();
+            assert_eq!([bound(graphics, graphics), bound(graphics, eleven), bound(graphics, twelve), bound(eleven, eleven)], [vec![("Buffer", "Surface")], vec![("Buffer", "Texture2D")], vec![], vec![]]);
+            assert_eq!(bound(api_in(writer, "direct3d-common"), eleven), vec![], "the name is bound in the API it is of alone");
+            // A type of the trait is the crate's own for it, whole: `Device` is not the start of `DeviceContext`.
+            let own = |ty: &str| writer.serve_type(&ty.replace('@', &format!("<{} as direct3d_11::Direct3D11>::", super::SERVED_API)), eleven);
+            assert_eq!(own("Option<@Device>"), "Option<ServedDevice<Self>>");
+            assert_eq!(own("&@DeviceContext"), "&ServedDeviceContext<Self>");
+            assert_eq!(own("@Mapped"), "Self::Mapped");
+            assert_eq!(own(rust_types::U32), rust_types::U32);
+        });
+    }
+
+    /// Checks the traits of an object: each of its interfaces', from the newest, then each of another interface it answers, once.
+    ///
+    /// A buffer is an `ID3D11Buffer`, an `ID3D11Resource` and an `ID3D11DeviceChild`; it answers `IDXGIResource1`, an `IDXGIDeviceSubObject`, and
+    /// `ID3DDestructionNotifier` (<https://learn.microsoft.com/windows/win32/api/d3d11/nn-d3d11-id3d11buffer>).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_has_the_trait_of_each_interface_it_answers_once() {
+        writing("direct3d-11", |writer| {
+            let traits: Vec<(String, &str)> = writer.served_traits(kind(writer, "ID3D11Buffer")).into_iter().map(|(key, api)| (key.1, writer.g.apis[api].folder)).collect();
+            let names: Vec<&str> = traits.iter().map(|(name, _)| name.as_str()).collect();
+            assert_eq!(names, ["ID3D11Buffer", "ID3D11Resource", "ID3D11DeviceChild", "IDXGIObject", "IDXGIDeviceSubObject", "IDXGIResource", "IDXGIResource1", "ID3DDestructionNotifier"]);
+            assert!(traits.iter().all(|(name, folder)| *folder == if name.starts_with("ID3D11") { FOLDERS[1] } else if name.starts_with("IDXGI") { FOLDERS[0] } else { "direct3d-common" }), "{traits:?}");
+        });
+    }
+
+    /// Checks a method of the served form: each kind's trait calls the implementation's own function, which refuses where it is left out.
+    ///
+    /// `UINT64 GetCompletedValue()` has no status and answers 0, `HRESULT Reset()` answers E_NOTIMPL, and `void ExecuteCommandLists(...)` nothing
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12>, the page of each).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_served_method_calls_the_implementations_own_and_refuses_where_it_has_none() {
+        writing("direct3d-12", |writer| {
+            let text = writer.served(api_in(writer, "direct3d-12"));
+            for line in [
+                "pub trait Serve: Sized + Send + Sync + 'static {",
+                "    type Fence: Clone + Eq + Hash + Send + Sync + 'static;",
+                "impl<S: Serve> direct3d_12::Fence for ServedFence<S> {",
+                "    fn get_completed_value(&self) -> u64 {",
+                "        S::fence_fence_get_completed_value(&self.0)",
+                "    fn fence_fence_get_completed_value(object: &Self::Fence) -> u64 {",
+                "    fn command_allocator_command_allocator_reset(object: &Self::CommandAllocator) -> Result<(), component_object_model::structures::HResult> {",
+            ] {
+                assert_eq!(text.lines().filter(|written| *written == line).count(), 1, "{line}");
+            }
+            let refusal = |function: &str| text.split_once(&format!("    fn {function}(object")).and_then(|(_, rest)| rest.lines().nth(1)).unwrap_or_default().trim().to_string();
+            let execute = "command_queue_command_queue_execute_command_lists";
+            assert_eq!(["fence_fence_get_completed_value", "command_allocator_command_allocator_reset", execute].map(refusal), [rust_types::DEFAULT_VALUE, super::NOT_IMPLEMENTED, ""]);
+            assert!(text.lines().any(|line| line.starts_with(&format!("    fn {execute}(object: &Self::CommandQueue, ")) && line.ends_with(") {")), "a method of no result answers none");
+        });
+    }
+
+    /// Checks the value that holds nothing of a type the recorder's table has: its default where the table says so, else not one of the table's.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_type_that_holds_nothing_by_default_is_its_default() {
+        writing("direct3d-11", |writer| {
+            writer.struct_values.borrow_mut().extend([("a::structures::Zero".to_string(), rust_types::DEFAULT_VALUE.to_string()), ("a::structures::Read".to_string(), "read(&[])".to_string())]);
+            assert_eq!(nothing_of_one(writer, "a::structures::Zero").as_deref(), Some(rust_types::DEFAULT_VALUE));
+            assert_eq!(nothing_of_one(writer, "a::structures::Read"), writer.made_value("a::structures::Read"));
+            assert_eq!(nothing_of_one(writer, "a::structures::Read").as_deref(), Some("read(&[])"));
         });
     }
 }

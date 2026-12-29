@@ -259,6 +259,11 @@ impl Answers {
         self.lines.into_inner()
     }
 
+    /// Returns the lines of the compared calls, and every call's answer.
+    pub(crate) fn into_lines_and_every(self) -> (Vec<String>, Vec<String>) {
+        (self.lines.into_inner(), self.every.into_inner())
+    }
+
     /// Returns every call's answer; the label of each call held; and each of those found misplaced, with what was logged.
     pub(crate) fn into_every(self) -> (Vec<String>, Vec<String>, Vec<(String, String)>) {
         (

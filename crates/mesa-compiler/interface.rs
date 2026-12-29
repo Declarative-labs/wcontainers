@@ -288,15 +288,15 @@ pub struct StreamOutput {
 pub struct PreparedForm<Prepared, Made> {
     /// NULL when the cache's key could not be made (out of memory).
     pub shader: Option<Prepared>,
-    /// The cache's key: NIR's serialised form (a prepared stage's after every step, state.rs:1178 to 1180; a variant's as the settings say, draw.rs:807 to 815).
+    /// The cache's key: NIR's serialised form (a prepared stage's after every step, a variant's as the settings say).
     pub key: Vec<u8>,
-    /// The outputs it streams and each buffer's bytes a vertex (state.rs:1157 to 1162); none when it streams a value the route places neither at a location nor as the position (`streams_elsewhere`), which OpenGL's captured variables may name (gl_Layer, a clip distance).
+    /// The outputs it streams and each buffer's bytes a vertex; none when it streams a value the route places neither at a location nor as the position (`streams_elsewhere`), which OpenGL's captured variables may name (gl_Layer, a clip distance).
     pub streamed: Vec<StreamOutput>,
     /// The bridge's `strides`.
     pub strides: [u32; 4],
     /// The bridge's `streams_elsewhere`.
     pub streams_elsewhere: bool,
-    /// state.rs:1164 to 1169.
+    /// What the program reads, writes and names.
     pub reads_sample_positions: bool,
     /// The bridge's `writes_sample_mask`.
     pub writes_sample_mask: bool,
@@ -308,11 +308,11 @@ pub struct PreparedForm<Prepared, Made> {
     pub integer_sampled_units: u64,
     /// UINT32_MAX for a program naming no layer.
     pub named_layer: u32,
-    /// A vertex or evaluation program using storage: the pass-through geometry programs by the primitive taken (state.rs:1174 to 1176); `passes_through` false for any other.
+    /// A vertex or evaluation program using storage: the pass-through geometry programs by the primitive taken; `passes_through` false for any other.
     pub passes_through: bool,
     /// The bridge's `pass_through`.
     pub pass_through: [Option<Made>; 5],
-    /// What the driver reads at its draws (draw.rs:2346, 2393, 2414, 2576, 3422 and 3509).
+    /// What the driver reads at its draws.
     pub generic_end: u32,
     /// The bridge's `geometry_vertices_out`.
     pub geometry_vertices_out: u32,
@@ -335,12 +335,12 @@ pub struct PositionTransform {
     pub fixed_point_size: bool,
 }
 
-/// What a draw makes a variant of a program for (draw.rs:779 to 818).
+/// What a draw makes a variant of a program for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VariantSettings {
     /// The position's transform (none when every field is false).
     pub transform: PositionTransform,
-    /// The transform the cache's key is taken with: where it is not `transform`, the key is of a copy with it applied after `transform` (a geometry program's records, draw.rs:807 to 815).
+    /// The transform the cache's key is taken with: where it is not `transform`, the key is of a copy with it applied after `transform` (a geometry program's records).
     pub key_transform: PositionTransform,
     /// A program reading its first target's texels reads them from the texture at this unit, multisampled where the target is.
     pub fetch_unit: u32,
@@ -389,7 +389,7 @@ pub struct VariantForm<Variant> {
     pub shader: Option<Variant>,
     /// The bridge's `result`.
     pub result: u32,
-    /// The cache's key: NIR's serialised form (a prepared stage's after every step, state.rs:1178 to 1180; a variant's as the settings say, draw.rs:807 to 815).
+    /// The cache's key: NIR's serialised form (a prepared stage's after every step, a variant's as the settings say).
     pub key: Vec<u8>,
     /// The bridge's `bindings`.
     pub bindings: Vec<Binding>,
@@ -415,73 +415,73 @@ pub mod constants;
 /// back when dropped; a method takes only the type of its place, so a shader goes only through the orders the bridge's
 /// callers take.
 pub trait MesaCompiler: Sized {
-    /// A program read from SPIR-V for Vulkan: the corpus's first step (run.rs:493 to 496).
+    /// A program read from SPIR-V for Vulkan: the corpus's first step.
     type SpirvShader;
 
-    /// A program read from SPIR-V in the common form: what the corpus's candidates convert (run.rs:570 and 671).
+    /// A program read from SPIR-V in the common form: what the corpus's candidates convert.
     type SpirvCommon;
 
-    /// A stage as the OpenGL driver receives it from st/mesa (state.rs:1124 to 1138): here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the vertex stage.
+    /// A stage as the OpenGL driver receives it from st/mesa: here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the vertex stage.
     type ReceivedVertex;
 
-    /// A stage as the OpenGL driver receives it from st/mesa (state.rs:1124 to 1138): here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the fragment stage.
+    /// A stage as the OpenGL driver receives it from st/mesa: here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the fragment stage.
     type ReceivedFragment;
 
-    /// A stage as the OpenGL driver receives it from st/mesa (state.rs:1124 to 1138): here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the compute stage.
+    /// A stage as the OpenGL driver receives it from st/mesa: here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the compute stage.
     type ReceivedCompute;
 
-    /// A stage as the OpenGL driver receives it from st/mesa (state.rs:1124 to 1138): here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the geometry stage.
+    /// A stage as the OpenGL driver receives it from st/mesa: here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the geometry stage.
     type ReceivedGeometry;
 
-    /// A stage as the OpenGL driver receives it from st/mesa (state.rs:1124 to 1138): here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the tess control stage.
+    /// A stage as the OpenGL driver receives it from st/mesa: here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the tess control stage.
     type ReceivedTessControl;
 
-    /// A stage as the OpenGL driver receives it from st/mesa (state.rs:1124 to 1138): here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the tess evaluation stage.
+    /// A stage as the OpenGL driver receives it from st/mesa: here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). Of the tess evaluation stage.
     type ReceivedTessEvaluation;
 
-    /// A stage after the driver's steps at its creation (state.rs:1139 to 1180), which nothing changes after. Of the vertex stage.
+    /// A stage after the driver's steps at its creation, which nothing changes after. Of the vertex stage.
     type PreparedVertex;
 
-    /// A stage after the driver's steps at its creation (state.rs:1139 to 1180), which nothing changes after. Of the fragment stage.
+    /// A stage after the driver's steps at its creation, which nothing changes after. Of the fragment stage.
     type PreparedFragment;
 
-    /// A stage after the driver's steps at its creation (state.rs:1139 to 1180), which nothing changes after. Of the compute stage.
+    /// A stage after the driver's steps at its creation, which nothing changes after. Of the compute stage.
     type PreparedCompute;
 
-    /// A stage after the driver's steps at its creation (state.rs:1139 to 1180), which nothing changes after. Of the geometry stage.
+    /// A stage after the driver's steps at its creation, which nothing changes after. Of the geometry stage.
     type PreparedGeometry;
 
-    /// A stage after the driver's steps at its creation (state.rs:1139 to 1180), which nothing changes after. Of the tess control stage.
+    /// A stage after the driver's steps at its creation, which nothing changes after. Of the tess control stage.
     type PreparedTessControl;
 
-    /// A stage after the driver's steps at its creation (state.rs:1139 to 1180), which nothing changes after. Of the tess evaluation stage.
+    /// A stage after the driver's steps at its creation, which nothing changes after. Of the tess evaluation stage.
     type PreparedTessEvaluation;
 
-    /// A program the driver's steps make: a pass-through geometry program (state.rs:1175), a vertex program with its point size also at a location, or a geometry program drawing points as squares (draw.rs:3426 to 3441 and 3514 to 3522).
+    /// A program the driver's steps make: a pass-through geometry program, a vertex program with its point size also at a location, or a geometry program drawing points as squares.
     type Made;
 
-    /// A draw's variant of a prepared or made program, in the common form (draw.rs:779 to 818).
+    /// A draw's variant of a prepared or made program, in the common form.
     type Variant;
 
     /// The compiler, ready (Mesa's type tables taken for the process).
     fn new() -> Self;
 
-    /// Reads one entry point of a SPIR-V module for Vulkan, and, with `alpha_to_one`, makes Vulkan's alphaToOne in a fragment program: the corpus reads each program, then makes alphaToOne in those of its folder for it (run.rs:493 to 496). NULL for words that are no valid module for Vulkan, or that Mesa's reader refuses.
+    /// Reads one entry point of a SPIR-V module for Vulkan, and, with `alpha_to_one`, makes Vulkan's alphaToOne in a fragment program: the corpus reads each program, then makes alphaToOne in those of its folder for it. NULL for words that are no valid module for Vulkan, or that Mesa's reader refuses.
     ///
     /// Calls the bridge's `wc_spirv_read`.
     fn spirv_read(&self, words: &[u32], stage: u32, entry_point: &core::ffi::CStr, alpha_to_one: bool) -> Option<Self::SpirvShader>;
 
-    /// The cache's key of a program read: NIR's serialised form, taken before the common form (run.rs:567).
+    /// The cache's key of a program read: NIR's serialised form, taken before the common form.
     ///
     /// Calls the bridge's `wc_spirv_shader_key`.
     fn spirv_shader_key(&self, shader: &Self::SpirvShader) -> Option<Vec<u8>>;
 
-    /// Gives the program the common form's meaning and bindings in `set` (each kind from its range's first binding), the step both candidates take first (run.rs:570 and 671).
+    /// Gives the program the common form's meaning and bindings in `set` (each kind from its range's first binding), the step both candidates take first.
     ///
     /// Calls the bridge's `wc_spirv_to_common_form`.
     fn spirv_to_common_form(&self, taken: Self::SpirvShader, set: u32, ranges: &[SlotRange; 4]) -> SpirvCommonForm<Self::SpirvCommon>;
 
-    /// Candidate B: the program out of SSA and flattened (run.rs:571, through crates/nir/src/direct.rs:974 to 984).
+    /// Candidate B: the program out of SSA and flattened.
     ///
     /// Calls the bridge's `wc_spirv_common_flatten`.
     fn spirv_common_flatten(&self, taken: Self::SpirvCommon) -> Option<Flat>;
@@ -491,97 +491,97 @@ pub trait MesaCompiler: Sized {
     /// Calls the bridge's `wc_glsl_to_nir`.
     fn glsl_to_nir(&self, sources: [Option<&core::ffi::CStr>; 6]) -> Result<GlslProgram<Self::ReceivedVertex, Self::ReceivedFragment, Self::ReceivedCompute, Self::ReceivedGeometry, Self::ReceivedTessControl, Self::ReceivedTessEvaluation>, Vec<u8>>;
 
-    /// The driver's steps at a stage's creation, in its order (state.rs:1139 to 1180): the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
+    /// The driver's steps at a stage's creation, in its order: the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
     ///
     /// Calls the bridge's `wc_received_prepare` on a shader of the vertex stage.
     fn received_vertex_prepare(&self, taken: Self::ReceivedVertex) -> PreparedForm<Self::PreparedVertex, Self::Made>;
 
-    /// The driver's steps at a stage's creation, in its order (state.rs:1139 to 1180): the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
+    /// The driver's steps at a stage's creation, in its order: the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
     ///
     /// Calls the bridge's `wc_received_prepare` on a shader of the fragment stage.
     fn received_fragment_prepare(&self, taken: Self::ReceivedFragment) -> PreparedForm<Self::PreparedFragment, Self::Made>;
 
-    /// The driver's steps at a stage's creation, in its order (state.rs:1139 to 1180): the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
+    /// The driver's steps at a stage's creation, in its order: the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
     ///
     /// Calls the bridge's `wc_received_prepare` on a shader of the compute stage.
     fn received_compute_prepare(&self, taken: Self::ReceivedCompute) -> PreparedForm<Self::PreparedCompute, Self::Made>;
 
-    /// The driver's steps at a stage's creation, in its order (state.rs:1139 to 1180): the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
+    /// The driver's steps at a stage's creation, in its order: the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
     ///
     /// Calls the bridge's `wc_received_prepare` on a shader of the geometry stage.
     fn received_geometry_prepare(&self, taken: Self::ReceivedGeometry) -> PreparedForm<Self::PreparedGeometry, Self::Made>;
 
-    /// The driver's steps at a stage's creation, in its order (state.rs:1139 to 1180): the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
+    /// The driver's steps at a stage's creation, in its order: the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
     ///
     /// Calls the bridge's `wc_received_prepare` on a shader of the tess control stage.
     fn received_tess_control_prepare(&self, taken: Self::ReceivedTessControl) -> PreparedForm<Self::PreparedTessControl, Self::Made>;
 
-    /// The driver's steps at a stage's creation, in its order (state.rs:1139 to 1180): the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
+    /// The driver's steps at a stage's creation, in its order: the name dropped, uniform blocks as words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at a location; the facts read; a vertex or evaluation program's pass-through programs made.
     ///
     /// Calls the bridge's `wc_received_prepare` on a shader of the tess evaluation stage.
     fn received_tess_evaluation_prepare(&self, taken: Self::ReceivedTessEvaluation) -> PreparedForm<Self::PreparedTessEvaluation, Self::Made>;
 
-    /// The driver's steps at a draw, in its order (draw.rs:779 to 818), on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
+    /// The driver's steps at a draw, in its order, on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
     ///
     /// Calls the bridge's `wc_prepared_variant` on a shader of the vertex stage.
     fn prepared_vertex_variant(&self, shader: &Self::PreparedVertex, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant>;
 
-    /// The driver's steps at a draw, in its order (draw.rs:779 to 818), on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
+    /// The driver's steps at a draw, in its order, on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
     ///
     /// Calls the bridge's `wc_prepared_variant` on a shader of the fragment stage.
     fn prepared_fragment_variant(&self, shader: &Self::PreparedFragment, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant>;
 
-    /// The driver's steps at a draw, in its order (draw.rs:779 to 818), on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
+    /// The driver's steps at a draw, in its order, on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
     ///
     /// Calls the bridge's `wc_prepared_variant` on a shader of the compute stage.
     fn prepared_compute_variant(&self, shader: &Self::PreparedCompute, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant>;
 
-    /// The driver's steps at a draw, in its order (draw.rs:779 to 818), on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
+    /// The driver's steps at a draw, in its order, on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
     ///
     /// Calls the bridge's `wc_prepared_variant` on a shader of the geometry stage.
     fn prepared_geometry_variant(&self, shader: &Self::PreparedGeometry, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant>;
 
-    /// The driver's steps at a draw, in its order (draw.rs:779 to 818), on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
+    /// The driver's steps at a draw, in its order, on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
     ///
     /// Calls the bridge's `wc_prepared_variant` on a shader of the tess control stage.
     fn prepared_tess_control_variant(&self, shader: &Self::PreparedTessControl, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant>;
 
-    /// The driver's steps at a draw, in its order (draw.rs:779 to 818), on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
+    /// The driver's steps at a draw, in its order, on a copy of the program: the position transformed, integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles` swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted, reads at offsets and samples made from the interpolated values; the key taken; the common form.
     ///
     /// Calls the bridge's `wc_prepared_variant` on a shader of the tess evaluation stage.
     fn prepared_tess_evaluation_variant(&self, shader: &Self::PreparedTessEvaluation, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant>;
 
-    /// A vertex program's points drawn as squares where the back end draws points of one size (draw.rs:3426 to 3441): a copy writing its point size also at the generic slot `at`; nothing where every point is a pixel; the geometry program drawing the squares (sized to at most `largest`), its uniform blocks as words.
+    /// A vertex program's points drawn as squares where the back end draws points of one size: a copy writing its point size also at the generic slot `at`; nothing where every point is a pixel; the geometry program drawing the squares (sized to at most `largest`), its uniform blocks as words.
     ///
     /// Calls the bridge's `wc_prepared_points_as_squares` on a shader of the vertex stage.
     fn prepared_vertex_points_as_squares(&self, vs: &Self::PreparedVertex, at: u32, largest: f32) -> Squares<Self::Made>;
 
-    /// A vertex program's points drawn as squares where the back end draws points of one size (draw.rs:3426 to 3441): a copy writing its point size also at the generic slot `at`; nothing where every point is a pixel; the geometry program drawing the squares (sized to at most `largest`), its uniform blocks as words.
+    /// A vertex program's points drawn as squares where the back end draws points of one size: a copy writing its point size also at the generic slot `at`; nothing where every point is a pixel; the geometry program drawing the squares (sized to at most `largest`), its uniform blocks as words.
     ///
     /// Calls the bridge's `wc_prepared_points_as_squares` on a shader of the tess evaluation stage.
     fn prepared_tess_evaluation_points_as_squares(&self, vs: &Self::PreparedTessEvaluation, at: u32, largest: f32) -> Squares<Self::Made>;
 
-    /// A geometry program's points drawn as squares (draw.rs:3514 to 3522): nothing where every point is a pixel; the program rewritten to draw squares, of at most `largest`, its size else read from uniform block `block`.
+    /// A geometry program's points drawn as squares: nothing where every point is a pixel; the program rewritten to draw squares, of at most `largest`, its size else read from uniform block `block`.
     ///
     /// Calls the bridge's `wc_prepared_geometry_points_as_squares` on a shader of the geometry stage.
     fn prepared_geometry_points_as_squares(&self, gs: &Self::PreparedGeometry, at: u32, largest: f32, block: u32) -> Squares<Self::Made>;
 
-    /// The cache's key of a made program (state.rs:1186, draw.rs:3445 and 3525).
+    /// The cache's key of a made program.
     ///
     /// Calls the bridge's `wc_made_key`.
     fn made_key(&self, shader: &Self::Made) -> Option<Vec<u8>>;
 
-    /// For a made geometry program writing gl_Layer, the location after its generic outputs (state.rs:1195); UINT32_MAX for one naming no layer.
+    /// For a made geometry program writing gl_Layer, the location after its generic outputs; UINT32_MAX for one naming no layer.
     ///
     /// Calls the bridge's `wc_made_named_layer_location`.
     fn made_named_layer_location(&self, shader: &Self::Made) -> u32;
 
-    /// The driver's steps at a draw on a made program, as on a prepared one (draw.rs:779 to 818).
+    /// The driver's steps at a draw on a made program, as on a prepared one.
     ///
     /// Calls the bridge's `wc_made_variant`.
     fn made_variant(&self, shader: &Self::Made, settings: VariantSettings, swizzles: &[TextureSwizzle], samplers: &[NearestSampler]) -> VariantForm<Self::Variant>;
 
-    /// A variant out of SSA and flattened: the route the driver converts it by (draw.rs:840, 978, 1034 and 1081, through crates/nir/src/direct.rs:974 to 984), `points_in` a tessellation program's input control points.
+    /// A variant out of SSA and flattened: the route the driver converts it by, `points_in` a tessellation program's input control points.
     ///
     /// Calls the bridge's `wc_variant_flatten`.
     fn variant_flatten(&self, taken: Self::Variant, points_in: u32) -> Option<Flat>;

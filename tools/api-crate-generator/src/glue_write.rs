@@ -21,6 +21,13 @@ fn refusal(status: bool) -> &'static str {
 /// The unit of the C side's failures the glue answers with.
 const STATUS_IMPORTS: &str = "use wcontainers_component_object_model::constants::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER};";
 
+/// How a glue implements a trait: what stands before the trait, what its types are generic over, and the API value they are of.
+pub(super) struct Head {
+    pub(super) implemented: &'static str,
+    pub(super) generic: &'static str,
+    pub(super) api: &'static str,
+}
+
 /// One entry of a C table: the slot's name and its glue, if glued.
 pub(super) struct Slot<'m> {
     pub(super) interface: Key,
@@ -32,6 +39,17 @@ pub(super) struct Slot<'m> {
 impl Writer<'_, '_> {
     pub(super) fn trait_path(&self, interface_key: &Key) -> String {
         names::path(&alias(self.g.apis[self.g.interface_api[interface_key]]), &self.g.trait_names[interface_key])
+    }
+
+    /// Returns the first lines of the trait of `interface_key` implemented for the type `object`, as `head` says.
+    ///
+    /// A chain's first trait names its API, but where no crate of the set has one for it.
+    pub(super) fn trait_head(&self, interface_key: &Key, head: &Head, object: &str) -> String {
+        let Head { implemented, generic, api } = head;
+        let root = self.g.chain_root(interface_key);
+        let names_it = root == *interface_key && !self.g.apiless.borrow().contains(&root);
+        let api_line = if names_it { format!("    type Api = {api};\n\n") } else { String::new() };
+        format!("{implemented} {} for {object}<{generic}> {{\n{api_line}", self.trait_path(interface_key))
     }
 
     pub(super) fn method_name(method: &Method) -> String {
@@ -944,7 +962,7 @@ impl Writer<'_, '_> {
                         let mut arms: Vec<String> = Vec::new();
                         let made_heap = self.made_heap(place);
                         let made_buffer = self.made_buffer(place);
-                        for kind in (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api_of) {
+                        for kind in self.g.kinds_of(api_of) {
                             let kind_type = self.kind_type(kind, api_type);
                             let interfaces = self.interfaces_fn(kind, api_of);
                             // A kind the device line judges by its device records it, whichever method of the device made it (a
@@ -1281,21 +1299,20 @@ impl Writer<'_, '_> {
     }
 
     /// Returns whether `place` is a method of the descriptor line's device kind, in the API whose glue is being written.
-    fn of_descriptor_device(&self, place: &str) -> bool {
+    pub(super) fn of_descriptor_device(&self, place: &str) -> bool {
         let Some((device_kind, _)) = self.descriptor_kinds(self.current.get()) else { return false };
-        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
-        self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind)
+        self.g.kind_named(place.split(PATH_SEPARATOR).next().unwrap_or_default()) == Some(device_kind)
     }
 
     /// Returns, when `place` is the GPU address line's making method, the resource kind and the name of its description's parameter.
-    fn made_buffer(&self, place: &str) -> Option<(usize, String)> {
+    pub(super) fn made_buffer(&self, place: &str) -> Option<(usize, String)> {
         let (_, resource_kind) = self.address_kinds(self.current.get())?;
         let Some(Exception::Addresses { made_by, desc, .. }) = self.g.addresses_line() else { return None };
         (*made_by == place).then(|| (resource_kind, names::value_name(desc)))
     }
 
     /// Returns, when `place` is the descriptor line's making method, the heap kind and the name of its description's parameter.
-    fn made_heap(&self, place: &str) -> Option<(usize, String)> {
+    pub(super) fn made_heap(&self, place: &str) -> Option<(usize, String)> {
         let (_, heap_kind) = self.descriptor_kinds(self.current.get())?;
         let Some(Exception::Descriptors { made_by, desc, .. }) = self.g.descriptors_line() else { return None };
         (*made_by == place).then(|| (heap_kind, names::value_name(desc)))
@@ -1334,22 +1351,12 @@ impl Writer<'_, '_> {
             return;
         }
         *bound = true;
-        let (device_kind, _) = self.descriptor_kinds(self.current.get()).unwrap_or((usize::MAX, usize::MAX));
-        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
-        let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
-        if of_device {
-            let _ = writeln!(inner, "            let call_device = crate::heaps::identity_of(&found);");
-        } else {
-            let _ = writeln!(inner, "            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);");
-        }
+        let _ = writeln!(inner, "            let call_device = {};", self.call_device_now(place));
     }
 
     /// Returns the device a serving entry's call is of, as an expression of an `Option<Counted>` (the same as `bind_call_device` binds), for one comparison.
     fn call_device_now(&self, place: &str) -> &'static str {
-        let (device_kind, _) = self.descriptor_kinds(self.current.get()).unwrap_or((usize::MAX, usize::MAX));
-        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
-        let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
-        if of_device { "crate::heaps::identity_of(&found)" } else { "related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN)" }
+        if self.of_descriptor_device(place) { "crate::heaps::identity_of(&found)" } else { "related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN)" }
     }
 
     /// Returns the path of the trait's `GpuAddress`, named from this API's direct crate.
@@ -1555,7 +1562,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     writer.coded.borrow_mut().clear();
     writer.codecs.borrow_mut().clear();
     writer.pointed_written.borrow_mut().clear();
-    writer.mirror_checks.borrow_mut().clear();
+    writer.mirrors.borrow_mut().clear();
     writer.union_tests.borrow_mut().clear();
     let spec = g.apis[api];
     let mut abi = String::new();
@@ -1756,7 +1763,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         for exception in spec.exceptions {
             let Exception::Binds { api: other_folder, name, kind } = exception else { continue };
             let Some(other) = g.apis.iter().position(|a| a.folder == *other_folder) else { continue };
-            let Some(kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k)).copied() else { continue };
+            let Some(kind_index) = g.kind_named(kind) else { continue };
             let kind_type = writer.kind_type(kind_index, "M");
             wheres.push(format!("M: {}<{name} = {kind_type}>", g.outside_top_path(other)));
             binds.push(format!("    {}::bind_{}::<{kind_type}>({}::<{kind_type}>);", direct_alias(other_folder), snake(name), writer.interfaces_fn(kind_index, api)));
@@ -1831,7 +1838,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let path = format!("{}::UnknownRef", alias(spec));
         let _ = writeln!(found_enums, "/// An `IUnknown*` the C side passed: one of our objects of a kind of this API, held for the call, or any other.");
         let _ = writeln!(found_enums, "pub enum UnknownFound<A: {top}> {{");
-        let own: Vec<usize> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect();
+        let own: Vec<usize> = g.kinds_of(api).collect();
         for &kind in &own {
             let _ = writeln!(found_enums, "    {}(Found<{}>),", g.kinds[kind].name, writer.kind_type(kind, API_PARAMETER));
         }
@@ -1955,16 +1962,6 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let codecs = writer.codecs.replace(String::new());
-    // The mirror-check build only: each mirror's offsets and size against the generator's own (MIRROR_CHECK).
-    let mirror_checks = writer.mirror_checks.replace(String::new());
-    if writer.mirror_check.get() {
-        eprintln!("MIRROR CHECKS {}: {}", spec.folder, mirror_checks.lines().count());
-    }
-    let codecs = if mirror_checks.is_empty() {
-        codecs
-    } else {
-        format!("{codecs}\n#[cfg(test)]\n#[test]\nfn mirrors_have_the_generators_layout() {{\n{mirror_checks}}}\n")
-    };
     let data = format!("//! {HEADER}\n//!\n//! Every structure this crate passes, as the bytes C lays it out in.\n\n#![allow(dead_code, unused_imports, reason = \"each structure's both forms are written; a method may use one\")]\n{BYTES_HELPERS}\n{codecs}");
     let mut serving = String::new();
     let _ = writeln!(serving, "//! {HEADER}\n//!\n//! The serving glue: raw C calls in, any implementation of the traits out.\n");
@@ -1999,7 +1996,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let mapped = spec.exceptions.iter().any(|e| matches!(e, Exception::Mapped { .. }));
     let lengths_module = if mapped { format!("{lengths_module}#[path = \"mapped.rs\"]\nmod mapped;\n") } else { lengths_module };
     let lib = format!(
-        "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\nmod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n{heaps_use}\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
+        "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\nmod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\npub use data::LAYOUTS;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n{heaps_use}\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
         spec.summary.trim_end_matches('.'),
         heaps_use = [
             match (descriptors, addresses) {
@@ -2014,6 +2011,9 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     // A codec no glue of the crate calls is reached by nothing: it is not written.
     let users = format!("{lib}{abi_text}{serving}{calling}");
     let mut data = without_unused_codecs(&data, &users);
+    let (layouts, structures) = super::layouts_of(&writer.mirrors.borrow(), &data);
+    data.push_str(&layouts);
+    writer.structures.borrow_mut().insert(api, structures);
     for (ident, test) in writer.union_tests.replace(Vec::new()) {
         // (A test reads its value with the record's decode, which a crate reading no such record does not hold.)
         if data.contains(&format!("fn encode_{ident}(")) && data.contains(&format!("fn decode_{ident}(")) {
@@ -2471,7 +2471,8 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
     let direct = format!("{}_direct", names::crate_name(&package(spec)));
     let every: BTreeSet<String> = g.interface_api.keys().map(|key| writer.iid(key)).collect();
     let mut calls = String::new();
-    for (kind_index, kind) in g.kinds.iter().enumerate().filter(|(_, kind)| kind.api == api) {
+    for kind_index in g.kinds_of(api) {
+        let kind = &g.kinds[kind_index];
         let faces = g.face_keys(kind);
         let mut listed: BTreeSet<String> = BTreeSet::new();
         for interface in std::iter::once(&kind.newest).chain(&faces) {
@@ -2615,6 +2616,370 @@ mod table_entry_tests {
             let slot = Slot { interface: ("A".to_string(), "IA".to_string()), method: &method, name: "get".to_string(), glued: None };
             assert_eq!(table_entry(writer, &slot), "");
             assert_eq!(*writer.failures.borrow(), vec![format!("NULL ENTRY IA::Get: return: {:?} by value", Type::ArrayFixed(Box::new(Type::U8), 4))]);
+        });
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use super::super::{Coded, Part, Refusal, ValueForm, Writer, Writes};
+    use super::{LibraryEntry, may_be_absent, modules_test, refusal_entry, without_unused_codecs};
+    use crate::rust_types;
+
+    fn value(c: &str, rust: &str, form: ValueForm) -> Part {
+        Part::Value { c: c.to_string(), rust: rust.to_string(), form }
+    }
+
+    fn coded(ident: &str) -> Coded {
+        Coded { size: 8, mirror: String::new(), ident: ident.to_string(), path: String::new(), texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None }
+    }
+
+    /// Checks how C's value becomes Rust's and back, by its form.
+    ///
+    /// A BOOL is true where it is not 0, and passes as 1 or 0; a newtype holds C's number in its one field; a GUID by value is guiddef.h's structure; any
+    /// other value is C's own.
+    #[test]
+    fn each_form_of_a_value_becomes_its_rust_value_and_back() {
+        let forms = [value(rust_types::I32, rust_types::BOOL, ValueForm::Bool), value(rust_types::I32, "Level", ValueForm::Newtype), value("GuidAbi", "Id", ValueForm::Guid), value(rust_types::U32, rust_types::U32, ValueForm::Same)];
+        assert_eq!(forms.each_ref().map(|part| Writer::convert_in(part, "raw")), ["raw != 0", "Level(raw)", "raw.guid()", "raw"]);
+        assert_eq!(forms.each_ref().map(|part| Writer::convert_out(part, "given")), ["i32::from(given)", "given.0", "component_object_model_direct::GuidAbi::of(&given)", "given"]);
+    }
+
+    /// Checks that an element is read from its bytes and written to them as the type C has: a structure by its codec, a value by its width.
+    ///
+    /// A value is copied out of the reference to it; a newtype's field is reached through it.
+    #[test]
+    fn an_element_crosses_in_its_own_bytes() {
+        let elements = [Part::StructIn { optional: false, coded: coded("rect") }, value(rust_types::U16, rust_types::U16, ValueForm::Same), value(rust_types::I32, "Level", ValueForm::Newtype), Part::Riid];
+        assert_eq!(elements.each_ref().map(|element| Writer::element_read(element, "at")), ["decode_rect(at)", "get_u16(at, usize::MIN)", "Level(get_i32(at, usize::MIN))", "get_u32(at, usize::MIN)"]);
+        assert_eq!(elements.each_ref().map(|element| Writer::element_write(element, "one", "at")), ["encode_rect(one, at);", "put_u16(at, usize::MIN, *one);", "put_i32(at, usize::MIN, one.0);", ""]);
+    }
+
+    /// Checks that an input may be left out exactly where its own annotation says so, whatever its form; a value never may.
+    #[test]
+    fn an_input_may_be_absent_where_it_is_optional() {
+        let forms = |optional: bool| {
+            [
+                Part::StructIn { optional, coded: coded("rect") },
+                Part::ObjectIn { optional, kinds: Vec::new(), enum_path: None },
+                Part::ValuesIn { count: 0, element: Box::new(Part::Riid), size: 4, optional, as_option: false },
+                Part::ObjectsIn { count: 0, kinds: Vec::new(), enum_path: None, optional },
+                Part::UnknownIn { optional },
+                Part::FixedIn { element: Box::new(Part::Riid), length: 4, size: 4, optional },
+                Part::TextIn { wide: false, optional },
+                Part::BytesOut { count: 0, optional },
+                Part::Descriptor { heap_type: 0, by_pointer: true, optional, gpu: false },
+            ]
+        };
+        assert_eq!(forms(true).each_ref().map(may_be_absent), [true; 9]);
+        assert_eq!(forms(false).each_ref().map(may_be_absent), [false; 9]);
+        assert!(!may_be_absent(&value(rust_types::U32, rust_types::U32, ValueForm::Same)));
+    }
+
+    fn refusal(params: &[(&str, &str, Writes)], returned: &str, answer: &str) -> Refusal {
+        Refusal { params: params.iter().map(|(name, c, writes)| (name.to_string(), c.to_string(), writes.clone())).collect(), returned: returned.to_string(), answer: answer.to_string(), stated: answer.to_string() }
+    }
+
+    /// Checks a refused method's entry: it writes null through a pointer out and zeros of its size through a value out, and nothing else.
+    ///
+    /// "The method must set the pointer to NULL" on failure (<https://learn.microsoft.com/windows/win32/learnwin32/error-handling-in-com>).
+    /// One that writes nothing is safe to call, and one of no result returns none.
+    #[test]
+    fn a_refused_entry_writes_what_its_failure_leaves() {
+        let writing = refusal_entry("make", "IA::Make", &refusal(&[("Flags", rust_types::U32, Writes::Nothing), ("ppMade", "*mut Raw", Writes::Null), ("pSize", rust_types::WRITTEN_BYTES, Writes::Zeros(4))], rust_types::I32, "E_NOTIMPL.0"));
+        let lines: Vec<&str> = writing.lines().filter(|line| line.contains("fn make") || line.contains("SAFETY") || line.contains("write_bytes")).collect();
+        assert_eq!(
+            lines,
+            [
+                "pub unsafe extern \"system\" fn make(_this: Raw, _p0: u32, p1: *mut Raw, p2: *mut u8) -> i32 {",
+                "    // SAFETY: the metadata's `ppMade` is `Out`: one pointer to write (COM's null on failure), or null, for the call.",
+                "    let _ = unsafe { write_bytes(p1, &[u8::MIN; size_of::<usize>()]) };",
+                "    // SAFETY: the metadata's `pSize` is `Out`: one value of this size to write, or null, for the call.",
+                "    let _ = unsafe { write_bytes(p2, &[u8::MIN; 4]) };",
+            ]
+        );
+        assert!(writing.ends_with("    E_NOTIMPL.0\n}\n\n"), "{writing}");
+        let quiet = refusal_entry("set", "IA::Set", &refusal(&[("Flags", rust_types::U32, Writes::Nothing)], rust_types::UNIT, ""));
+        assert!(quiet.ends_with("answers . The call is counted (`refusals_reached`).\npub extern \"system\" fn set(_this: Raw, _p0: u32) {\n    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);\n    \n}\n\n"), "{quiet}");
+    }
+
+    /// Checks how the test of `exports` calls each export that answers: null for an interface and for an input that may be left out, else memory.
+    ///
+    /// An export of no result is declared with none, and is never asked for one.
+    #[test]
+    fn each_export_that_answers_is_called_with_what_it_may_be_given() {
+        let entry = |name: &str, field: &str, parameters: &[(&str, &str)], returned: &str| -> LibraryEntry { (name.to_string(), field.to_string(), (parameters.iter().map(|(name, c)| (name.to_string(), c.to_string())).collect(), returned.to_string())) };
+        let entries = [entry("MakeIt", "make_it", &[("adapter", super::RAW), ("levels", rust_types::READ_BYTES), ("desc", rust_types::READ_BYTES), ("made", "*mut Raw"), ("flags", rust_types::U32)], rust_types::I32), entry("ForgetIt", "forget_it", &[("flags", rust_types::U32)], rust_types::UNIT)];
+        let text = modules_test("Direct3D11", "wcontainers_direct3d_11", &entries, &[vec![false, true, false, false, false], vec![false]], &|name| format!("\"{name}\""));
+        assert!(text.contains("    extern \"system\" fn first_make_it(_adapter: Raw, _levels: *const u8, _desc: *const u8, _made: *mut Raw, _flags: u32) -> i32 { FIRST.0 }\n"), "{text}");
+        assert!(text.contains("    extern \"system\" fn second_forget_it(_flags: u32) {}\n"), "{text}");
+        assert!(text.contains("(library.make_it)(core::ptr::null_mut(), core::ptr::null(), place_2.as_ptr(), place_3.as_mut_ptr(), Default::default())"), "{text}");
+        assert!(!text.contains("(library.forget_it)"), "{text}");
+    }
+
+    /// Checks that a codec is kept where what is kept names it, however many codecs stand between, and another is not.
+    ///
+    /// Each stands before the one that names it, so that each is reached a round after the next.
+    #[test]
+    fn a_codec_another_kept_codec_names_is_kept() {
+        let codec = |name: &str, body: &str| format!("/// Reads one.\npub fn decode_{name}(bytes: &[u8]) {{\n    {body}\n}}\n\n");
+        let data = [codec("third", "third;"), codec("second", "decode_third(bytes);"), codec("first", "decode_second(bytes);"), codec("unused", "decode_first(bytes);")].concat();
+        let kept = without_unused_codecs(&data, "decode_first(bytes)");
+        assert_eq!(["third", "second", "first", "unused"].map(|name| kept.contains(&format!("pub fn decode_{name}("))), [true, true, true, false], "{kept}");
+    }
+}
+
+#[cfg(test)]
+mod placed_tests {
+    use super::super::{Glued, Writer, coded_of, writing};
+    use super::{Slot, table_entry};
+    use crate::metadata::Method;
+
+    /// Returns the method at `place` as the metadata has it, with the interface that declares it.
+    fn method_at<'g>(writer: &Writer<'g, '_>, place: &str) -> (crate::emit::Key, &'g Method) {
+        let (interface, name) = place.split_once(super::PATH_SEPARATOR).expect("an interface and its method");
+        let (key, methods) = writer.g.all_methods.iter().find(|(key, _)| key.1 == interface).expect("an interface");
+        (key.clone(), methods.iter().find(|method| method.name == name).expect("a method"))
+    }
+
+    fn glued(writer: &Writer<'_, '_>, place: &str) -> Glued {
+        writer.glue_of(method_at(writer, place).1, place).unwrap_or_else(|why| panic!("{place}: {why}"))
+    }
+
+    /// Returns the kind of the interface `name`.
+    fn kind(writer: &Writer<'_, '_>, name: &str) -> usize {
+        writer.g.kind_named(name).expect("a kind")
+    }
+
+    /// Checks the C types of three methods, as d3d11.h declares them (<https://learn.microsoft.com/windows/win32/api/d3d11>).
+    ///
+    /// `HRESULT CreateBuffer(const D3D11_BUFFER_DESC *, const D3D11_SUBRESOURCE_DATA *, ID3D11Buffer **)`, `void Draw(UINT, UINT)` and
+    /// `UINT GetDataSize()`; the object comes first, but for an export, which has none.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_methods_c_type_is_the_headers() {
+        writing("direct3d-11", |writer| {
+            let typed = |place: &str, this: bool| writer.fn_type(&glued(writer, place), this);
+            assert_eq!(typed("ID3D11Device::CreateBuffer", true), "unsafe extern \"system\" fn(Raw, *const u8, *const u8, *mut Raw) -> i32");
+            assert_eq!(typed("ID3D11DeviceContext::Draw", true), "unsafe extern \"system\" fn(Raw, u32, u32)");
+            assert_eq!(typed("ID3D11Asynchronous::GetDataSize", true), "unsafe extern \"system\" fn(Raw) -> u32");
+            assert_eq!(typed("ID3D11DeviceContext::Draw", false), "unsafe extern \"system\" fn(u32, u32)");
+        });
+    }
+
+    /// Checks the entry of a method no form carries: its C types alone, and its result only where it has one.
+    ///
+    /// `ID3D11DeviceContext::GetResourceMinLOD` returns a `FLOAT` and `SetResourceMinLOD` nothing.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_refused_methods_entry_has_the_headers_c_type() {
+        writing("direct3d-11", |writer| {
+            let entry = |place: &str| {
+                let (interface, method) = method_at(writer, place);
+                table_entry(writer, &Slot { interface, method, name: "slot".to_string(), glued: None })
+            };
+            assert_eq!(entry("ID3D11DeviceContext::GetResourceMinLOD"), "    pub slot: unsafe extern \"system\" fn(Raw, Raw) -> f32,\n");
+            assert_eq!(entry("ID3D11DeviceContext::SetResourceMinLOD"), "    pub slot: unsafe extern \"system\" fn(Raw, Raw, f32),\n");
+        });
+    }
+
+    /// Checks the name of an export's method, which is the export's less what its library's names start with, and of an interface's, which is its own.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_exports_method_is_named_less_its_librarys_prefix() {
+        writing("direct3d-11", |writer| {
+            let create = writer.g.read.functions.values().find(|function| function.name == "D3D11CreateDevice").expect("the export");
+            assert_eq!(Writer::method_name_of(create, true, writer), "create_device");
+            assert_eq!(Writer::method_name_of(method_at(writer, "ID3D11Device::CreateBuffer").1, false, writer), "create_buffer");
+        });
+    }
+
+    /// The places the serving glue answers itself, each with the function of its own that answers.
+    ///
+    /// They are where a heap's descriptors start, how far apart they lie, and where a buffer lies.
+    const ANSWERED: [(&str, &str); 4] = [
+        ("ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart", "crate::heaps::served_start_of("),
+        ("ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart", "crate::heaps::served_gpu_start_of("),
+        ("ID3D12Device::GetDescriptorHandleIncrementSize", "crate::descriptors::served_increment("),
+        ("ID3D12Resource::GetGPUVirtualAddress", "crate::buffers::served_start_of("),
+    ];
+
+    /// Checks that the serving glue answers the places of `ANSWERED` alone, each by its own function, and in Direct3D 12's glue alone.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn the_serving_glue_answers_a_heaps_start_an_increment_and_an_address() {
+        writing("direct3d-12", |writer| {
+            let answered = |place: &str| writer.answered_entry("slot", place, &writer.refusal(method_at(writer, place).1).unwrap_or_else(|why| panic!("{place}: {why}")));
+            for (place, own) in ANSWERED {
+                let text = answered(place).unwrap_or_else(|| panic!("{place} is not answered"));
+                assert_eq!(ANSWERED.iter().filter(|(_, by)| text.contains(by)).map(|(_, by)| *by).collect::<Vec<_>>(), [own], "{place}: {text}");
+            }
+            assert_eq!(answered("ID3D12Device::CreateFence"), None);
+            assert_eq!(ANSWERED.map(|(place, _)| writer.answers_address(place)), [false, false, false, true]);
+            assert!(!writer.answers("ID3D12Device::CreateFence"));
+        });
+        writing("direct3d-11", |writer| assert_eq!(ANSWERED.map(|(place, _)| (writer.answers(place), writer.answers_address(place))), [(false, false); 4]));
+    }
+
+    /// Checks which device a call is of: the object itself for a method of the device, else the one that made the object.
+    ///
+    /// Every child of a device is of the one that made it (<https://learn.microsoft.com/windows/win32/api/d3d12/nn-d3d12-id3d12devicechild>).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_call_is_of_the_device_or_of_the_device_that_made_its_object() {
+        writing("direct3d-12", |writer| {
+            let places = ["ID3D12Device::CreateFence", "ID3D12GraphicsCommandList::Close", "IMadeUp::Close"];
+            let (itself, maker) = ("crate::heaps::identity_of(&found)", "related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN)");
+            assert_eq!(places.map(|place| writer.of_descriptor_device(place)), [true, false, false]);
+            assert_eq!(places.map(|place| writer.call_device_now(place)), [itself, maker, maker]);
+            // It is bound once for each entry.
+            let (mut inner, mut bound) = (String::new(), false);
+            for _ in 0..2 {
+                assert_eq!(writer.descriptor_path(&mut inner, places[1], &mut bound), "direct3d_12::Descriptor");
+            }
+            assert_eq!(inner, format!("            let call_device = {maker};\n"));
+        });
+        writing("direct3d-11", |writer| assert!(!writer.of_descriptor_device("ID3D12Device::CreateFence")));
+    }
+
+    /// Checks that an object given to a call is held to the call's device where it is a child of one, and that a refusal answers as the call does.
+    ///
+    /// An argument of no kind, and one that may be a device, is held to none.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_given_is_held_to_the_calls_device() {
+        writing("direct3d-12", |writer| {
+            let [heap, device] = ["ID3D12DescriptorHeap", "ID3D12Device"].map(|name| kind(writer, name));
+            let owner = |kinds: &[usize], several: bool, status: bool| writer.argument_owner(kinds, several, "ID3D12Device::CreateFence", status);
+            assert_eq!(owner(&[heap], false, true), Some(("crate::heaps::owned_by(held, crate::heaps::identity_of(&found).as_ref())".to_string(), "return Err(E_INVALIDARG);")));
+            assert_eq!(owner(&[heap], true, false), Some(("crate::heaps::same_device(held.related(crate::heaps::DEVICE_ROLE, 0), crate::heaps::identity_of(&found).as_ref())".to_string(), "return None;")));
+            assert_eq!([owner(&[heap, device], true, true), owner(&[], false, true)], [None, None]);
+        });
+    }
+
+    /// Checks the first lines of a trait's implementation: a chain's first trait names the API, unless no crate has one for it, and no other does.
+    ///
+    /// `ID3D11Texture2D` is an `ID3D11Resource`, that an `ID3D11DeviceChild`, whose own base is COM's
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d11/nn-d3d11-id3d11texture2d>).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_chains_first_trait_names_the_api() {
+        writing("direct3d-11", |writer| {
+            let head = |name: &str| writer.trait_head(writer.g.interface_named(name).expect("an interface"), &super::Head { implemented: "impl<A: Of>", generic: "A", api: "A" }, "Held");
+            assert_eq!(head("ID3D11Texture2D"), "impl<A: Of> direct3d_11::Texture2D for Held<A> {\n");
+            assert_eq!(head("ID3D11DeviceChild"), "impl<A: Of> direct3d_11::DeviceChild for Held<A> {\n    type Api = A;\n\n");
+            writer.g.apiless.borrow_mut().insert(writer.g.interface_named("ID3D11DeviceChild").expect("an interface").clone());
+            assert_eq!(head("ID3D11DeviceChild"), "impl<A: Of> direct3d_11::DeviceChild for Held<A> {\n");
+        });
+    }
+
+    /// Checks which method makes a buffer that has an address and which a heap of descriptors, each with its description's parameter.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_buffer_and_a_heap_are_each_made_by_one_method() {
+        let places = ["ID3D12Device::CreateCommittedResource", "ID3D12Device::CreateDescriptorHeap", "ID3D12Device::CreateFence"];
+        writing("direct3d-12", |writer| {
+            let [resource, heap] = ["ID3D12Resource", "ID3D12DescriptorHeap"].map(|name| kind(writer, name));
+            assert_eq!(places.map(|place| writer.made_buffer(place)), [Some((resource, "desc".to_string())), None, None]);
+            assert_eq!(places.map(|place| writer.made_heap(place)), [None, Some((heap, "descriptor_heap_desc".to_string())), None]);
+        });
+        writing("direct3d-11", |writer| assert_eq!(places.map(|place| (writer.made_buffer(place), writer.made_heap(place))), [(None, None), (None, None), (None, None)]));
+    }
+
+    /// Checks how the addresses of two structures are judged and held (<https://learn.microsoft.com/windows/win32/api/d3d12>, the page of each).
+    ///
+    /// An index buffer's is of a buffer that holds its `SizeInBytes`; a stream output's two are unused where its size is zero, and its filled size is a
+    /// number of 4 bytes.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_address_of_a_structure_is_judged_by_what_is_read_there() {
+        writing("direct3d-12", |writer| {
+            let index = coded_of(writer, "D3D12_INDEX_BUFFER_VIEW");
+            assert_eq!(writer.addresses_judged(&index, "view"), "(crate::buffers::served_buffer(view.buffer_location, u64::from(view.size_in_bytes), call_device.as_ref())).map(|a0| (a0,))");
+            let built = writer.addresses_built(&index, "view", "found");
+            assert!(built.ends_with(" { buffer_location: direct3d_12::GpuAddress { resource: found.0.0.value(), offset: found.0.1 }, size_in_bytes: view.size_in_bytes, format: view.format }"), "{built}");
+            let stream = coded_of(writer, "D3D12_STREAM_OUTPUT_BUFFER_VIEW");
+            let judged = |field: &str, need: &str| format!("if view.size_in_bytes == 0 {{ Some(None) }} else {{ crate::buffers::served_buffer(view.{field}, {need}, call_device.as_ref()).map(Some) }}");
+            assert_eq!(writer.addresses_judged(&stream, "view"), format!("match ({}, {},) {{ (Some(a0), Some(a1),) => Some((a0, a1,)), _ => None }}", judged("buffer_location", "view.size_in_bytes"), judged("buffer_filled_size_location", "4_u64")));
+            let built = writer.addresses_built(&stream, "view", "found");
+            let held = |field: &str, at: usize| format!("{field}: found.{at}.as_ref().map(|(found, offset)| direct3d_12::GpuAddress {{ resource: found.value(), offset: *offset }})");
+            assert!(built.ends_with(&format!(" {{ {}, size_in_bytes: view.size_in_bytes, {} }}", held("buffer_location", 0), held("buffer_filled_size_location", 1))), "{built}");
+        });
+    }
+
+    /// Checks that a count beside a pointer is read in its own C type: a program's length is a `SIZE_T`, a stream output's count of strides a `UINT`.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_graphics_pipeline_state_desc>)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_count_beside_a_pointer_is_read_in_its_own_type() {
+        writing("direct3d-12", |writer| {
+            let coded = coded_of(writer, "D3D12_GRAPHICS_PIPELINE_STATE_DESC");
+            let mut inner = String::new();
+            writer.indirect_read(&mut inner, &coded, "desc", "ID3D12Device::CreateGraphicsPipelineState", "pDesc", "V::Api", true);
+            let read = |label: &str| {
+                let at = coded.indirect.iter().position(|item| item.label == label).unwrap_or_else(|| panic!("no {label}"));
+                let line = inner.lines().find(|line| line.contains(&format!("let desc_{at}_count = "))).unwrap_or_else(|| panic!("{label} is not counted: {inner}"));
+                line.split(" = ").nth(1).and_then(|read| read.split(&format!("[{at}].1)")).next()).unwrap_or_default().trim_start_matches("usize::try_from(").to_string()
+            };
+            let ident = coded.ident.to_ascii_uppercase();
+            assert_eq!(read("VS.pShaderBytecode"), format!("Some(get_usize(&desc_bytes, POINTED_{ident}"));
+            assert_eq!(read("StreamOutput.pBufferStrides"), format!("get_u32(&desc_bytes, POINTED_{ident}"));
+        });
+    }
+
+    /// Checks what the serving glue does with an object an implementation makes: it serves it as its own kind, asks it for the interface the caller named,
+    /// and refuses one of another implementation; a heap of descriptors is entered where it is made, no other object.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createdescriptorheap>)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_made_is_served_as_its_kind_and_asked_for_its_interface() {
+        writing("direct3d-12", |writer| {
+            let entry = |place: &str| writer.serving_entry("make", method_at(writer, place).1, &glued(writer, place), Some("direct3d_12::Device"), "", place);
+            for (place, entered) in [("ID3D12Device::CreateDescriptorHeap", 1), ("ID3D12Device::CreateFence", 0)] {
+                let text = entry(place);
+                assert_eq!(text.matches("crate::heaps::enter::<").count(), entered, "{place}: {text}");
+                for kind in ["DescriptorHeap", "Fence", "Resource"] {
+                    assert!(text.contains(&format!("direct3d_12::UnknownObject::{kind}(")), "{place}: {kind}: {text}");
+                }
+                assert!(text.contains("direct3d_12::UnknownObject::Unknown(_) => { return Err(E_NOINTERFACE); }"), "{place}: {text}");
+            }
+        });
+    }
+
+    /// Checks the test of what each kind answers when asked for an interface: those of its chain and of the others it answers, by the headers' ids.
+    ///
+    /// `ID3D12Fence` is an `ID3D12Pageable`, an `ID3D12DeviceChild` and an `ID3D12Object`
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nn-d3d12-id3d12fence>); an API of no objects has no such test.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_kind_is_asked_for_the_interfaces_of_its_chain() {
+        writing("direct3d-12", |writer| {
+            let api_in = |folder: &str| super::super::api_in(writer, folder);
+            let text = super::interface_answers(writer, api_in("direct3d-12")).expect("a test");
+            let fence = text.lines().find(|line| line.contains("answers_as_listed(\"Fence\", ")).unwrap_or_else(|| panic!("no fence: {text}"));
+            let ids: Vec<&str> = fence.split("&[").nth(1).and_then(|ids| ids.split(']').next()).unwrap_or_default().split(", ").map(|id| id.rsplit("::").next().unwrap_or_default()).collect();
+            assert_eq!(ids, ["IID_ID3D12_DEVICE_CHILD", "IID_ID3D12_FENCE", "IID_ID3D12_OBJECT", "IID_ID3D12_PAGEABLE"]);
+            assert_eq!(text.matches("    answers_as_listed(").count(), 10);
+            assert_eq!(super::interface_answers(writer, api_in("component-object-model")), None);
+        });
+    }
+
+    /// Checks the entries of a resource's Map and Unmap, which the serving glue refuses: Map writes null through its last parameter, Unmap nothing.
+    ///
+    /// `HRESULT Map(UINT, const D3D12_RANGE *, void **)` and `void Unmap(UINT, const D3D12_RANGE *)`
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map>).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_refused_map_writes_null_and_a_refused_unmap_nothing() {
+        writing("direct3d-12", |writer| {
+            let entry = |place: &str| writer.mapped_refusal_entry("slot", place, &glued(writer, place), method_at(writer, place).1);
+            let map = entry("ID3D12Resource::Map");
+            assert!(map.contains("\npub unsafe extern \"system\" fn slot(_this: Raw, _p0: u32, _p1: *const u8, p2: *mut u8) -> i32 {\n"), "{map}");
+            assert!(map.contains("`ppData` is `Out`") && map.ends_with("write_bytes(p2, &[u8::MIN; size_of::<usize>()]) };\n    wcontainers_component_object_model::constants::E_NOTIMPL.0\n}\n\n"), "{map}");
+            let unmap = entry("ID3D12Resource::Unmap");
+            assert!(unmap.ends_with("\npub extern \"system\" fn slot(_this: Raw, _p0: u32, _p1: *const u8) {}\n\n"), "{unmap}");
         });
     }
 }

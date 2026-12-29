@@ -16,6 +16,100 @@ const SOURCES: &[(&str, [&str; 3])] = &[
     ("direct3d_12", [include_str!("../../direct3d-12/interface.rs"), include_str!("../../direct3d-12/structures.rs"), include_str!("../../direct3d-12/enumerations.rs")]),
 ];
 
+/// The text of the files of each API's crate that hold constants, by the name its code gives the crate.
+const CONSTANTS: &[(&str, &[&str])] = &[
+    ("component_object_model", &[include_str!("../constants.rs")]),
+    ("direct3d_common", &[include_str!("../../direct3d-common/constants.rs"), include_str!("../../direct3d-common/enumerations.rs")]),
+    ("directx_graphics_infrastructure", &[include_str!("../../directx-graphics-infrastructure/constants.rs"), include_str!("../../directx-graphics-infrastructure/enumerations.rs")]),
+    ("direct3d_11", &[include_str!("../../direct3d-11/constants.rs"), include_str!("../../direct3d-11/enumerations.rs")]),
+    ("direct3d_12", &[include_str!("../../direct3d-12/constants.rs"), include_str!("../../direct3d-12/enumerations.rs")]),
+];
+
+/// What the page of a declaration gives its documented name after, and what stands before a constant's own name.
+const DOCUMENTED: &str = "/// The header's `";
+const DECLARED_CONSTANT: &str = "\npub const ";
+
+/// A constant as its crate declares it: the name the headers give it, its type, and its value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Constant<'a> {
+    pub(crate) documented: &'a str,
+    pub(crate) ty: &'a str,
+    pub(crate) value: &'a str,
+}
+
+/// The number a constant is: a whole one of any width and sign, or a float or a double.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Number {
+    Whole(i128),
+    Float(f32),
+    Double(f64),
+}
+
+/// How a number in base 16 starts, and the base.
+pub(crate) const HEXADECIMAL: &str = "0x";
+pub(crate) const HEXADECIMAL_BASE: u32 = 16;
+/// How the name of each type of a whole number starts, which no digit does, and the types of the others.
+const STARTS_OF_A_WHOLE_TYPE: &[char] = &['u', 'i'];
+const FLOATS: &[(&str, ReadNumber)] = &[("f32", |digits| digits.parse().ok().map(Number::Float)), ("f64", |digits| digits.parse().ok().map(Number::Double))];
+type ReadNumber = fn(&str) -> Option<Number>;
+/// The type of a constant that is an array's length.
+const LENGTHS: &[&str] = &["usize"];
+/// The mark a text writes before itself, or before a quote in it.
+const ESCAPE: char = '\\';
+
+impl Constant<'_> {
+    /// Returns whether it says how many elements an array has.
+    pub(crate) fn is_a_length(&self) -> bool {
+        LENGTHS.contains(&self.ty)
+    }
+
+    /// Returns the text it is; none of any other.
+    pub(crate) fn text(&self) -> Option<String> {
+        let written = self.value.strip_prefix(QUOTE)?.strip_suffix(QUOTE)?;
+        let mut characters = written.chars();
+        Some(std::iter::from_fn(|| characters.next().and_then(|one| if one == ESCAPE { characters.next() } else { Some(one) })).collect())
+    }
+
+    /// Returns the parts of the id it is, in the order guiddef.h has them; none of any other.
+    pub(crate) fn id(&self) -> Option<Vec<i128>> {
+        let is_an_id = self.ty.ends_with(INTERFACE_ID.rsplit(PATH).next()?);
+        is_an_id.then(|| self.value.split(|character: char| !character.is_ascii_alphanumeric()).filter_map(whole_number).collect())
+    }
+
+    /// Returns the number it is, or its type holds; none of any other.
+    pub(crate) fn number(&self) -> Option<Number> {
+        // The number alone, or in the brackets of its type, before the name of its Rust type where that follows.
+        let written = self.value.rsplit(ROUND[0]).next()?.split_whitespace().next()?.trim_end_matches(ROUND_CLOSE);
+        match FLOATS.iter().find(|(ty, _)| *ty == self.ty) {
+            Some((ty, read)) => read(written.strip_suffix(ty).unwrap_or(written).trim_end_matches(WORD_SEPARATOR)),
+            None => whole_number(written.split(STARTS_OF_A_WHOLE_TYPE).next()?.trim_end_matches(WORD_SEPARATOR)).map(Number::Whole),
+        }
+    }
+}
+
+/// Returns the whole number `digits` is, in base 16 where it starts so.
+fn whole_number(digits: &str) -> Option<i128> {
+    match digits.strip_prefix(HEXADECIMAL) {
+        Some(digits) => i128::from_str_radix(digits, HEXADECIMAL_BASE).ok(),
+        None => digits.parse().ok(),
+    }
+}
+
+/// Returns the constants the file `text` declares, in order.
+pub(crate) fn constants_in(text: &str) -> impl Iterator<Item = Constant<'_>> {
+    text.split(DOCUMENTED).filter_map(|page| {
+        let (documented, rest) = page.split_once('`')?;
+        let (_, declared) = rest.split_once(DECLARED_CONSTANT)?.1.split_once(COLON)?;
+        let (ty, value) = declared.split_once('=')?;
+        Some(Constant { documented, ty: ty.trim(), value: value.split(SEMICOLON).next()?.trim() })
+    })
+}
+
+/// Returns the constants of the crate of the API `alias`.
+pub(crate) fn constants_of(alias: &str) -> Vec<Constant<'static>> {
+    CONSTANTS.iter().filter(|(of, _)| *of == alias).flat_map(|(_, texts)| texts.iter().flat_map(|text| constants_in(text))).collect()
+}
+
 /// The start of the names an API's headers give its interfaces, before the trait's name.
 const INTERFACE_PREFIXES: &[(&str, &str)] = &[("direct3d_common", "ID3D"), ("directx_graphics_infrastructure", "IDXGI"), ("direct3d_11", "ID3D11"), ("direct3d_12", "ID3D12")];
 
@@ -455,6 +549,11 @@ pub(crate) fn interface_of(name: &str) -> String {
     let (alias, short) = name.split_once(PATH).unwrap_or_default();
     let prefix = INTERFACE_PREFIXES.iter().find(|(named, _)| *named == alias).map_or("", |(_, prefix)| prefix);
     format!("{prefix}{short}")
+}
+
+/// Returns the names of the functions the library of the API `alias` exports.
+pub(crate) fn exports_of(alias: &str) -> impl Iterator<Item = &'static str> {
+    EXPORTS.iter().filter(move |(method, _)| alias_of(method) == alias).map(|(_, export)| *export)
 }
 
 /// Returns the name of a library's export, by the method of the trait of the API `alias`; none for one not known.

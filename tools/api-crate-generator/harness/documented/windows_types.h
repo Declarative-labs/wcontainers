@@ -30,7 +30,16 @@ typedef uintptr_t UINT_PTR, ULONG_PTR, SIZE_T, WPARAM;
 typedef intptr_t INT_PTR, LONG_PTR, LPARAM, LRESULT;
 typedef float FLOAT;
 typedef double DOUBLE;
-typedef void VOID, *PVOID, *LPVOID, *HANDLE, *HWND, *HDC, *HMODULE, *HMONITOR, *HINSTANCE, *HBITMAP, *HPALETTE;
+typedef void VOID, *PVOID, *LPVOID, *HANDLE;
+/* (Each handle of a window's, a pointer to a structure of its own, as windows.h has it for a program that asks for strict types.) */
+#define HANDLE_OF(name) typedef struct name##__ { int unused; } *name
+HANDLE_OF(HWND);
+HANDLE_OF(HDC);
+HANDLE_OF(HINSTANCE);
+HANDLE_OF(HMONITOR);
+HANDLE_OF(HBITMAP);
+HANDLE_OF(HPALETTE);
+typedef HINSTANCE HMODULE;
 typedef const void *LPCVOID;
 typedef CHAR *LPSTR, *PSTR;
 typedef const CHAR *LPCSTR, *PCSTR;
@@ -51,10 +60,15 @@ typedef struct _GUID { uint32_t Data1; uint16_t Data2, Data3; uint8_t Data4[8]; 
 #define DEFINE_GUID(name, one, two, three, a, b, c, d, e, f, g, h) static const GUID name __attribute__((unused)) = {one, two, three, {a, b, c, d, e, f, g, h}}
 #define DEFINE_ENUM_FLAG_OPERATORS(type)
 
-/* A COM interface in C: a structure whose first member is the pointer to its table, whose entries have the system's calling convention. */
+/* A COM interface in C: a structure whose first member is the pointer to its table, whose entries have the system's calling convention.
+ *
+ * On the machine the C runs on that is C's own; where types alone are compared (signatures.h) it is one no function else has. */
 #define interface struct
-#define STDMETHODCALLTYPE
-#define WINAPI
+#ifndef SYSTEM_CONVENTION
+#define SYSTEM_CONVENTION
+#endif
+#define STDMETHODCALLTYPE SYSTEM_CONVENTION
+#define WINAPI SYSTEM_CONVENTION
 #define CONST_VTBL const
 #define DECLSPEC_NOVTABLE
 #define __C89_NAMELESS
@@ -68,11 +82,21 @@ typedef struct _GUID { uint32_t Data1; uint16_t Data2, Data3; uint8_t Data4[8]; 
 #define __C89_NAMELESSUNIONNAME7
 #define __C89_NAMELESSUNIONNAME8
 #define DECLSPEC_IMPORT
-#define __stdcall
+#define __stdcall SYSTEM_CONVENTION
 #define __cdecl
+/* (As objbase.h has them for C: how d3d11shader.h and d3d12shader.h declare an interface and its entries, `INTERFACE` its name.) */
+#define DECLARE_INTERFACE(name) typedef struct name { const struct name##Vtbl *lpVtbl; } name; struct name##Vtbl
+#define DECLARE_INTERFACE_(name, base) DECLARE_INTERFACE(name)
+#define STDMETHOD(method) HRESULT (STDMETHODCALLTYPE *method)
+#define STDMETHOD_(type, method) type (STDMETHODCALLTYPE *method)
+#define THIS_ INTERFACE *This,
+#define THIS INTERFACE *This
+#define PURE
 #define BEGIN_INTERFACE
 #define END_INTERFACE
 #define EXTERN_C extern
+/* (A constant of Windows's `long`, which has 32 bits whatever the machine's has.) */
+#define __MSABI_LONG(number) number
 #define __RPC__in
 #define __RPC__out
 #define FORCEINLINE static inline

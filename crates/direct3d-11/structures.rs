@@ -1949,23 +1949,3 @@ pub struct Viewport {
     pub min_depth: f32,
     pub max_depth: f32,
 }
-
-/// The header's `D3DX11_FFT_BUFFER_INFO`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3dcsx/ns-d3dcsx-d3dx11_fft_buffer_info).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct D3Dx11FftBufferInfo {
-    pub num_temp_buffer_sizes: u32,
-    pub temp_buffer_float_sizes:
-        [u32; crate::constants::D3DX11_FFT_BUFFER_INFO_TEMPBUFFERFLOATSIZES_LENGTH],
-    pub num_precompute_buffer_sizes: u32,
-    pub precompute_buffer_float_sizes:
-        [u32; crate::constants::D3DX11_FFT_BUFFER_INFO_PRECOMPUTEBUFFERFLOATSIZES_LENGTH],
-}
-
-/// The header's `D3DX11_FFT_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3dcsx/ns-d3dcsx-d3dx11_fft_desc).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct D3Dx11FftDesc {
-    pub num_dimensions: u32,
-    pub element_lengths: [u32; crate::constants::D3DX11_FFT_DESC_ELEMENTLENGTHS_LENGTH],
-    pub dimension_mask: u32,
-    pub type_: crate::enumerations::D3Dx11FftDataType,
-}

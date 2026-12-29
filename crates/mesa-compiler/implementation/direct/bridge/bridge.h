@@ -206,33 +206,31 @@ struct wc_stream_output {
 #define WC_STREAM_BUFFERS 4
 
 /* ----- The typed chain. Each shader below is a nir_shader at one place in the chains our callers take, and a
- * function takes only the shader of its place: the orders below are the only ones the bridge offers. The callers
- * named are graphics-implementations' at 6a001c3ed: the corpus's two candidates on SPIR-V (crates/nir/tests/corpus/
- * run.rs) and the OpenGL driver (crates/opengl/src/state.rs at a shader's creation, draw.rs at a draw). A function
- * taking a shader named `taken` takes it whole: the bridge gives it back itself, whatever it returns. ----- */
+ * function takes only the shader of its place: the orders below are the only ones the bridge offers. The callers are
+ * the corpus's two candidates on SPIR-V (crates/nir/tests/corpus) and the OpenGL driver (crates/opengl), at a shader's
+ * creation and at a draw. A function taking a shader named `taken` takes it whole: the bridge gives it back itself,
+ * whatever it returns. ----- */
 
-/* A program read from SPIR-V for Vulkan: the corpus's first step (run.rs:493 to 496). */
+/* A program read from SPIR-V for Vulkan: the corpus's first step. */
 struct wc_spirv_shader;
-/* A program read from SPIR-V in the common form: what the corpus's candidates convert (run.rs:570 and 671). */
+/* A program read from SPIR-V in the common form: what the corpus's candidates convert. */
 struct wc_spirv_common;
-/* A stage as the OpenGL driver receives it from st/mesa (state.rs:1124 to 1138): here from Mesa's GLSL compiler
- * and st/mesa's steps (glsl.cpp). */
+/* A stage as the OpenGL driver receives it from st/mesa: here from Mesa's GLSL compiler and st/mesa's steps (glsl.cpp). */
 struct wc_received;
-/* A stage after the driver's steps at its creation (state.rs:1139 to 1180), which nothing changes after. */
+/* A stage after the driver's steps at its creation, which nothing changes after. */
 struct wc_prepared;
-/* A program the driver's steps make: a pass-through geometry program (state.rs:1175), a vertex program with its
- * point size also at a location, or a geometry program drawing points as squares (draw.rs:3426 to 3441 and 3514 to
- * 3522). */
+/* A program the driver's steps make: a pass-through geometry program, a vertex program with its
+ * point size also at a location, or a geometry program drawing points as squares. */
 struct wc_made;
-/* A draw's variant of a prepared or made program, in the common form (draw.rs:779 to 818). */
+/* A draw's variant of a prepared or made program, in the common form. */
 struct wc_variant;
 
 /* Reads one entry point of a SPIR-V module for Vulkan, and, with `alpha_to_one`, makes Vulkan's alphaToOne in a
- * fragment program: the corpus reads each program, then makes alphaToOne in those of its folder for it (run.rs:493 to
- * 496). NULL for words that are no valid module for Vulkan, or that Mesa's reader refuses. */
+ * fragment program: the corpus reads each program, then makes alphaToOne in those of its folder for it. NULL for words
+ * that are no valid module for Vulkan, or that Mesa's reader refuses. */
 struct wc_spirv_shader *wc_spirv_read(const uint32_t *words, size_t count, enum wc_stage stage, const char *entry_point,
                                       bool alpha_to_one);
-/* The cache's key of a program read: NIR's serialised form, taken before the common form (run.rs:567). */
+/* The cache's key of a program read: NIR's serialised form, taken before the common form. */
 bool wc_spirv_shader_key(const struct wc_spirv_shader *shader, struct wc_bytes *out);
 
 /* A program read from SPIR-V in the common form, with its bindings; the shader NULL when it is refused. */
@@ -242,12 +240,12 @@ struct wc_spirv_common_form {
    enum wc_bind_result result;
 };
 /* Gives the program the common form's meaning and bindings in `set` (each kind from its range's first binding), the
- * step both candidates take first (run.rs:570 and 671). */
+ * step both candidates take first. */
 void wc_spirv_to_common_form(struct wc_spirv_shader *taken, uint32_t set,
                              const struct wc_slot_range ranges[WC_SLOT_KINDS], struct wc_spirv_common_form *out);
 void wc_spirv_common_form_free(struct wc_spirv_common_form *form);
 
-/* Candidate B: the program out of SSA and flattened (run.rs:571, through crates/nir/src/direct.rs:974 to 984). */
+/* Candidate B: the program out of SSA and flattened. */
 bool wc_spirv_common_flatten(struct wc_spirv_common *taken, struct wc_flat *out);
 
 /* One GLSL program's stages as the OpenGL driver receives them, by enum wc_stage (NULL where the
@@ -268,17 +266,16 @@ void wc_glsl_program_free(struct wc_glsl_program *program);
 struct wc_prepared_form {
    /* NULL when the cache's key could not be made (out of memory). */
    struct wc_prepared *shader;
-   /* The cache's key: NIR's serialised form (a prepared stage's after every step, state.rs:1178 to 1180; a
-    * variant's as the settings say, draw.rs:807 to 815). */
+   /* The cache's key: NIR's serialised form (a prepared stage's after every step, a variant's as the settings say). */
    struct wc_bytes key;
-   /* The outputs it streams and each buffer's bytes a vertex (state.rs:1157 to 1162); none when it streams a value
+   /* The outputs it streams and each buffer's bytes a vertex; none when it streams a value
     * the route places neither at a location nor as the position (`streams_elsewhere`), which OpenGL's captured
     * variables may name (gl_Layer, a clip distance). */
    struct wc_stream_output *streamed;
    uint32_t streamed_count;
    uint32_t strides[WC_STREAM_BUFFERS];
    bool streams_elsewhere;
-   /* state.rs:1164 to 1169. */
+   /* What the program reads, writes and names. */
    bool reads_sample_positions;
    bool writes_sample_mask;
    bool fetches_target;
@@ -286,30 +283,30 @@ struct wc_prepared_form {
    uint64_t integer_sampled_units;
    /* UINT32_MAX for a program naming no layer. */
    uint32_t named_layer;
-   /* A vertex or evaluation program using storage: the pass-through geometry programs by the primitive taken
-    * (state.rs:1174 to 1176); `passes_through` false for any other. */
+   /* A vertex or evaluation program using storage: the pass-through geometry programs by the primitive taken;
+    * `passes_through` false for any other. */
    bool passes_through;
    struct wc_made *pass_through[WC_PASS_THROUGH_INPUTS];
-   /* What the driver reads at its draws (draw.rs:2346, 2393, 2414, 2576, 3422 and 3509). */
+   /* What the driver reads at its draws. */
    uint32_t generic_end;
    uint32_t geometry_vertices_out;
    uint32_t control_points_out;
    bool makes_points;
 };
 
-/* The driver's steps at a stage's creation, in its order (state.rs:1139 to 1180): the name dropped, uniform blocks as
+/* The driver's steps at a stage's creation, in its order: the name dropped, uniform blocks as
  * words, resource arrays split, 1D textures as 2D; a vertex program's inputs numbered as vertex elements, a fragment
  * program's gl_FragColor written to every draw buffer; the last stage before the rasterizer's point size streamed at
  * a location; the facts read; a vertex or evaluation program's pass-through programs made. */
 void wc_received_prepare(struct wc_received *taken, struct wc_prepared_form *out);
 void wc_prepared_form_free(struct wc_prepared_form *form);
 
-/* What a draw makes a variant of a program for (draw.rs:779 to 818). */
+/* What a draw makes a variant of a program for. */
 struct wc_variant_settings {
    /* The position's transform (none when every field is false). */
    struct wc_position_transform transform;
    /* The transform the cache's key is taken with: where it is not `transform`, the key is of a copy with it applied
-    * after `transform` (a geometry program's records, draw.rs:807 to 815). */
+    * after `transform` (a geometry program's records). */
    struct wc_position_transform key_transform;
    /* A program reading its first target's texels reads them from the texture at this unit, multisampled where the
     * target is. */
@@ -326,9 +323,9 @@ struct wc_variant_settings {
 /* Why a variant was not made. */
 enum wc_variant_result {
    WC_VARIANT_MADE,
-   /* A gather of an integer cube map the program also samples (draw.rs:788 to 793). */
+   /* A gather of an integer cube map the program also samples. */
    WC_VARIANT_GATHERS_INTEGER_CUBE,
-   /* Where the samples of the targets' sample count are is not known (draw.rs:801 to 806). */
+   /* Where the samples of the targets' sample count are is not known. */
    WC_VARIANT_SAMPLES_UNKNOWN,
    /* The common form's refusals (wc_bind_result's). */
    WC_VARIANT_BEYOND_LIMIT,
@@ -344,7 +341,7 @@ struct wc_variant_form {
    struct wc_bindings bindings;
 };
 
-/* The driver's steps at a draw, in its order (draw.rs:779 to 818), on a copy of the program: the position transformed,
+/* The driver's steps at a draw, in its order, on a copy of the program: the position transformed,
  * integer textures' samplings made nearest loads at the units of `samplers`, the textures at the units of `swizzles`
  * swizzled, the first target's texels read from `fetch_unit` (a program that reads them), the sample masks fitted,
  * reads at offsets and samples made from the interpolated values; the key taken; the common form. */
@@ -353,9 +350,9 @@ void wc_prepared_variant(const struct wc_prepared *shader, struct wc_variant_set
                          const struct wc_nearest_sampler *samplers, size_t sampler_count, struct wc_variant_form *out);
 void wc_variant_form_free(struct wc_variant_form *form);
 
-/* What drawing points as squares makes (draw.rs:3416 to 3550). */
+/* What drawing points as squares makes. */
 enum wc_squares_kind {
-   /* Every point is a pixel: the back end's own points (draw.rs:3428 to 3432 and 3516 to 3520). */
+   /* Every point is a pixel: the back end's own points. */
    WC_SQUARES_ONE_PIXEL,
    WC_SQUARES_MADE,
    /* None made: a program writing clip distances or outputs at offsets known only when run, or out of memory. */
@@ -371,28 +368,28 @@ struct wc_squares {
    struct wc_made *geometry;
 };
 
-/* A vertex program's points drawn as squares where the back end draws points of one size (draw.rs:3426 to 3441): a
+/* A vertex program's points drawn as squares where the back end draws points of one size: a
  * copy writing its point size also at the generic slot `at`; nothing where every point is a pixel; the geometry
  * program drawing the squares (sized to at most `largest`), its uniform blocks as words. */
 void wc_prepared_points_as_squares(const struct wc_prepared *vs, uint32_t at, float largest, struct wc_squares *out);
-/* A geometry program's points drawn as squares (draw.rs:3514 to 3522): nothing where every point is a pixel; the
+/* A geometry program's points drawn as squares: nothing where every point is a pixel; the
  * program rewritten to draw squares, of at most `largest`, its size else read from uniform block `block`. */
 void wc_prepared_geometry_points_as_squares(const struct wc_prepared *gs, uint32_t at, float largest, uint32_t block,
                                             struct wc_squares *out);
 void wc_squares_free(struct wc_squares *squares);
 
-/* The cache's key of a made program (state.rs:1186, draw.rs:3445 and 3525). */
+/* The cache's key of a made program. */
 bool wc_made_key(const struct wc_made *shader, struct wc_bytes *out);
-/* For a made geometry program writing gl_Layer, the location after its generic outputs (state.rs:1195); UINT32_MAX
+/* For a made geometry program writing gl_Layer, the location after its generic outputs; UINT32_MAX
  * for one naming no layer. */
 uint32_t wc_made_named_layer_location(const struct wc_made *shader);
-/* The driver's steps at a draw on a made program, as on a prepared one (draw.rs:779 to 818). */
+/* The driver's steps at a draw on a made program, as on a prepared one. */
 void wc_made_variant(const struct wc_made *shader, struct wc_variant_settings settings,
                      const struct wc_texture_swizzle *swizzles, size_t swizzle_count,
                      const struct wc_nearest_sampler *samplers, size_t sampler_count, struct wc_variant_form *out);
 
-/* A variant out of SSA and flattened: the route the driver converts it by (draw.rs:840, 978, 1034 and 1081, through
- * crates/nir/src/direct.rs:974 to 984), `points_in` a tessellation program's input control points. */
+/* A variant out of SSA and flattened: the route the driver converts it by, `points_in` a tessellation program's input
+ * control points. */
 bool wc_variant_flatten(struct wc_variant *taken, uint32_t points_in, struct wc_flat *out);
 
 /* Each shader given back. */

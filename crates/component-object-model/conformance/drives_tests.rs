@@ -472,15 +472,17 @@ fn a_recorder_s_drives_are_held_to_the_interfaces() {
 }
 
 #[test]
-fn what_c_reads_otherwise_is_told_of_the_drive() {
+fn what_c_reads_otherwise_is_told_of_each_drive() {
     // C's notes of a call, of one method alone, stand after the call in the logs.
     let noting = Logs {
         since: |from| {
             let notes = |line: &String| {
                 if line.starts_with(PRIORITY) {
-                    ["in This=@b0", "out return=2"]
-                        .map(|note| format!("C {PRIORITY} {note}"))
-                        .to_vec()
+                    [
+                        format!("C in {PRIORITY} This=object 176"),
+                        format!("C out {PRIORITY} return=2"),
+                    ]
+                    .to_vec()
                 } else {
                     Vec::new()
                 }
@@ -492,8 +494,13 @@ fn what_c_reads_otherwise_is_told_of_the_drive() {
         },
         ..LOGS
     };
-    let told = |wrong: Wrong, logs: Logs| {
-        of_these(misread_by_the_header(&suite(), MadeUp::wrong(wrong), logs))
+    let told = |wrong: Wrong, logs: Logs, others: &[fn(bool)]| {
+        of_these(misread_by_the_header(
+            &suite(),
+            || MadeUp::wrong(wrong),
+            logs,
+            others,
+        ))
     };
     let not_read = |place: &str| {
         format!(
@@ -501,22 +508,25 @@ fn what_c_reads_otherwise_is_told_of_the_drive() {
             super::super::method_key(place)
         )
     };
+    let unlogged = [CERTIFICATE, DATA].map(not_read);
     assert_eq!(
-        told(Wrong::Nothing, LOGS),
+        told(Wrong::Nothing, LOGS, &[]),
         [CERTIFICATE, DATA, PRIORITY].map(not_read)
     );
-    assert_eq!(
-        told(Wrong::Nothing, noting),
-        [CERTIFICATE, DATA].map(not_read)
-    );
-    let answered = format!(
-        "{} the answer is no value C reads of those handed out, in their order, and nothing says why",
-        super::super::method_key(PRIORITY)
-    );
-    assert_eq!(
-        told(Wrong::AnswersAnother, noting),
-        [not_read(CERTIFICATE), not_read(DATA), answered]
-    );
+    assert_eq!(told(Wrong::Nothing, noting, &[]), unlogged);
+    let priority = super::super::method_key(PRIORITY);
+    let otherwise = [
+        format!(
+            "{priority} return=2 is handed out, and is no part of what is answered, and nothing says why"
+        ),
+        format!(
+            "{priority} the answer is no value C reads of those handed out, in their order, and nothing says why"
+        ),
+    ];
+    let both = [&unlogged[..], &otherwise].concat();
+    assert_eq!(told(Wrong::AnswersAnother, noting, &[]), both);
+    // Where it is asked to answer nothing it answers zero, and C notes 2 all the same.
+    assert_eq!(told(Wrong::Nothing, noting, &[answer_nothing]), both);
 }
 
 #[test]

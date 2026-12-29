@@ -937,7 +937,7 @@ impl Writer<'_, '_> {
     fn descriptor_heap_makers(&self, api: usize) -> Vec<FieldMaker> {
         let Some((device_kind, heap_kind)) = self.descriptor_kinds(api) else { return Vec::new() };
         let Some(Exception::Descriptors { made_by, device, .. }) = self.g.descriptors_line() else { return Vec::new() };
-        let Some(device_key) = self.g.interface_api.keys().find(|k| k.1 == *device).cloned() else { return Vec::new() };
+        let Some(device_key) = self.g.interface_named(device).cloned() else { return Vec::new() };
         let method = crate::names::escaped(snake(made_by.split(PATH_SEPARATOR).nth(1).unwrap_or_default()));
         let heap_iid = self.iid(&self.g.kinds[heap_kind].newest);
         let maker = |(t, visible): (i32, bool)| {
@@ -973,7 +973,7 @@ impl Writer<'_, '_> {
         let Some((device_kind, resource_kind)) = self.address_kinds(api) else { return Vec::new() };
         let Some(Exception::Addresses { made_by, .. }) = self.g.addresses_line() else { return Vec::new() };
         let Some(Exception::Descriptors { device, .. }) = self.g.descriptors_line() else { return Vec::new() };
-        let Some(device_key) = self.g.interface_api.keys().find(|k| k.1 == *device).cloned() else { return Vec::new() };
+        let Some(device_key) = self.g.interface_named(device).cloned() else { return Vec::new() };
         let method = crate::names::escaped(snake(made_by.split(PATH_SEPARATOR).nth(1).unwrap_or_default()));
         let iid = self.iid(&self.g.kinds[resource_kind].newest);
         let maker = |buffer: &&str| FieldMaker {

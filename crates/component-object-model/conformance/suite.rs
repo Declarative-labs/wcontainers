@@ -236,22 +236,11 @@ pub(crate) fn logged_lines(received: &str) -> Vec<&str> {
 }
 
 /// What each of C's notes starts with, among the lines the implementation logged (documented.rs).
-const OF_C: &str = "C ";
+pub(crate) const OF_C: &str = "C ";
 
 /// Returns whether `line` is a note of C's.
 pub(crate) fn is_of_c(line: &str) -> bool {
     line.starts_with(OF_C)
-}
-
-/// Returns when C read a value of a call of `place`, its documented path, and what it read; none of a line that is no such note.
-pub(crate) fn of_c<'a>(line: &'a str, place: &str) -> Option<(&'a str, &'a str, &'a str)> {
-    let (way, rest) = line
-        .strip_prefix(OF_C)?
-        .strip_prefix(place)?
-        .strip_prefix(' ')?
-        .split_once(' ')?;
-    let (path, value) = rest.split_once('=')?;
-    Some((way, path, value))
 }
 
 /// Returns whether the logged line `logged` is the call `call`, on whichever object.

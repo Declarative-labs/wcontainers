@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::interfaces::{Interfaces, LIST, OPTION, RESULT, Type, key_of, part_of};
 use super::exceptions::{ANSWER, STEADFAST, is_made, named_of};
+use super::interfaces::{HEXADECIMAL, HEXADECIMAL_BASE};
 use super::said::Said;
 use super::whole::{ANSWERED, ELEMENTS_OF, FAILED, Found, differences_from, methods_of, not_compared, read_answer};
 use super::{RECEIVED, answer_place};
@@ -16,12 +17,10 @@ pub(crate) const DRIVES: usize = 3;
 
 /// How a failure's code is shown: by its number, or in hexadecimal.
 const BY_NUMBER: &str = "HResult(";
-const HEXADECIMAL: &str = "0x";
-const HEXADECIMAL_BASE: u32 = 16;
 const CLOSING: char = ')';
 
 /// Returns the code of the failure `answer` shows; none of an answer that is no failure.
-fn code(answer: &str) -> Option<u32> {
+pub(crate) fn code(answer: &str) -> Option<u32> {
     let shown = answer.strip_prefix(FAILED)?.trim_end_matches(CLOSING);
     match shown.strip_prefix(HEXADECIMAL) {
         Some(digits) => u32::from_str_radix(digits, HEXADECIMAL_BASE).ok(),

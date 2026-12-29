@@ -208,12 +208,35 @@ said! {
     ReadByCAlone,
     #[error("is no value C reads of those handed out, in their order")]
     NotHandedOut,
+    #[error("is not the status that says what it answered")]
+    StatusOtherwise,
+    #[error("is not the byte written, as C reads it")]
+    ByteOtherwise,
+    #[error("is handed out, and is no part of what is answered")]
+    HandedOutAlone,
+    #[error("is of a call whose answer no line of the drive has")]
+    AnswerNotNoted,
+    #[error("is read by C of a method none here has")]
+    OfNoMethod,
+    #[error("is where C reads an object no other call names")]
+    NoObjectNamed,
     #[error("are two objects at one address")]
     OneAddressForTwo,
-    #[error("is not where the header puts it in the table")]
-    LiesElsewhere,
-    #[error("is an entry of the header's, and of no table here")]
-    InNoTable,
+    #[error("is a line of C's that is no note of a call")]
+    NoNote,
+    // What the headers say of the names the glues take.
+    #[error("is a line of C's that says nothing of the headers")]
+    NoFact,
+    #[error("are what it is here and what the header has")]
+    OtherThanTheHeader,
+    #[error("is what the headers say nothing of")]
+    NotInTheHeaders,
+    #[error("is what the header says of a name, and nothing here is of it")]
+    OfNothingHere,
+    #[error("is a word C writes, and none reads")]
+    WordNotRead,
+    #[error("is a word read, and C writes it never")]
+    WordNotWritten,
     // A drive as a whole.
     #[error("calls panicked")]
     Panicked,

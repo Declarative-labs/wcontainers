@@ -4,91 +4,98 @@
  * each argument and each field by the header's name for it, calls the serving glue's entry of the same documented name, and notes what it
  * handed out. Nothing here is of the generator's tables: where an entry or a field lies is the header's to say.
  *
- * A note is one line: `C`, the method, `in` or `out`, the documented path of the value, `=`, and the value. */
+ * A note is one line: `C`, what it is a note of, the name of that, the path of the value in it, `=`, and the value. */
 #ifndef BETWEEN_H
 #define BETWEEN_H
 
-#define WIDL_EXPLICIT_AGGREGATE_RETURNS
-#include "windows_types.h"
+#include <stdlib.h>
+#include <string.h>
 
-#include <d3dcommon.h>
-#include <dxgi1_6.h>
-#include <dxgidebug.h>
-#include <d3d11_4.h>
-#include <d3d11sdklayers.h>
-#include <d3d12.h>
-#include <d3d12sdklayers.h>
+#include "headers.h"
 
-/* The header's ID3DBlob is its ID3D10Blob by another name. */
-typedef struct ID3D10BlobVtbl ID3DBlobVtbl;
+/* Every word a note holds beside names and numbers: what it is a note of, then the kinds of value. */
+#define WORDS(word)                                                                                                                         \
+    word(GIVEN, "in") word(HANDED_OUT, "out") word(ENTRY_AT, "entry") word(SAME_TYPE, "type")                                               \
+    word(CONSTANT, "constant") word(LENGTH, "length") word(SIZE, "size") word(ALIGNMENT, "alignment") word(FIELD_AT, "field")               \
+    word(WORD, "word")                                                                                                                      \
+    word(NOTHING, "null") word(MEMORY, "memory") word(ADDRESS, "object") word(TEXT, "text") word(ID, "id") word(LIST, "list")               \
+    word(ROOM, "room") word(FLOAT, "float") word(DOUBLE, "double")
+#define WORD_NAMED(name, text) OF_##name,
+#define WORD_ITSELF(name, text) text,
+enum word { WORDS(WORD_NAMED) };
+static const char *const words[] = {WORDS(WORD_ITSELF)};
 
-#include "absent.h"
+/* The notes, which grow as they are written, and how many of their characters were read. */
+static char *notes;
+static size_t noted, room, handed;
 
-#define NOTES_SIZE ((size_t)1 << 26)
-#define DEEPEST 16
-#define TABLES 512
-#define ENTRIES 256
-
-/* The notes, whether one did not fit, and what is noted now. */
-static char notes[NOTES_SIZE];
-static size_t noted;
-static int full;
-static const char *method, *way;
-static struct { const char *name; size_t at; int is_element; } path[DEEPEST];
-static unsigned deep;
+/* What is noted now: what it is a note of, the name of that, and where the value lies in it: a name or a place in a list, and what that is in. */
+static enum word of;
+static const char *name_of;
+struct step {
+    const char *name;
+    size_t at;
+    const struct step *in;
+};
+static const struct step *path;
 
 static void put(char character) {
-    if (noted < NOTES_SIZE) notes[noted++] = character;
-    else full = 1;
+    if (noted == room) notes = realloc(notes, room = 2 * room + 1);
+    notes[noted++] = character;
 }
 
 static void put_text(const char *text) {
     while (*text) put(*text++);
 }
 
+static void put_word(enum word word) { put_text(words[word]); }
+
 static void put_number(uint64_t value, unsigned base) {
-    char digits[24];
-    unsigned count = 0;
-    do {
-        digits[count++] = "0123456789abcdef"[value % base];
-        value /= base;
-    } while (value);
-    while (count) put(digits[--count]);
+    if (value >= base) put_number(value / base, base);
+    put("0123456789abcdef"[value % base]);
 }
 
-static void enter(const char *name) {
-    if (deep == DEEPEST) { full = 1; return; }
-    path[deep].name = name;
-    path[deep++].is_element = 0;
+/* An element of a list is named by its place in what it is in. */
+static void put_path(const struct step *step) {
+    if (step->in) put_path(step->in);
+    if (!step->name) {
+        put('[');
+        put_number(step->at, 10);
+        put(']');
+    } else {
+        if (step->in) put('.');
+        put_text(step->name);
+    }
 }
-
-static void enter_element(const char *name, size_t at) {
-    enter(name);
-    path[deep - 1].at = at;
-    path[deep - 1].is_element = 1;
-}
-
-static void leave(void) { deep--; }
 
 static void begin_note(void) {
     put_text("C ");
-    put_text(method);
+    put_word(of);
     put(' ');
-    put_text(way);
-    put(' ');
-    for (unsigned at = 0; at < deep; at++) {
-        if (at) put('.');
-        put_text(path[at].name);
-        if (path[at].is_element) {
-            put('[');
-            put_number(path[at].at, 10);
-            put(']');
-        }
+    put_text(name_of);
+    if (path) {
+        put(' ');
+        put_path(path);
     }
     put('=');
 }
 
 static void end_note(void) { put('\n'); }
+
+/* A value of one word, and one of a word and a number. */
+static void note_word(enum word word) {
+    begin_note();
+    put_word(word);
+    end_note();
+}
+
+static void note_counted(enum word word, uint64_t value) {
+    begin_note();
+    put_word(word);
+    put(' ');
+    put_number(value, 10);
+    end_note();
+}
 
 static void note_unsigned(uint64_t value) {
     begin_note();
@@ -99,130 +106,101 @@ static void note_unsigned(uint64_t value) {
 static void note_signed(int64_t value) {
     begin_note();
     if (value < 0) put('-');
-    put_number(value < 0 ? (uint64_t)0 - (uint64_t)value : (uint64_t)value, 10);
+    put_number(value < 0 ? -(uint64_t)value : (uint64_t)value, 10);
     end_note();
 }
 
-/* A float, by its bits. */
+/* A float and a double, by their bits. */
 static void note_float(float value) {
-    union { float value; uint32_t bits; } of = {value};
-    begin_note();
-    put_text("float ");
-    put_number(of.bits, 10);
-    end_note();
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    note_counted(OF_FLOAT, bits);
 }
 
-/* An object, by its address. */
-static void note_object(const void *object) {
-    begin_note();
-    if (object) {
-        put('@');
-        put_number((uintptr_t)object, 16);
-    } else {
-        put_text("null");
-    }
-    end_note();
+static void note_double(double value) {
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    note_counted(OF_DOUBLE, bits);
 }
 
 /* What a pointer the header says no more of is: none, or memory. */
-static void note_memory(const void *memory) {
-    begin_note();
-    put_text(memory ? "memory" : "null");
-    end_note();
+static void note_memory(const void *memory) { note_word(memory ? OF_MEMORY : OF_NOTHING); }
+
+/* A value of `word` and `count`, or none where the pointer `at` is null: an object by its address, a list by how many elements the header says
+ * it holds, and one the call is to write by how many it has room for. */
+static void note_at(enum word word, const void *at, uint64_t count) {
+    if (at) note_counted(word, count);
+    else note_word(OF_NOTHING);
 }
 
+static void note_object(const void *object) { note_at(OF_ADDRESS, object, (uintptr_t)object); }
+static void note_list(const void *list, uint64_t count) { note_at(OF_LIST, list, count); }
+static void note_room(const void *list, uint64_t count) { note_at(OF_ROOM, list, count); }
+
 static void note_text(const char *text) {
-    begin_note();
-    if (text) {
-        put_text("text ");
-        put_text(text);
-    } else {
-        put_text("null");
+    if (!text) {
+        note_word(OF_NOTHING);
+        return;
     }
+    begin_note();
+    put_word(OF_TEXT);
+    put(' ');
+    put_text(text);
     end_note();
 }
 
 /* An interface's id, or another's: its fields, one after another. */
 static void note_id(const GUID *id) {
+    const uint64_t fields[] = {id->Data1, id->Data2, id->Data3, id->Data4[0], id->Data4[1], id->Data4[2], id->Data4[3], id->Data4[4], id->Data4[5], id->Data4[6], id->Data4[7]};
     begin_note();
-    if (id) {
-        put_text("id ");
-        put_number(id->Data1, 10); put(' ');
-        put_number(id->Data2, 10); put(' ');
-        put_number(id->Data3, 10);
-        for (unsigned at = 0; at < 8; at++) { put(' '); put_number(id->Data4[at], 10); }
-    } else {
-        put_text("null");
+    put_word(OF_ID);
+    for (size_t at = 0; at < sizeof fields / sizeof *fields; at++) {
+        put(' ');
+        put_number(fields[at], 10);
     }
     end_note();
-}
-
-/* A list, by how many elements the header says it holds. */
-static void note_list(const void *list, uint64_t count) {
-    begin_note();
-    if (list) {
-        put_text("list ");
-        put_number(count, 10);
-    } else {
-        put_text("null");
-    }
-    end_note();
-}
-
-/* How many elements a list the call is to write has room for. */
-static void note_room(const void *list, uint64_t count) {
-    begin_note();
-    if (list) {
-        put_text("room ");
-        put_number(count, 10);
-    } else {
-        put_text("null");
-    }
-    end_note();
-}
-
-/* A text of 16-bit units, by its units. */
-static void note_units(const uint16_t *text) {
-    size_t count = 0;
-    while (text && text[count]) count++;
-    note_list(text, count);
-    if (path[deep - 1].is_element) { full = 1; return; }
-    path[deep - 1].is_element = 1;
-    for (size_t at = 0; at < count; at++) {
-        path[deep - 1].at = at;
-        note_unsigned(text[at]);
-    }
-    path[deep - 1].is_element = 0;
 }
 
 /* Notes a value by its name; what a pointer leads to, one or each of `count`, whose place `noted` reads by `at`; and how many elements it has
  * room for. */
-#define VALUE(name, noted) do { enter(name); noted; leave(); } while (0)
-#define ONE(name, pointer, noted) do { enter(name); if (pointer) { noted; } else { note_memory(NULL); } leave(); } while (0)
-#define EACH(name, list, count, noted) do { \
-    VALUE(name, note_list(list, count)); \
-    if (list) for (size_t at = 0; at < (size_t)(count); at++) { enter_element(name, at); noted; leave(); } \
-} while (0)
+#define WITHIN(step_name, step_at, ...) do { const struct step here = {step_name, step_at, path}; path = &here; __VA_ARGS__; path = here.in; } while (0)
+#define VALUE(name, ...) WITHIN(name, 0, __VA_ARGS__)
+#define ONE(name, pointer, noted) VALUE(name, if (pointer) { noted; } else note_word(OF_NOTHING))
+#define EACH_OF(list, count, noted) do { note_list(list, count); if (list) for (size_t at = 0; at < (size_t)(count); at++) WITHIN(NULL, at, noted); } while (0)
+#define EACH(name, list, count, noted) VALUE(name, EACH_OF(list, count, noted))
 #define ROOM(name, list, count) VALUE(name, note_room(list, count))
-/* How many elements a parameter that points at the number says. */
-#define COUNT_AT(pointer) ((pointer) ? *(const uint32_t *)(pointer) : 0)
+/* The number a parameter points at: how many elements there are, or bytes of them. */
+#define COUNT_AT(pointer) (*(const uint32_t *)(pointer))
 
-/* The calls of `name`: what it is given, and what it hands out. */
-static void giving(const char *name) { method = name; way = "in"; deep = 0; }
-static void handing_out(const char *name) { method = name; way = "out"; deep = 0; }
+/* A text of 16-bit units, by its units. */
+static void note_units(const uint16_t *text) {
+    size_t count = 0;
+    if (text) while (text[count]) count++;
+    EACH_OF(text, count, note_unsigned(text[at]));
+}
 
-/* The table each object of one of the serving glue's tables gets: the serving glue's own, and the header's entries. */
+/* Starts the notes of `name`: what the call of a method is given, what it hands out, or what the headers say of a name. */
+static void start(enum word word, const char *name) {
+    of = word;
+    name_of = name;
+    path = NULL;
+}
+#define giving(name) start(OF_GIVEN, name)
+#define handing_out(name) start(OF_HANDED_OUT, name)
+
+/* The table each object of one of the serving glue's tables gets: the serving glue's own, and the header's entries, as many as any interface has. */
+#define ROOM_FOR(name) name##Vtbl of_##name;
 struct table {
     const void *of_the_glue;
-    void *entries[ENTRIES];
+    struct table *next;
+    union { IUnknownVtbl unknown; INTERFACES(ROOM_FOR) } entries;
 };
-static struct table tables[TABLES];
-static unsigned tables_made;
+static struct table *tables;
 
 /* What fills a table with the entries of an interface by their documented names. */
 typedef void fill(void *table);
 
-/* Returns what fills the table of the interface `id`; none for one the headers do not declare (`KNOWN`). */
+/* Returns what fills the table of the interface `id`; none for one the headers do not declare (facts.h). */
 static fill *filled_by(const GUID *id);
 
 static const void *of_the_glue(void *object) {
@@ -230,32 +208,26 @@ static const void *of_the_glue(void *object) {
     return ((const struct table *)(entries - offsetof(struct table, entries)))->of_the_glue;
 }
 
-static int same_id(const GUID *one, const GUID *other) {
-    int same = one->Data1 == other->Data1 && one->Data2 == other->Data2 && one->Data3 == other->Data3;
-    for (unsigned at = 0; at < 8; at++) same = same && one->Data4[at] == other->Data4[at];
-    return same;
-}
-
-/* Gives `object`, of the interface `id`, the header's table in place of the serving glue's. An interface the headers do not declare keeps the
- * glue's, and is noted. */
+/* Gives `object`, of the interface `id`, the header's table in place of the serving glue's: the one table of C's for each of the glue's. An
+ * interface the headers do not declare is noted with what the call hands out, and keeps the glue's. */
 static void adopt(void *object, const GUID *id) {
     if (!object) return;
     const void **word = object;
     fill *fill = filled_by(id);
-    struct table *table = NULL;
-    for (unsigned at = 0; at < tables_made; at++)
-        if (*word == (const void *)tables[at].entries || *word == tables[at].of_the_glue) table = &tables[at];
     if (!fill) {
-        put_text("C an interface of no header\n");
+        VALUE("undeclared", note_id(id));
         return;
     }
+    struct table *table = tables;
+    while (table && *word != &table->entries && *word != table->of_the_glue) table = table->next;
     if (!table) {
-        if (tables_made == TABLES) { full = 1; return; }
-        table = &tables[tables_made++];
+        table = malloc(sizeof *table);
         table->of_the_glue = *word;
+        table->next = tables;
+        tables = table;
     }
-    fill(table->entries);
-    *word = table->entries;
+    fill(&table->entries);
+    *word = &table->entries;
 }
 
 /* Each of the `count` objects at `list`, of the interface `id`. */
@@ -263,7 +235,7 @@ static void adopt(void *object, const GUID *id) {
 
 static HRESULT STDMETHODCALLTYPE between_IUnknown_QueryInterface(IUnknown *This, REFIID riid, void **ppvObject) {
     HRESULT answer = ((const IUnknownVtbl *)of_the_glue(This))->QueryInterface(This, riid, ppvObject);
-    if (answer >= 0 && riid && ppvObject) adopt(*ppvObject, riid);
+    adopt(*ppvObject, riid);
     return answer;
 }
 
@@ -281,33 +253,7 @@ static void fill_IUnknown(void *table) {
     ENTRY(entries, Release, between_IUnknown_Release);
 }
 
-/* `filled_by`, of the interfaces `rows` holds: each its id, and what fills its table. */
-#define KNOWN(rows)                                                                          \
-    static fill *filled_by(const GUID *id) {                                                 \
-        static const struct { const GUID *id; fill *fill; } known[] = {{&IID_IUnknown, fill_IUnknown}, rows}; \
-        for (unsigned at = 0; at < sizeof known / sizeof *known; at++)                       \
-            if (same_id(known[at].id, id)) return known[at].fill;                            \
-        return NULL;                                                                         \
-    }
-
-/* `between_tables`, which notes where the header puts each entry `rows` names: a line `C entry`, its method, `at`, and how many bytes into the
- * table of the interface that declares it. */
-#define HEADER_TABLES(rows)                                                                  \
-    void between_tables(void) {                                                              \
-        static const struct { const char *name; size_t at; } entries[] = {rows};             \
-        for (size_t entry = 0; entry < sizeof entries / sizeof *entries; entry++) {          \
-            put_text("C entry ");                                                            \
-            put_text(entries[entry].name);                                                   \
-            put_text(" at ");                                                                \
-            put_number(entries[entry].at, 10);                                               \
-            put('\n');                                                                       \
-        }                                                                                    \
-    }
-
-/* What the Rust test reads: how many characters are noted, each, and whether all fitted; and forgets. */
-size_t between_noted(void) { return noted; }
-uint8_t between_character(size_t at) { return at < noted ? (uint8_t)notes[at] : 0; }
-int32_t between_full(void) { return full; }
-void between_forget(void) { noted = 0; }
+/* What the Rust test reads: the next character noted, or -1 after the last. */
+int32_t between_next(void) { return handed < noted ? (uint8_t)notes[handed++] : -1; }
 
 #endif

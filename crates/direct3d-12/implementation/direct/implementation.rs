@@ -33,6 +33,7 @@ pub use buffers::buffers_ranged;
     reason = "what another crate of the set names is public; a module may have none"
 )]
 pub use call::*;
+pub use data::LAYOUTS;
 pub use heaps::heaps_numbered;
 pub use mapped::mapped_outstanding;
 #[allow(

@@ -1,10 +1,11 @@
 //! What crosses both glues of @FOLDER@, held to the header's own names.
 //!
-//! C stands between the glues (documented.c, against the Windows headers) and notes each argument and each field by its documented name. Two
-//! entries of a table, or two fields of a structure, in each other's place in both glues are right between the glues, and wrong here.
+//! C stands between the glues (documented.c, against the Windows headers) and notes each argument and each field by its documented name, and
+//! what the headers declare of every name both glues take from the generator's table. What both glues have wrong is right between them, and wrong
+//! here.
 
 use wcontainers_component_object_model_conformance::answers::Logs;
-use wcontainers_component_object_model_conformance::documented::{entries_misplaced, lines_of};
+use wcontainers_component_object_model_conformance::documented::{facts_differing, lines_of, words_differing};
 use wcontainers_component_object_model_direct::Raw;
 use @DIRECT@::{Library, @SYSTEM@, exports};
 
@@ -15,51 +16,146 @@ unsafe extern "system" {
 #[expect(unsafe_code, reason = "the C between the glues: its notes, read a character at a time, and the serving glue's exports it calls (between.h)")]
 unsafe extern "C" {
     safe fn between_export(at: u32, entry: *const core::ffi::c_void);
-    safe fn between_noted() -> usize;
-    safe fn between_character(at: usize) -> u8;
-    safe fn between_full() -> i32;
-    safe fn between_forget();
-    safe fn between_tables();
+    safe fn between_next() -> i32;
+    safe fn between_facts();
+    safe fn between_words();
+    safe fn between_made_up();
 }
 
-/// Held by each test while it reads C's notes, which are the whole process's.
+/// Held by each test while it reads C's notes, which are the whole process's (`turn`).
 static NOTES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Returns C's notes since they were last forgotten, a line each.
+/// Returns the turn of the one test that reads C's notes now, those that others left forgotten.
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    let turn = NOTES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    noted();
+    turn
+}
+
+/// Returns C's notes since they were last read, a line each.
 fn noted() -> Vec<String> {
-    assert_eq!(between_full(), 0, "C's notes hold no more");
-    lines_of(&(0..between_noted()).map(|at| between_character(at)).collect::<Vec<u8>>())
+    lines_of(&std::iter::from_fn(|| u8::try_from(between_next()).ok()).collect::<Vec<u8>>())
 }
 
 /// The recorder's logs, each call's followed by what C read of it.
 const LOGS: Logs = Logs { logged: forgetting_logged, since: since_with_notes, calls: @RECORDER@::calls, lists: @RECORDER@::answer_lists_of };
 
-/// Returns how many lines the recorder logged, C's notes so far forgotten.
+/// Returns how many lines the recorder logged, C's notes of the call before forgotten.
 fn forgetting_logged() -> usize {
-    between_forget();
+    READ.with_borrow_mut(Vec::clear);
     @RECORDER@::arguments_logged()
 }
 
+thread_local! {
+    /// C's notes of the call made now, kept for whoever reads them again.
+    static READ: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn since_with_notes(from: usize) -> Vec<String> {
-    @RECORDER@::received_since(from).into_iter().chain(noted()).collect()
+    let notes = READ.with_borrow_mut(|read| {
+        read.extend(noted());
+        read.clone()
+    });
+    @RECORDER@::received_since(from).into_iter().chain(notes).collect()
 }
 
 #[test]
 fn every_value_that_crosses_is_what_its_documented_name_reads() {
-    let _alone = NOTES.lock();
-    let library = exports(@VALUE@);
-@EXPORTS@    #[expect(unsafe_code, reason = "the C between the glues, each of its exports the one of the library's of that name")]
-    // SAFETY: each entry is C's function of the export's documented signature, which calls the serving glue's own export of that name.
-    let api = unsafe { @SYSTEM@::new(Library { @FIELDS@ }) };
-    assert_eq!(@SUITE@::drives::misread_by_the_header(&@SUITE@::suite(), api, LOGS), Vec::<String>::new());
+    use @RECORDER@::{answer_failures, answer_none, answer_one_short};
+    let _turn = turn();
+    let api = || {
+        let library = exports(@VALUE@);
+@EXPORTS@        #[expect(unsafe_code, reason = "the C between the glues, each of its exports the one of the library's of that name")]
+        // SAFETY: each entry is C's function of the export's documented signature, which calls the serving glue's own export of that name.
+        unsafe { @SYSTEM@::new(Library { @FIELDS@ }) }
+    };
+    assert_eq!(@SUITE@::drives::misread_by_the_header(&@SUITE@::suite(), api, LOGS, &[answer_failures, answer_none, answer_one_short]), Vec::<String>::new());
 }
 
-/// Each entry of each table lies where the header puts the method of its name, whether a call reaches it or the glue refuses it.
+/// Each name both glues take from the generator's table is what the headers declare under it, whether a call reaches it or none does.
+///
+/// It is where each entry of a table lies, the type of each function, each id, each constant, and the layout of each structure.
 #[test]
-fn every_entry_of_every_table_lies_where_the_header_puts_it() {
-    let _alone = NOTES.lock();
-    between_forget();
-    between_tables();
-    assert_eq!(entries_misplaced(&[@ENTRIES@], &noted()), Vec::<String>::new());
+fn every_name_is_what_the_headers_declare() {
+    let _turn = turn();
+    between_facts();
+    assert_eq!(facts_differing(&[@APIS@], &[@ENTRIES@], &[@LAYOUTS@], &noted()), Vec::<String>::new());
+}
+
+/// What C notes of the values and the objects it makes up itself (tests/documented/made_up.h), in order.
+const MADE_UP: &[&str] = &[
+    "C in Made::Itself=9",
+    "C in Made::Values Least=-9223372036854775808",
+    "C in Made::Values Less=-20",
+    "C in Made::Values Zero=0",
+    "C in Made::Values Signed=105",
+    "C in Made::Values Most=18446744073709551615",
+    "C in Made::Values Half=float 1056964608",
+    "C in Made::Values Quarter=double 4598175219545276416",
+    "C in Made::Values Object=object 42",
+    "C in Made::Values Object=null",
+    "C in Made::Values Memory=memory",
+    "C in Made::Values Memory=null",
+    "C in Made::Values Text=text made up",
+    "C in Made::Values Text=null",
+    "C in Made::Values Id=id 175455695 50392 19345 173 246 190 90 96 217 90 118",
+    "C in Made::Values One=7",
+    "C in Made::Values One=null",
+    "C in Made::Values Each=list 2",
+    "C in Made::Values Each[0]=7",
+    "C in Made::Values Each[1]=8",
+    "C in Made::Values Each=null",
+    "C in Made::Values Room=room 2",
+    "C in Made::Values Room=null",
+    "C in Made::Values Texts=list 2",
+    "C in Made::Values Texts[0]=list 2",
+    "C in Made::Values Texts[0][0]=104",
+    "C in Made::Values Texts[0][1]=105",
+    "C in Made::Values Texts[1]=null",
+    "C in Made::Values Outer.Inner=3",
+    "C out Made::Objects undeclared=id 0 0 0 192 0 0 0 0 0 0 71",
+    "C out Made::Objects KeepsTheGlues=1",
+    "C out Made::Objects IsOfC=1",
+    "C out Made::Objects IsOneTable=1",
+    "C out Made::Objects IsItsOwn=1",
+    "C out Made::Objects CallsTheGlues=1",
+    "C out Made::Objects CallsItsOwn=1",
+    "C out Made::Objects Answer=0",
+    "C out Made::Objects IsAnswered=1",
+    "C out Made::Objects Failure=-2147467262",
+    "C out Made::Objects IsNone=1",
+    "C out Made::Objects Counted=5",
+    "C out Made::Objects Released=4",
+    "C type Made::Itself=1",
+    "C type Made::OfAnotherParameter=0",
+    "C type Made::OfAnotherOrder=0",
+    "C type Made::OfAParameterLess=0",
+    "C type Made::OfAnotherResult=0",
+    "C type Made::OfAnotherConvention=0",
+];
+
+#[test]
+fn c_notes_each_kind_of_value_as_it_is() {
+    let _turn = turn();
+    between_made_up();
+    assert_eq!(noted(), MADE_UP);
+    assert_eq!(noted(), Vec::<String>::new(), "a note is read once");
+}
+
+#[test]
+fn a_test_reads_its_own_notes_alone() {
+    let first = turn();
+    assert!(NOTES.try_lock().is_err(), "no other test has its turn");
+    between_words();
+    drop(first);
+    let _second = turn();
+    assert_eq!(noted(), Vec::<String>::new(), "what another turn left is forgotten");
+}
+
+#[test]
+fn every_word_c_writes_is_read() {
+    let _turn = turn();
+    between_words();
+    assert_eq!(words_differing(&noted()), Vec::<String>::new());
 }
 @TAKEN@

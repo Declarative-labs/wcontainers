@@ -62,14 +62,4 @@ static void fill_ID3DDestructionNotifier(void *table) {
     ENTRY(entries, UnregisterDestructionCallback, between_ID3DDestructionNotifier_UnregisterDestructionCallback);
 }
 
-#define KNOWN_CALLS_DIRECT3D_COMMON \
-    {&IID_ID3DBlob, fill_ID3DBlob}, \
-    {&IID_ID3DDestructionNotifier, fill_ID3DDestructionNotifier}, \
-
-#define ENTRIES_CALLS_DIRECT3D_COMMON \
-    {"ID3DBlob::GetBufferPointer", offsetof(ID3DBlobVtbl, GetBufferPointer)}, \
-    {"ID3DBlob::GetBufferSize", offsetof(ID3DBlobVtbl, GetBufferSize)}, \
-    {"ID3DDestructionNotifier::RegisterDestructionCallback", offsetof(ID3DDestructionNotifierVtbl, RegisterDestructionCallback)}, \
-    {"ID3DDestructionNotifier::UnregisterDestructionCallback", offsetof(ID3DDestructionNotifierVtbl, UnregisterDestructionCallback)}, \
-
 #endif
