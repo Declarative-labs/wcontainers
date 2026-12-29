@@ -11,6 +11,10 @@ on_each_device! {
     an_image_of_a_buffer_is_the_range_it_names
     the_least_and_the_largest_of_signed_numbers_are_kept
     the_least_and_the_largest_of_a_blocks_signed_words_are_kept
+    an_image_unit_with_nothing_bound_has_no_texels
+    one_of_a_list_of_images_with_nothing_bound_has_no_texels
+    a_block_with_no_buffer_is_read_as_zeros
+    a_list_of_texels_with_no_buffer_has_none
     a_block_longer_than_its_range_of_storage_keeps_to_it;
     a_block_longer_than_its_range_of_storage_keeps_to_it
 }
@@ -45,12 +49,16 @@ fn a_block_of_storage_is_the_range_its_slot_holds<B: HostWindows>(gl: &Gl<B>) {
         let slots = &set.bound.buffers[Stage::Fragment as usize];
         let what = format!("{size} bytes from {offset} at {index}");
         let got = crate::draw::storage_buffer(slots, index, largest).expect(&what);
+        let got = got.expect(&what);
         assert!(
             std::ptr::eq(got.buffer, buffers[of].buffer().expect("a buffer")),
             "{what}"
         );
         assert_eq!((got.offset, got.size), (offset.into(), want), "{what}");
-        assert!(crate::draw::storage_buffer(slots, 5, largest).is_err());
+        assert!(matches!(
+            crate::draw::storage_buffer(slots, 5, largest),
+            Ok(None)
+        ));
     }
     gl.ok();
 }
@@ -350,5 +358,215 @@ void main() {
     run(gl, source, image(&told, format, (0, 0), [0, 0]));
     (held[1], held[10], held[11]) = (-7, 14, 100 + 28);
     assert_eq!(gl.texels(&told, 0, 0, 4), words(held));
+    gl.ok();
+}
+
+/// A row of words an image program tells what it found in, each 99 until then.
+fn telling<B: HostWindows>(gl: &Gl<B>, words: u32) -> Held<B> {
+    let mut template = template_of(PIPE_TEXTURE_2D, [words, 1, 1], 1, PIPE_FORMAT_R32_UINT);
+    template.bind = PIPE_BIND_SHADER_IMAGE;
+    let told = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+    let bytes = [99u8, 0, 0, 0].repeat(words as usize);
+    gl.write(&told, 0, [0, 0, 0, words, 1, 1], &bytes, 4 * words);
+    told
+}
+
+/// An image unit with no image bound is of no texels, whatever the program does with it: a load gives zeros, a store and an atomic
+/// operation change nothing, the operation gives zero, and it measures nothing (OpenGL 4.6, 8.26: an access where no texture is
+/// bound to the unit is invalid).
+fn an_image_unit_with_nothing_bound_has_no_texels<B: HostWindows>(gl: &Gl<B>) {
+    let told = telling(gl, 13);
+    gl.program(&Sources {
+        compute: Some(
+            "#version 430
+layout(local_size_x = 1) in;
+layout(r32ui, binding = 0) uniform uimage2D told;
+layout(r32f, binding = 1) uniform image2D plain;
+layout(r32ui, binding = 2) uniform uimage3D counted;
+layout(r32i, binding = 3) uniform iimageBuffer buffered;
+layout(r32i, binding = 4) uniform iimageBuffer summed;
+layout(binding = 5) writeonly uniform image2DArray blind;
+void tell(int at, uint found) { imageStore(told, ivec2(at, 0), uvec4(found + 1u)); }
+void main() {
+    imageStore(plain, ivec2(0), vec4(5.0));
+    imageStore(counted, ivec3(0), uvec4(5u));
+    imageStore(buffered, 0, ivec4(5));
+    imageStore(blind, ivec3(0), vec4(5.0));
+    memoryBarrierImage();
+    tell(0, uint(imageLoad(plain, ivec2(0)).x));
+    tell(1, uint(imageSize(plain).x + imageSize(plain).y));
+    tell(2, imageLoad(counted, ivec3(0)).x);
+    tell(3, imageAtomicAdd(counted, ivec3(0), 7u));
+    tell(4, imageAtomicAdd(counted, ivec3(0), 7u));
+    ivec3 size = imageSize(counted);
+    tell(5, uint(size.x + size.y + size.z));
+    tell(6, uint(imageLoad(buffered, 0).x));
+    tell(7, uint(imageSize(buffered)));
+    tell(8, uint(imageAtomicMax(summed, 0, 9)));
+    tell(9, uint(imageAtomicCompSwap(summed, 0, 0, 3)));
+    tell(10, uint(imageLoad(summed, 0).x + imageSize(summed)));
+    size = imageSize(blind);
+    tell(11, uint(size.x + size.y + size.z));
+}",
+        ),
+        ..Sources::default()
+    });
+    let own = || image(&told, PIPE_FORMAT_R32_UINT, (0, 0), [0, 0]);
+    let none = || ImageView {
+        resource: None,
+        ..own()
+    };
+    let units = [own(), none(), none(), none(), none(), none()];
+    let stage = S::MESA_SHADER_COMPUTE;
+    gl.context.set_shader_images(stage, 0, 6, 0, Some(&units));
+    super::kept::dispatched(gl);
+    let mut want = [1u32; 13];
+    want[12] = 99;
+    let want: Vec<u8> = want.iter().flat_map(|w| w.to_le_bytes()).collect();
+    assert_eq!(gl.texels(&told, 0, 0, 4), want);
+    gl.context.set_shader_images(stage, 0, 0, 6, None);
+    gl.ok();
+}
+
+/// Of a list of images a program picks from as it runs, a unit with nothing bound has no texels, whichever of them it is, and each
+/// of the others is loaded, stored to and measured as itself.
+fn one_of_a_list_of_images_with_nothing_bound_has_no_texels<B: HostWindows>(gl: &Gl<B>) {
+    gl.program(&Sources {
+        compute: Some(
+            "#version 430
+layout(local_size_x = 1) in;
+layout(r32ui, binding = 0) uniform uimage2D told;
+layout(r32f, binding = 1) uniform image2D list[4];
+void main() {
+    // Which are picked the compiler cannot know.
+    int first = int(imageLoad(told, ivec2(0)).x) - 99;
+    for (int n = 0; n < 4; n++) {
+        int k = first + n;
+        float held = imageLoad(list[k], ivec2(0)).x;
+        imageStore(list[k], ivec2(1, 0), vec4(held + 1.0));
+        memoryBarrierImage();
+        ivec2 size = imageSize(list[k]);
+        imageStore(told, ivec2(3 * n, 0), uvec4(uint(held)));
+        imageStore(told, ivec2(3 * n + 1, 0), uvec4(uint(imageLoad(list[k], ivec2(1, 0)).x)));
+        imageStore(told, ivec2(3 * n + 2, 0), uvec4(uint(size.x * 10 + size.y)));
+    }
+}",
+        ),
+        ..Sources::default()
+    });
+    let stage = S::MESA_SHADER_COMPUTE;
+    let number = PIPE_FORMAT_R32_FLOAT;
+    for bound in [0b1111u32, 0b1110, 0b1101, 0b1011, 0b0111, 0b0001, 0b1000, 0] {
+        let told = telling(gl, 12);
+        let held = |n: u32| 10.0 * n as f32 + 7.0;
+        let list: Vec<_> = (0..4)
+            .map(|n| {
+                let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, number);
+                template.bind = PIPE_BIND_SHADER_IMAGE;
+                let one = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+                gl.write(&one, 0, [0, 0, 0, 2, 1, 1], &floats(&[held(n), 3.0]), 8);
+                one
+            })
+            .collect();
+        let mut units = vec![image(&told, PIPE_FORMAT_R32_UINT, (0, 0), [0, 0])];
+        units.extend((0..4).map(|n| {
+            let view = image(&list[n as usize], number, (0, 0), [0, 0]);
+            let resource = view.resource.filter(|_| bound & 1 << n != 0);
+            ImageView { resource, ..view }
+        }));
+        gl.context.set_shader_images(stage, 0, 5, 0, Some(&units));
+        super::kept::dispatched(gl);
+        let mut want = Vec::new();
+        for n in 0..4 {
+            let is = bound & 1 << n != 0;
+            let words = [held(n) as u32, held(n) as u32 + 1, 21];
+            want.extend(
+                words
+                    .into_iter()
+                    .flat_map(|w| (if is { w } else { 0 }).to_le_bytes()),
+            );
+            let beside = if is { held(n) + 1.0 } else { 3.0 };
+            let texels = gl.texels(&list[n as usize], 0, 0, 4);
+            assert_eq!(texels, floats(&[held(n), beside]), "{n} of {bound:04b}");
+        }
+        assert_eq!(gl.texels(&told, 0, 0, 4), want, "{bound:04b}");
+    }
+    gl.context.set_shader_images(stage, 0, 0, 5, None);
+    gl.ok();
+}
+
+/// A block of storage with no buffer bound is read as zeros, beside one that has its own.
+fn a_block_with_no_buffer_is_read_as_zeros<B: HostWindows>(gl: &Gl<B>) {
+    let own = super::contexts::beside(gl);
+    own.program(&Sources {
+        compute: Some(
+            "#version 430
+layout(local_size_x = 1) in;
+layout(std430, binding = 0) buffer Told { uint told[4]; };
+layout(std430, binding = 1) readonly buffer None { uint none[4]; };
+void main() { for (int n = 0; n < 4; n++) told[n] += none[n] + 1u; }",
+        ),
+        ..Sources::default()
+    });
+    // The first run, as the tests' compiler numbers the program's blocks, is refused.
+    super::kept::dispatched(&own);
+    own.context.set.borrow_mut().programs.blocks_after_images(0);
+    let held = own.buffer(&[5u32, 6, 7, 8].map(u32::to_le_bytes).concat());
+    let stage = S::MESA_SHADER_COMPUTE;
+    let tens = own.buffer(&[10u32, 20, 30, 40].map(u32::to_le_bytes).concat());
+    for (none, want) in [
+        (None, [6, 7, 8, 9]),
+        (Some(&tens), [17, 28, 39, 50]),
+        (None, [18, 29, 40, 51]),
+    ] {
+        // The block written is the second by Mesa's count.
+        let ranges = [none, Some(&held)].map(|buffer| ShaderBuffer {
+            buffer,
+            buffer_offset: 0,
+            buffer_size: 16,
+        });
+        own.context
+            .set_shader_buffers(stage, 0, 2, Some(&ranges), 0b10);
+        super::kept::dispatched(&own);
+        assert_eq!(words(&own, &held), want);
+    }
+    own.context.set_shader_buffers(stage, 0, 2, None, 0);
+    own.context.destroy();
+    gl.ok();
+}
+
+/// A texture of a buffer's texels with no buffer has none: each load gives zeros and it measures nothing, beside one that has its
+/// own, in either order.
+fn a_list_of_texels_with_no_buffer_has_none<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    super::settings::over(
+        gl,
+        "0.0",
+        "#version 330
+uniform samplerBuffer one, two;
+layout(location = 0) out vec4 colour;
+void main() {
+    colour = vec4(texelFetch(one, 0).x, texelFetch(two, 0).x, float(textureSize(one)) / 5.0, float(textureSize(two)) / 5.0);
+}",
+    );
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let held = gl.buffer(&[51u8; 16]);
+    let of = (PIPE_BUFFER, format);
+    let view = super::stages::view_of(gl, &held, of, [0, 0], [0, 0], super::stages::PLAIN);
+    let stage = S::MESA_SHADER_FRAGMENT;
+    gl.context.bind_sampler_states(stage, 0, &[None, None]);
+    for (views, want) in [
+        ([Some(&view), None], [51, 0, 204, 0]),
+        ([None, Some(&view)], [0, 51, 0, 204]),
+        ([None, None], [0; 4]),
+        ([Some(&view), Some(&view)], [51, 51, 204, 204]),
+    ] {
+        gl.context.set_sampler_views(stage, 0, 2, 0, Some(&views));
+        super::settings::square(gl);
+        let got = gl.texels(&target, 0, 0, 4);
+        assert_eq!(got, want.repeat((SIDE * SIDE) as usize));
+    }
+    gl.context.set_sampler_views(stage, 0, 0, 2, None);
     gl.ok();
 }

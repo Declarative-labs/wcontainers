@@ -20,7 +20,7 @@ use crate::passing::Passing;
 use crate::pipe::*;
 use crate::resources::Resource;
 use crate::states::Retired;
-use crate::views::{SamplerView, corner};
+use crate::views::corner;
 
 /// A texture in the format and shape an image or a target is seen in, which it is bound or drawn
 /// through where the texture it names is of another format of the same texel size, or is a volume
@@ -310,15 +310,15 @@ impl<B: Gpu> Images<B> {
         Ok(())
     }
 
-    /// What a program sampling `view` as `kind`, another kind of value than the view's, reads
-    /// instead: a texture of one texel of `kind`, of the view's dimension (a cube's as a 2D array
-    /// of its faces where `faces`) and samples, holding an incomplete texture's value (0, 0, 0, 1),
-    /// or zeros where multisampled. OpenGL leaves what such a program reads undefined; the host
-    /// refuses the binding. Its index for [`Images::stand_in_view`].
+    /// What a program sampling a view as `kind`, another kind of value than the view's, or a texel
+    /// buffer with none bound, reads instead: a texture of one texel of `kind`, of `dimension` (a
+    /// cube's as a 2D array of its faces where `faces`) and `samples`, the view's, holding an incomplete
+    /// texture's value (0, 0, 0, 1), or zeros where multisampled. OpenGL leaves what such a program
+    /// reads undefined; the host refuses the binding. Its index for [`Images::stand_in_view`].
     pub fn stand_in(
         &mut self,
         backend: &mut B,
-        view: &SamplerView<B>,
+        (dimension, samples): (ViewDimension, u32),
         kind: naga::ScalarKind,
         faces: bool,
     ) -> Result<usize, String> {
@@ -327,14 +327,11 @@ impl<B: Gpu> Images<B> {
             naga::ScalarKind::Uint => (Format::Rgba8Uint, 1),
             _ => (Format::Rgba8Unorm, u8::MAX),
         };
-        let cube = matches!(
-            view.dimension,
-            ViewDimension::Cube | ViewDimension::CubeArray
-        );
+        let cube = matches!(dimension, ViewDimension::Cube | ViewDimension::CubeArray);
         let dimension = if faces {
             ViewDimension::D2Array
         } else {
-            view.dimension
+            dimension
         };
         let layers = if cube { CUBE_FACES } else { 1 };
         let extent = Extent {
@@ -352,11 +349,11 @@ impl<B: Gpu> Images<B> {
                     TextureDimension::D2
                 },
                 cube,
-                ..flat(format, extent, view.samples, usage)
+                ..flat(format, extent, samples, usage)
             })
             .map_err(|e| format!("a stand-in texture: {e:?}"))?;
         let texture = self.passing.keep(texture, Object::Texture);
-        if view.samples == 1 {
+        if samples == 1 {
             let texel = [0, 0, 0, one];
             for layer in 0..layers {
                 backend.write_texture(

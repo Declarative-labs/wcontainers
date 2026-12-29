@@ -44,6 +44,8 @@ inputs_told_apart! {
         "nearest.unit" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
     an_image_is_written_in_the_format_bound_then:
         "image_formats" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
+    a_picture_is_read_while_one_is_bound:
+        "unbound_images" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
     a_picture_lies_as_the_viewport_set_then_says:
         "transform.flip_y" of Vertex TessEvaluation Geometry,
         "transform.half_z" of Vertex TessEvaluation Geometry,
@@ -809,6 +811,87 @@ vec4 kept1() { imageStore(p1, ivec2(0), vec4(0.5, 1.0, 0.2, 1.0)); return vec4(1
         gl.context.set_shader_images(slot, 0, 0, 3, None);
     }
     uses.told("an_image_is_written_in_the_format_bound_then");
+    gl.ok();
+}
+
+/// A program loads and measures each image bound then, and writes beside what it loads; a unit with none bound then gives zeros,
+/// and what is written there goes nowhere.
+fn a_picture_is_read_while_one_is_bound<B: HostWindows>(gl: &Gl<B>) {
+    let targets = [gl.target(), gl.target()];
+    gl.framebuffer(&[&targets[0], &targets[1]], None);
+    let declared = "layout(r32f, binding = 0) uniform image2D p0;
+layout(r32f, binding = 1) uniform image2D p1;
+vec4 seen0() {
+    imageStore(p0, ivec2(1, 0), vec4(0.5));
+    return vec4(imageLoad(p0, ivec2(0)).x, vec2(imageSize(p0)) * 0.2, 1.0);
+}
+vec4 seen1() {
+    imageStore(p1, ivec2(1, 0), vec4(0.5));
+    return vec4(imageLoad(p1, ivec2(0)).x, vec2(imageSize(p1)) * 0.2, 1.0);
+}";
+    let values = ["seen0()", "seen1()"];
+    let number = PIPE_FORMAT_R32_FLOAT;
+    let mut uses = Uses::of(gl);
+    for (stage, chains) in EVERY {
+        let slot = named(stage);
+        let chains: Vec<_> = match stage {
+            Stage::Compute => vec![None],
+            _ => chains.iter().copied().map(Some).collect(),
+        };
+        for chain in chains {
+            let told = stored(gl, PIPE_FORMAT_R8G8B8A8_UNORM, 2);
+            match chain {
+                Some(chain) => giving(gl, chain, stage, declared, values),
+                None => computing(gl, declared, values, 2),
+            }
+            for bound in [
+                [true; 2],
+                [false, true],
+                [false; 2],
+                [true, false],
+                [true; 2],
+            ] {
+                let what = format!("{stage:?} through {chain:?}, {bound:?}");
+                let pictures = [0.4f32, 0.6].map(|red| {
+                    let picture = stored(gl, number, 2);
+                    gl.write(&picture, 0, [0, 0, 0, 2, 1, 1], &floats(&[red, 0.0]), 8);
+                    picture
+                });
+                let views = [0, 1].map(|n: usize| {
+                    let view = image(&pictures[n], number, (0, 0), [0, 0]);
+                    let resource = view.resource.filter(|_| bound[n]);
+                    ImageView { resource, ..view }
+                });
+                gl.context.set_shader_images(slot, 0, 2, 0, Some(&views));
+                let want = [0, 1].map(|n: usize| match (bound[n], n) {
+                    (false, _) => [0, 0, 0, 255],
+                    (true, 0) => [102, 102, 51, 255],
+                    (true, _) => [153, 102, 51, 255],
+                });
+                let got = match chain {
+                    Some(chain) => given(gl, chain, &targets),
+                    None => {
+                        let own = image(&told, PIPE_FORMAT_R8G8B8A8_UNORM, (0, 0), [0, 0]);
+                        gl.context.set_shader_images(slot, 2, 1, 0, Some(&[own]));
+                        dispatched(gl);
+                        let texels = gl.texels(&told, 0, 0, 4);
+                        [0, 4].map(|at| std::array::from_fn(|n| texels[at + n]))
+                    }
+                };
+                assert_eq!(got, want, "{what}");
+                uses.note();
+                for (picture, (bound, red)) in
+                    pictures.iter().zip(bound.into_iter().zip([0.4, 0.6]))
+                {
+                    let beside = if bound { 0.5 } else { 0.0 };
+                    let texels = gl.texels(picture, 0, 0, 4);
+                    assert_eq!(texels, floats(&[red, beside]), "{what}");
+                }
+            }
+        }
+        gl.context.set_shader_images(slot, 0, 0, 3, None);
+    }
+    uses.told("a_picture_is_read_while_one_is_bound");
     gl.ok();
 }
 

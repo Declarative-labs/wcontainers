@@ -19,9 +19,9 @@ use wcontainers_gpu::{
     reflect::VariantKey, resource::AddressMode, resource::BindingEntry, resource::BindingResource,
     resource::BorderColor, resource::BufferDesc, resource::BufferRange, resource::BufferUsage,
     resource::Filter, resource::MapIntent, resource::ReadSource, resource::SamplerDesc,
-    resource::WriteMode, shader::Program, shader::ShaderModule, shader::ShaderStage,
-    shader::StageSet, slow::SlowPath, state::BlendDesc, state::BlendFactor, state::CullMode,
-    state::FillMode, state::FrontFace, state::INDEX_FORMATS, state::IndexFormat,
+    resource::ViewDimension, resource::WriteMode, shader::Program, shader::ShaderModule,
+    shader::ShaderStage, shader::StageSet, slow::SlowPath, state::BlendDesc, state::BlendFactor,
+    state::CullMode, state::FillMode, state::FrontFace, state::INDEX_FORMATS, state::IndexFormat,
     state::ProvokingVertex, state::RasterDesc, state::StepMode, state::Topology,
     state::VertexAttribute, state::VertexFormat, state::VertexLayoutDesc, state::VertexStream,
 };
@@ -347,6 +347,8 @@ pub(crate) struct Variant {
     /// The formats of the images bound where the program declares images without a format, by
     /// unit.
     image_formats: Vec<(u32, Format)>,
+    /// The image units with nothing bound, a bit each, which the program reads zeros at.
+    unbound_images: u64,
     /// The layers of the multisampled arrays bound where the program samples, by unit, which it
     /// reads a texture each.
     texture_layers: Vec<(u32, u32)>,
@@ -374,6 +376,7 @@ impl Variant {
             border: border_in_program(bound),
             lod_bias: lod_bias_in_program(bound),
             image_formats: image_formats(bound),
+            unbound_images: bound.shader.map_or(0, |_| bound.without_image),
             texture_layers: texture_layers(bound),
             ..Variant::default()
         }
@@ -1023,6 +1026,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
         key,
         bindings,
     } = flattened;
+    let (key, bindings) = bound_images(key, bindings, variant.unbound_images);
     match shader.stage() {
         Stage::Geometry => return convert_geometry(backend, flat, bindings, variant, &key),
         Stage::TessControl => return convert_control(flat, bindings, variant, &key),
@@ -1045,6 +1049,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
     crate::packed::unpack_inputs(&mut routed.module, &variant.packed)?;
     let (module, bindings, helpers, helper_size, slow_paths, early_tests) = if rewrites
         == VariantKey::default()
+        && variant.unbound_images == 0
         && routed.helpers.is_empty()
         && routed.typed.buffers.is_empty()
         && routed.rewrites == wcontainers_nir::direct::Rewrites::default()
@@ -1683,23 +1688,28 @@ fn helper_block<B: Gpu>(
                         .1
                         .to_vec()
                 } else {
-                    let view = bound
-                        .view(unit)
-                        .ok_or("a texel buffer the program reads is not bound")?;
-                    let texels = view
-                        .texels
-                        .as_ref()
-                        .ok_or("a texture bound where the program reads a texel buffer")?;
+                    // One with no buffer has no texels.
+                    let length = match bound.view(unit) {
+                        None => 0,
+                        Some(view) => {
+                            let texels = view.texels.as_ref();
+                            texels
+                                .ok_or("a texture bound where the program reads a texel buffer")?
+                                .length
+                        }
+                    };
                     // The view starts the texture it is copied into.
-                    vec![0, texels.length]
+                    vec![0, length]
                 }
             }
             HelperValue::TexelLayout { slot } => {
-                let unit = unit_of(&built.bindings, SlotKind::Storage, slot)
-                    .ok_or("an image read as texels unbound")?;
-                crate::images::texel_layout::<B>(bound_image(bound, unit)?)?
-                    .words()
-                    .to_vec()
+                match unit_of(&built.bindings, SlotKind::Storage, slot) {
+                    // Nothing is bound there.
+                    None => vec![0; wcontainers_nir::direct::TEXEL_LAYOUT_WORDS],
+                    Some(unit) => crate::images::texel_layout::<B>(bound_image(bound, unit)?)?
+                        .words()
+                        .to_vec(),
+                }
             }
             other => return Err(format!("the helper constant {other:?}")),
         };
@@ -1810,7 +1820,7 @@ pub(crate) fn binding_sets<B: Gpu>(
             .iter()
             .filter(|b| b.added.is_none() && b.kind == SlotKind::Sampler)
             .filter(|b| bound.sampler(b.register).is_none())
-            .filter(|b| bound.view(b.register).is_some_and(|v| v.texels.is_some()))
+            .filter(|b| bound.view(b.register).is_none_or(|v| v.texels.is_some()))
             .map(|b| b.binding)
             .collect();
         let stand_ins = stand_ins(backend, bound, built, made)?;
@@ -1866,21 +1876,26 @@ pub(crate) fn binding_sets<B: Gpu>(
             }
             uniforms.push((b.binding, Uniform::Range(buffer, offset, size)));
         }
-        // Storage whose range its buffer holds none of is a word of zeros: a device binds no range of
-        // no bytes. (The route declares every block of storage as long as its buffer.)
-        let mut stored: Vec<(u32, BufferRange<&B::Buffer>, Option<usize>)> = Vec::new();
+        // Storage with no buffer, or whose range its buffer holds none of, is a word of zeros: a device
+        // binds no range of no bytes. (The route declares every block of storage as long as its buffer.)
+        let mut stored: Vec<(u32, Stored<'_, B>)> = Vec::new();
         for b in stored_buffers(built) {
-            let Some(range) = stored_range(bound, b, storage_align, largest_storage)? else {
-                continue;
+            let range = match b.register.checked_sub(PIPE_MAX_SHADER_IMAGES) {
+                Some(index) => storage_buffer(bound.buffers, index, largest_storage)?,
+                None => {
+                    let image = bound_image(bound, b.register)?;
+                    if !views_buffer::<B>(image) {
+                        continue;
+                    }
+                    backend.record_slow_path(SlowPath::TexelBufferAsStorage);
+                    Some(image_buffer::<B>(image, storage_align)?.0)
+                }
             };
-            if b.register < PIPE_MAX_SHADER_IMAGES {
-                backend.record_slow_path(SlowPath::TexelBufferAsStorage);
-            }
-            let zeros = match range.size {
-                0 => Some(made.zeros(backend, STORAGE_WORD)?),
-                _ => None,
+            let bound = match range.filter(|range| range.size != 0) {
+                Some(range) => Stored::Range(range),
+                None => Stored::Zeros(made.zeros(backend, STORAGE_WORD)?),
             };
-            stored.push((b.binding, range, zeros));
+            stored.push((b.binding, bound));
         }
         let parts: Vec<&[u8]> = copies.iter().map(Vec::as_slice).collect();
         let mut offsets = vec![0; parts.len()];
@@ -2001,15 +2016,15 @@ pub(crate) fn binding_sets<B: Gpu>(
                         }
                     })
                 }
-                SlotKind::Storage => match stored.iter().find(|(at, ..)| *at == b.binding) {
-                    Some((_, range, zeros)) => BindingResource::StorageBuffer {
-                        range: match zeros {
-                            Some(index) => BufferRange {
-                                buffer: &made.buffers[*index],
+                SlotKind::Storage => match stored.iter().find(|(at, _)| *at == b.binding) {
+                    Some((_, stored)) => BindingResource::StorageBuffer {
+                        range: match *stored {
+                            Stored::Zeros(index) => BufferRange {
+                                buffer: &made.buffers[index],
                                 offset: 0,
                                 size: STORAGE_WORD,
                             },
-                            None => *range,
+                            Stored::Range(range) => range,
                         },
                         writable,
                     },
@@ -2061,35 +2076,22 @@ fn stored_buffers<B: Gpu>(built: &Built<B>) -> impl Iterator<Item = &ReflectedBi
     built.bindings.iter().filter(of_api)
 }
 
-/// The range a stage has bound at the storage binding `b` where that is of a buffer: a block's, or an
-/// image's; none for an image of a texture.
-fn stored_range<'a, B: Gpu>(
-    bound: &StageState<'a, B>,
-    b: &ReflectedBinding,
-    align: u64,
-    largest: u64,
-) -> Result<Option<BufferRange<&'a B::Buffer>>, String> {
-    if let Some(index) = b.register.checked_sub(PIPE_MAX_SHADER_IMAGES) {
-        return storage_buffer(bound.buffers, index, largest).map(Some);
-    }
-    let image = bound_image(bound, b.register)?;
-    match views_buffer::<B>(image) {
-        true => Ok(Some(image_buffer::<B>(image, align)?.0)),
-        false => Ok(None),
-    }
+/// What storage of a buffer is bound as: a range of its own, or a buffer of zeros `Images` made.
+enum Stored<'a, B: Gpu> {
+    Range(BufferRange<&'a B::Buffer>),
+    Zeros(usize),
 }
 
 /// The storage buffer bound at `index` of a stage's slots, as the interface binds it: its range rounded
-/// to whole words, within the buffer and the back end's largest binding.
+/// to whole words, within the buffer and the back end's largest binding; none where none is bound.
 pub(crate) fn storage_buffer<B: Gpu>(
     slots: &[Option<Range<B>>],
     index: u32,
     largest: u64,
-) -> Result<BufferRange<&B::Buffer>, String> {
-    let slot = slots
-        .get(index as usize)
-        .and_then(Option::as_ref)
-        .ok_or("a storage buffer the program reads is not bound")?;
+) -> Result<Option<BufferRange<&B::Buffer>>, String> {
+    let Some(slot) = slots.get(index as usize).and_then(Option::as_ref) else {
+        return Ok(None);
+    };
     let resource = &slot.resource;
     let buffer = resource
         .buffer()
@@ -2097,11 +2099,11 @@ pub(crate) fn storage_buffer<B: Gpu>(
     let bytes = resource.words();
     let offset = u64::from(slot.offset);
     let size = u64::from(slot.size).next_multiple_of(STORAGE_WORD);
-    Ok(BufferRange {
+    Ok(Some(BufferRange {
         buffer,
         offset,
         size: size.min(bytes.saturating_sub(offset)).min(largest),
-    })
+    }))
 }
 
 /// How an image the program binds is bound: a view in `made`, or a buffer of its texels there
@@ -2171,6 +2173,33 @@ fn image_views<B: Gpu>(
     Ok(views)
 }
 
+/// Whether the program reads a texel buffer at `binding`.
+fn reads_texel_buffer<B: Gpu>(built: &Built<B>, binding: u32) -> bool {
+    built.helpers.iter().any(
+        |h| matches!(h.value, HelperValue::TexelBufferView { binding: at, .. } if at == binding),
+    )
+}
+
+/// The bindings of a program without its images at the units `unbound` has a bit of, and the key of the
+/// program without them.
+fn bound_images(
+    key: ShaderId,
+    bindings: Vec<ReflectedBinding>,
+    unbound: u64,
+) -> (ShaderId, Vec<ReflectedBinding>) {
+    if unbound == 0 {
+        return (key, bindings);
+    }
+    let mut own = blake3::Hasher::new();
+    own.update(&key).update(&unbound.to_le_bytes());
+    let mut bindings = elements(bindings);
+    bindings.retain(|b| {
+        let image = b.kind == SlotKind::Storage && b.register < PIPE_MAX_SHADER_IMAGES;
+        !image || unbound & crate::bound::unit(b.register) == 0
+    });
+    (*own.finalize().as_bytes(), bindings)
+}
+
 /// The image bound at `unit` of a stage.
 fn bound_image<'s, B: Gpu>(
     bound: &StageState<'s, B>,
@@ -2184,7 +2213,7 @@ fn bound_image<'s, B: Gpu>(
 }
 
 /// The stand-ins made for the views bound where a stage's program samples another kind of value
-/// than theirs ([`Images::stand_in`]), by binding.
+/// than theirs, and for the texel buffers with none bound ([`Images::stand_in`]), by binding.
 fn stand_ins<B: Gpu>(
     backend: &mut B,
     bound: &StageState<'_, B>,
@@ -2196,13 +2225,15 @@ fn stand_ins<B: Gpu>(
         let Some(&(_, kind)) = built.sampled_kinds.iter().find(|&&(at, _)| at == b.binding) else {
             continue;
         };
-        let Some(view) = bound.view(b.register) else {
-            continue;
+        // A texel buffer is read from a flat texture.
+        let shape = match bound.view(b.register) {
+            Some(view) if view.sampled == kind => continue,
+            Some(view) => (view.dimension, view.samples),
+            None if reads_texel_buffer(built, b.binding) => (ViewDimension::D2, 1),
+            None => continue,
         };
-        if view.sampled != kind {
-            let faces = built.layered.contains(&b.binding);
-            stand_ins.push((b.binding, made.stand_in(backend, view, kind, faces)?));
-        }
+        let faces = built.layered.contains(&b.binding);
+        stand_ins.push((b.binding, made.stand_in(backend, shape, kind, faces)?));
     }
     Ok(stand_ins)
 }
@@ -4949,7 +4980,7 @@ pub(crate) mod tests {
 
     apart_by_field! {
         [Own] Variant: unclipped swizzles interpolation pulled streamed targets border lod_bias second_source packed points_in tessellator samples
-            image_formats texture_layers named_layer point_coord unwritten counting; transform nearest
+            image_formats unbound_images texture_layers named_layer point_coord unwritten counting; transform nearest
     }
     apart_by_field! { [Own] PositionTransform: flip_y half_z reverse_z; }
     apart_by_field! { [Own] NearestSampler: unit wrap mipmapped min_lod max_lod border; }

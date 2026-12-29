@@ -52,8 +52,18 @@ pub struct Bound<B: Gpu> {
     pub constants: [Vec<Option<Constants<B>>>; Stage::ALL.len()],
     pub buffers: [Vec<Option<Range<B>>>; Stage::ALL.len()],
     pub images: [Vec<Option<Image<B>>>; Stage::ALL.len()],
+    /// The units of each stage given no image though its program has one there, a bit each: st/mesa gives
+    /// as many units as the program has images.
+    pub without_image: [u64; Stage::ALL.len()],
     pub vertex: Vec<Option<Vertex<B>>>,
 }
+
+/// The bit of an image unit among a stage's.
+pub fn unit(unit: u32) -> u64 {
+    1 << unit
+}
+// A stage's units have a bit each.
+const _: () = assert!(PIPE_MAX_SHADER_IMAGES <= u64::BITS);
 
 /// `n` empty slots.
 fn slots<T>(n: u32) -> Vec<Option<T>> {
@@ -66,6 +76,7 @@ impl<B: Gpu> Default for Bound<B> {
             constants: std::array::from_fn(|_| slots(PIPE_MAX_CONSTANT_BUFFERS)),
             buffers: std::array::from_fn(|_| slots(PIPE_MAX_SHADER_BUFFERS)),
             images: std::array::from_fn(|_| slots(PIPE_MAX_SHADER_IMAGES)),
+            without_image: [0; Stage::ALL.len()],
             vertex: Vec::new(),
         }
     }
@@ -177,6 +188,7 @@ impl<B: Gpu> Bound<B> {
             .ok_or("images past 32 bits of slots")?;
         let slots = taken(&mut self.images[stage as usize], start, all, "images")?;
         // As many are given as `count` says.
+        let without = &mut self.without_image[stage as usize];
         for (at, slot) in slots.iter_mut().enumerate() {
             let given = images.and_then(|i| i.get(at));
             *slot = given.and_then(|i| {
@@ -187,6 +199,11 @@ impl<B: Gpu> Bound<B> {
                     u: i.u,
                 })
             });
+            let bit = unit(start + at as u32);
+            match at < count as usize && slot.is_none() {
+                true => *without |= bit,
+                false => *without &= !bit,
+            }
         }
         Ok(())
     }

@@ -60,6 +60,8 @@ pub struct StageState<'s, B: Gpu> {
     pub samplers: &'s [Option<Arc<Sampler<B>>>],
     pub buffers: &'s [Option<Range<B>>],
     pub images: &'s [Option<Image<B>>],
+    /// The units given no image though the program has one there, a bit each.
+    pub without_image: u64,
     pub shader: Option<&'s Rc<Shader>>,
 }
 
@@ -130,6 +132,7 @@ impl<B: Gpu> Stages<'_, B> {
             samplers: &self.samplers[at],
             buffers: &self.bound.buffers[at],
             images: &self.bound.images[at],
+            without_image: self.bound.without_image[at],
             shader: self.shaders[at].as_ref(),
         }
     }
