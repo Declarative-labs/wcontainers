@@ -682,6 +682,67 @@ fn each_combination_prepared_is_the_one_of_its_draw() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// One program prepared for a texture that can be filtered and for one that cannot is there at the draw of each, which builds none.
+#[test]
+fn each_layout_prepared_is_the_one_of_its_draw() {
+    let source = format!(
+        "{COVER}
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(32) var t: texture_2d<f32>;
+@fragment fn ps() -> @location(0) vec4f {{ return vec4f(textureSampleLevel(t, s, vec2f(0.5), 0.0).x, 0.0, 0.0, 1.0); }}"
+    );
+    let mut b = asked(|desc| {
+        desc.required_features
+            .remove(wgpu::Features::FLOAT32_FILTERABLE);
+    });
+    let k = kit(&mut b, &source);
+    let nearest = sampler(&mut b, Filter::Nearest);
+    let formats = [Format::Rgba8Unorm, Format::R32Float];
+    let mut targets = TargetLayout {
+        colors: [None; MAX_COLOR_TARGETS],
+        depth_stencil: None,
+        samples: 1,
+    };
+    targets.colors[0] = Some(Format::Rgba8Unorm);
+    for format in formats {
+        let mut layouts = [BindingLayoutKey::default(); MAX_BINDING_SETS];
+        layouts[0].unfilterable_textures = u128::from(format == Format::R32Float);
+        b.prepare(&PrepareDesc {
+            program: &k.program,
+            blend: &k.blend,
+            depth_stencil: &k.depth_stencil,
+            raster: &k.raster,
+            vertex_layout: &k.layout,
+            targets,
+            topology: Topology::TriangleList,
+            layouts,
+        });
+    }
+    let built = b.counters().pipelines;
+    let (out, view) = target(&mut b, Format::Rgba8Unorm);
+    for format in formats {
+        let (_held, read) = holding(&mut b, format, 102);
+        let entries = [
+            (16, BindingResource::Sampler(&nearest)),
+            (32, BindingResource::Texture(&read)),
+        ];
+        let set = set(&mut b, entries).unwrap();
+        b.begin_pass(&pass([(0, &view)]));
+        b.draw(&DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..triangle(&k)
+        });
+        b.end_pass();
+        assert_eq!(b.counters().pipelines, built, "{format:?}");
+        assert_eq!(
+            texels(&mut b, &out, 4),
+            [102, 0, 0, 255].repeat(16),
+            "{format:?}"
+        );
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
 /// A device whose frames each stage writes and take query results keeps one ring of each: both start again at a submit.
 #[test]
 fn both_rings_start_again_at_each_submit() {
