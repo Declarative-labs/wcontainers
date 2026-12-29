@@ -399,6 +399,12 @@ in direct3d-11/implementation/direct/data.rs
 - TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D11_D_3D11_BLEND_DESC
 + return_code: component_object_model::structures::HResult(get_i32(
 
+# D3D11_SUBRESOURCE_DATA is a pointer and two UINTs, and each is read where it lies.
+in direct3d-11/implementation/direct/data.rs
++ pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout { pub(crate) sys_mem: usize, pub(crate) sys_mem_pitch: u32, pub(crate) sys_mem_slice_pitch: u32, }
+in direct3d-11/implementation/direct/serve.rs fn device_create_buffer
++ let sys_mem_pitch = get_u32( record, core::mem::offset_of!( WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout, sys_mem_pitch ), );
+
 # ---- The hostile caller in C, one case for each entry.
 
 # IAGetVertexBuffers writes NumBuffers elements to each place: a room of as many is given, one more than the most among them, and what the count is is what the room is.
@@ -406,6 +412,11 @@ in direct3d-11/implementation/direct/tests/c_caller/caller.c case ID3D11DeviceCo
 + uint64_t n1 = pick_count_most(s, MOST); uint32_t a0 = (uint32_t)pick_value(s); uint32_t a1 = (uint32_t)n1; void **a2 = (void **)out_elements(s, n1, sizeof(void *));
 - memset(a2, 0
 - s->null_out == 2 && st
+
+# RSSetViewports's rectangles are numbers, any of which C may pass: they are never made zero at a limit.
+in direct3d-11/implementation/direct/tests/c_caller/caller.c case ID3D11DeviceContext::RSSetViewports
++ uint8_t *a1 = elements_most(s, n0, 24, MOST);
+- memset(a1, 0
 
 # CreateBuffer's description may be of zeros, which its ranges refuse, and no place for the buffer is asked whether the description is one (S_FALSE).
 in direct3d-11/implementation/direct/tests/c_caller/caller.c case ID3D11Device::CreateBuffer
@@ -435,12 +446,20 @@ in direct3d-11/implementation/direct/tests/c_caller/caller.c
 + typedef uint8_t *(*F)(void *, uint8_t *);
 + static const uint8_t CASE_ASKS[CASES ? CASES : 1] = {1, 1,
 
-# Nobody hands out an ID3DBlob here. The caller's crates are those of the set, each interface's library once.
+# Nobody hands out an ID3DBlob here. The caller's crates are those of the set, each interface's library once; D3D11CreateDevice is the seventh export, after 755 methods, and
+# its FeatureLevels at most 16.
 in direct3d-11/implementation/direct/tests/c_caller/caller.rs
 + pub const UNREACHABLE: [(&str, &str); 2] = [ ( wcontainers_direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER,
 + wcontainers_direct3d_common_hostile::asked_here().wrapping_add( wcontainers_directx_graphics_infrastructure_hostile::asked_here().wrapping_add( wcontainers_direct3d_11_hostile::asked_here()
 + let library_3 = direct3d_11_direct::exports(HostileLibrary); let library_4 = direct3d_12_direct::exports(wcontainers_direct3d_12_hostile::HostileLibrary);
 - use wcontainers_component_object_model_direct as component_object_model_direct;
++ (761, wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE, 0, 16, "count FeatureLevels"),
+in direct3d-11/implementation/direct/Cargo.toml
++ wcontainers-direct3d-12-direct = { path = "../../../direct3d-12/implementation/direct" }
++ wcontainers-direct3d-12 = { path = "../../../direct3d-12" }
+- wcontainers-direct3d-11-direct =
+in component-object-model/conformance/declared.rs
++ pub(crate) enum ListOf {
 
 # ---- The hostile driver and the conformance suite.
 
@@ -692,3 +711,61 @@ in direct3d-12/implementation/direct/call.rs impl direct3d_12::Device for System
 # glBlendEquationSeparateiOES takes a buffer's number and two modes, each a GLenum: any number.
 in opengl-es/conformance/suite.rs
 + gl.blend_equation_separatei_oes(pick(&WORDS, seed.wrapping_add(0)), pick(&WORDS, seed.wrapping_add(1)), pick(&WORDS, seed.wrapping_add(2))).is_some();
+
+# ---- By the objects the serving glue holds.
+
+# What C writes through Map's pointer, or gives an upload, is as long as the description of the resource it names says: a buffer's by D3D11_BUFFER_DESC.
+in direct3d-11/implementation/direct/serve.rs fn mapped_length_found
++ ResourceRefFound::Buffer(found) => { let desc = found .part::<Recorded<direct3d_11::structures::BufferDesc>>() .map_or_else( || direct3d_11::Buffer::get_desc(found.value()), |recorded| recorded.0, ); crate::lengths::lent_length_buffer(&desc, subresource, row_pitch, depth_pitch).filter( |length| crate::lengths::within_served_bound_buffer(&desc, subresource, *length), ) }
+in direct3d-11/implementation/direct/serve.rs fn upload_length_found
++ ResourceRefFound::Buffer(found) => found .part::<Recorded<direct3d_11::structures::BufferDesc>>() .and_then(|recorded| { crate::lengths::upload_length_buffer( &recorded.0, subresource, region, row_pitch, depth_pitch, ) }),
+
+# A structure that holds a text is read with the text it points at, so that no test of made-up bytes reads one; one of numbers is.
+in direct3d-11/implementation/direct/data.rs
++ fn windows_win32_graphics_direct_3d11_d_3d11_blend_desc_writes_every_byte_of_its_layout() {
+- d_3d11_input_element_desc_writes_every_byte_of_its_layout
+
+# ---- More of the implementations of the tests, their drives and their suites.
+
+# SetEvictionPriority passes one number, which both logs show, and each implementation logs in its own place.
+in direct3d-11/implementation/recorder/recorder.rs impl direct3d_11::Resource for RecordedBuffer<A> fn set_eviction_priority
++ <A as Recorded>::record(format!( "{}(eviction_priority={:?})", direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY, eviction_priority ));
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::Resource for HostileBuffer<A> fn set_eviction_priority
++ let _ = &eviction_priority; record(format!( "{}(eviction_priority={:?})", direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY, eviction_priority ));
+in direct3d-11/implementation/hostile/hostile.rs
+- <A as Hostile>::record(
++ #[path = "../direct/data.rs"] mod data_direct3d_11;
+- mod data_directx_graphics_infrastructure;
+
+# ReleaseDecoderBuffer returns a HRESULT and nothing beside it. Only the recorder's answers are known values, so only its run holds them.
+in direct3d-11/implementation/recorder/conformance_run.rs
++ (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER, "Ok(())"),
+in direct3d-11/implementation/hostile/conformance_run.rs
+- fn every_answer_holds_known_values() {
+in direct3d-11/implementation/hostile/Cargo.toml
++ wcontainers-component-object-model-conformance = { path = "../../../component-object-model/conformance" }
++ wcontainers-direct3d-11-conformance = { path = "../../conformance" }
+
+# BeginEventInt's label is a list of units; CreateTexture1D's initial data is one for each of its two slices; AcquireNextFrame hands out a frame's description beside its
+# object; no call names more than three buffers beside a list of them; CreateCommandQueue makes an object of each kind by its id.
+in direct3d-11/conformance/suite.rs
++ direct3d_11::DeviceContext2::begin_event_int( this, &[drawn.draw::<u16>(), drawn.draw::<u16>()], drawn.draw::<i32>(), );
++ if let Some((p0, p1)) = answer {
++ if answers.asks() { if let Ok(v0) = &answer { match v0 { direct3d_11::QueryObject::Predicate(v0) => { let object = v0;
+in direct3d-11/conformance/suite.rs fn make_all
++ o.make_more(&Wanted { k4: 3,
+in direct3d-12/conformance/suite.rs fn make_all
++ // ID3D12Device::CreateCommandQueue for CommandAllocator if by_id && (o.k51.is_none()) {
++ &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answer.ok()
+in directx-graphics-infrastructure/conformance/suite.rs
++ if answers.asks() { if let Ok(v0) = &answer { match v0 { directx_graphics_infrastructure::UnknownObject::Adapter(v0) => { let object = v0; let _ = directx_graphics_infrastructure::Adapter4::get_desc3(object); }
+in directx-graphics-infrastructure/conformance/suite.rs fn make_more
++ // IDXGIFactory1::EnumAdapters1, again
+in direct3d-11/implementation/hostile/hostile.rs fn drop_some
+- o.k2 = None;
+
+# CreateBuffer's twelve bytes come with its description; CreateTexture1D's come one list for each of two slices, six texels of four bytes in a row of 24.
+in direct3d-11/conformance/suite.rs call ID3D11Device::CreateBuffer on direct3d_11::Device
++ structure_byte_stride: 4_u32, }, Some(&direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=12_u8).collect(),
+in direct3d-11/conformance/suite.rs call ID3D11Device::CreateTexture1D on direct3d_11::Device
++ &drawn.in_turn([vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32,

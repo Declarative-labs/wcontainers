@@ -268,6 +268,10 @@ fn a_list_is_asked_how_many_it_holds_first() {
     assert_eq!(with(5, "out pMore=null"), out_alone(&["more=null"]));
     assert_eq!(with(4, "out pCount=null"), out_alone(&["count=null"]), "only the list is none before there is room for it");
     assert_eq!(with(5, "out pValues=memory"), out_alone(&["values=memory"]), "and it is no memory");
+    // A call that fails leaves no object, nor a list of any, and says so; anything else it hands out is told.
+    let left = |notes: &[&str]| misread_of("start: u32) -> Result<Vec<u32>, HResult>", &lines("start=2", "Err(HResult(-3))", &[&["in Start=2", "out return=-3"], notes].concat()));
+    assert_eq!([left(&["out pValues=null"]), left(&["out pValues=list 2", "out pValues[0]=null", "out pValues[1]=null"])], [vec![], vec![]]);
+    assert_eq!(left(&["out pValues=3"]), out_alone(&["values=3"]));
     // A call that fails is asked again by none, and one that succeeds and is not asked again is no such question.
     let failed = |status: &str, notes: &[&str]| misread_of("start: u32) -> Result<Vec<u32>, HResult>", &lines("start=2", "Err(HResult(-3))", &[&["in Start=2"], notes, &[&format!("out return={status}")]].concat()));
     assert_eq!(failed("-3", &["in pCount=0", "in pValues=null"]), []);
@@ -516,6 +520,18 @@ fn each_name_is_what_the_headers_declare() {
     let told = facts_differing(&["direct3d_12"], &[], &[], "", &["C type D3D12CreateDevice=0".to_string()]);
     assert!(told.contains(&"d3d12createdevice 1 and 0 are what it is here and what the header has, and nothing says why".to_string()));
     assert!(told.iter().all(|line| !line.contains("clearrendertargetview(")) && told.iter().any(|line| line.starts_with("d3d12highestshadermodel") || line.starts_with("d3dhighestshadermodel")), "a length its page has, and what MinGW has otherwise");
+}
+
+/// Checks that the type of each field is the header's, but of an array of arrays, which is one array here.
+#[test]
+fn the_type_of_an_array_of_arrays_is_another() {
+    let told = |values: [&str; 3]| -> Vec<String> {
+        let notes: Vec<String> = ["Plain", "Of", "OfThose"].iter().zip(values).map(|(field, value)| format!("C type D3D_SHADER_MACRO.{field}={value}")).collect();
+        let told = facts_differing(&["direct3d_common"], &[], &[], "struct D3D_SHADER_MACRO { int Plain; int Of[2]; int OfThose[2][3]; };", &notes);
+        told.into_iter().filter_map(|line| Some(line.strip_prefix("d3dshadermacro.")?.split_once(" are what it is here and what the header has")?.0.to_string())).collect()
+    };
+    assert_eq!(told(["1 int", "1 int [2]", "0 int [6]"]), Vec::<String>::new());
+    assert_eq!(told(["0 int", "0 int [2]", "1 int [6]"]), ["of 1 and 0", "ofthose 0 and 1", "plain 1 and 0"]);
 }
 
 #[test]
