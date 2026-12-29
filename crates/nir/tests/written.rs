@@ -1681,6 +1681,71 @@ fn statements(block: &naga::Block) -> Vec<&naga::Statement> {
     all
 }
 
+/// Each try of an exchange that goes on until it holds compares with the word as last seen: read before the first try, and then what the
+/// try before found there; and the word seen last is what the operation tells.
+#[test]
+fn an_exchange_is_tried_with_the_word_last_seen() {
+    use naga::Statement as S;
+    let source = "#version 450
+layout(local_size_x = 1) in;
+layout(std430) buffer Held { int one; uint other; int told; };
+void main() { told = int(atomicMin(other, 3u)); atomicMax(other, 5u); told = atomicMin(one, -3); }";
+    // The word of the other kind goes through the loop: here the block is of whole numbers with a sign where `told` is stored.
+    let made = rewritten(drawn(Stage::Compute, source)).expect("it is taken");
+    let function = &made.entry_points[0].function;
+    let expressions = &function.expressions;
+    let loads = |of| match expressions[of] {
+        Expression::Load { pointer } => Some(pointer),
+        _ => None,
+    };
+    let is_local = |of| matches!(expressions[of], Expression::LocalVariable(_));
+    let mut before: Vec<&S> = Vec::new();
+    let mut loops = 0;
+    for statement in statements(&function.body) {
+        let S::Loop { body, .. } = statement else {
+            before.push(statement);
+            continue;
+        };
+        loops += 1;
+        let tried = body.iter().find_map(|s| match s {
+            S::Atomic {
+                pointer,
+                fun:
+                    naga::AtomicFunction::Exchange {
+                        compare: Some(compared),
+                    },
+                result: Some(result),
+                ..
+            } => Some((*pointer, *compared, *result)),
+            _ => None,
+        });
+        let (word, compared, result) = tried.expect("an exchange in the loop");
+        let held = loads(compared).expect("what is compared is loaded");
+        assert!(is_local(held), "from a variable of the function");
+        let within = |block: &naga::Block, of| {
+            block
+                .iter()
+                .any(|s| matches!(s, S::Emit(range) if range.clone().any(|e| e == of)))
+        };
+        assert!(within(body, compared), "loaded again at each turn");
+        let stored = |s: &&S| match **s {
+            S::Store { pointer, value } if pointer == held => Some(value),
+            _ => None,
+        };
+        let first: Vec<_> = before.iter().filter_map(stored).collect();
+        assert_eq!(first.len(), 1, "one value before the first try");
+        assert_eq!(loads(first[0]), Some(word), "the word itself");
+        let later: Vec<_> = body.iter().filter_map(|s| stored(&s)).collect();
+        assert_eq!(later.len(), 1, "one value after each try");
+        let Expression::AccessIndex { base, index } = expressions[later[0]] else {
+            panic!("the try's answer is not taken apart");
+        };
+        // The old value is the first member of an exchange's answer (WGSL, `__atomic_compare_exchange_result`).
+        assert_eq!((base, index), (result, 0));
+    }
+    assert!(loops > 0, "no loop");
+}
+
 /// A barrier waits for the memory it names and for the group where it does, and one of neither is nothing.
 #[test]
 fn a_barrier_waits_for_what_it_names() {

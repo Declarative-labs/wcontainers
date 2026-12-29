@@ -601,7 +601,7 @@ fn buffer_view<B: HostWindows>(
 }
 
 /// A buffer read as texels is read whole, past the width of the texture the driver keeps it in and to its last element, from
-/// where the view starts.
+/// where the view starts; past the last there is nothing, though the buffer goes on.
 fn a_buffer_texture_longer_than_a_row_gives_every_element<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_R32_UINT, [SIDE, SIDE, 1], 1, 0);
     gl.framebuffer(&[&target], None);
@@ -629,7 +629,7 @@ void main() { colour = texelFetch(one, at[int(pixel.y)][int(pixel.x)]).x; }",
         ]
         .into_iter()
         .map(|n: u32| n.min(count - 1))
-        .chain([count - 1; 4])
+        .chain([count - 1, count, count + 1, u32::MAX])
         .collect();
         let bytes: Vec<u8> = places.iter().flat_map(|p| p.to_le_bytes()).collect();
         for slot in [0, 1] {
@@ -642,7 +642,10 @@ void main() { colour = texelFetch(one, at[int(pixel.y)][int(pixel.x)]).x; }",
             gl.context.set_constant_buffer(fragment, slot, Some(&held));
         }
         square(gl);
-        let want = places.iter().map(|p| words[(first + p) as usize]);
+        let want = places.iter().map(|&p| match p < count {
+            true => words[(first + p) as usize],
+            false => 0,
+        });
         let want: Vec<u8> = want.flat_map(u32::to_le_bytes).collect();
         assert_eq!(gl.texels(&target, 0, 0, 4), want, "{count} from {first}");
     }
