@@ -1000,6 +1000,15 @@ fn read_unwritten(module: &mut naga::Module, locations: &[u32]) {
     }
 }
 
+/// The key of the module a program of content `program` is converted into for `variant`: a back end keeps
+/// what it makes of a module by its key, so two that differ in anything have two.
+fn module_key(program: ShaderId, variant: &Variant) -> ShaderId {
+    let mut own = blake3::Hasher::new();
+    own.update(&program)
+        .update(format!("{variant:?}").as_bytes());
+    *own.finalize().as_bytes()
+}
+
 /// One stage's program through the NIR route, for `variant`.
 fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result<Built<B>, String> {
     // A geometry program writes its records' position as written; its pass-through transforms it. The
@@ -1026,7 +1035,10 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
         key,
         bindings,
     } = flattened;
-    let (key, bindings) = bound_images(key, bindings, variant.unbound_images);
+    let (key, bindings) = (
+        module_key(key, variant),
+        bound_images(bindings, variant.unbound_images),
+    );
     match shader.stage() {
         Stage::Geometry => return convert_geometry(backend, flat, bindings, variant, &key),
         Stage::TessControl => return convert_control(flat, bindings, variant, &key),
@@ -2180,24 +2192,17 @@ fn reads_texel_buffer<B: Gpu>(built: &Built<B>, binding: u32) -> bool {
     )
 }
 
-/// The bindings of a program without its images at the units `unbound` has a bit of, and the key of the
-/// program without them.
-fn bound_images(
-    key: ShaderId,
-    bindings: Vec<ReflectedBinding>,
-    unbound: u64,
-) -> (ShaderId, Vec<ReflectedBinding>) {
+/// The bindings of a program without its images at the units `unbound` has a bit of.
+fn bound_images(bindings: Vec<ReflectedBinding>, unbound: u64) -> Vec<ReflectedBinding> {
     if unbound == 0 {
-        return (key, bindings);
+        return bindings;
     }
-    let mut own = blake3::Hasher::new();
-    own.update(&key).update(&unbound.to_le_bytes());
     let mut bindings = elements(bindings);
     bindings.retain(|b| {
         let image = b.kind == SlotKind::Storage && b.register < PIPE_MAX_SHADER_IMAGES;
         !image || unbound & crate::bound::unit(b.register) == 0
     });
-    (*own.finalize().as_bytes(), bindings)
+    bindings
 }
 
 /// The image bound at `unit` of a stage.

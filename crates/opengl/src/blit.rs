@@ -1060,7 +1060,7 @@ mod tests {
     #[test]
     fn every_blits_program_is_valid() {
         use naga::ScalarKind::{Float, Sint, Uint};
-        let mut made = 0;
+        let mut made = std::collections::HashSet::new();
         for (writes, kind) in [
             (Writes::Colour, Float),
             (Writes::Colour, Uint),
@@ -1099,12 +1099,13 @@ mod tests {
                             .unwrap_or_else(|e| panic!("{shape:?}: {e}"));
                         let named = |e: &naga::EntryPoint| e.name == entry;
                         assert!(module.module.entry_points.iter().any(named));
+                        // A back end keeps what it makes of a module by its key.
+                        assert!(made.insert(module.key), "{shape:?}: a key of another");
                     }
-                    made += 1;
                 }
             }
         }
-        assert_eq!(made, 26);
+        assert_eq!(made.len(), 2 * 26);
     }
 
     /// An axis reads its source at each pixel's centre from its box's start by the boxes' ratio, forwards or back, and a box of no

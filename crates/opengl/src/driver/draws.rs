@@ -32,7 +32,12 @@ struct Gl<B: HostWindows> {
 macro_rules! on_each_device {
     ($($name:ident)*; $($alone:ident)* $(; $($used:ident)*)?) => {
         mod recorder {
-            $(#[test] fn $name() { super::given_back(super::recorder(), super::$name); })*
+            $(#[test] fn $name() {
+                super::given_back(super::recorder(), |gl| {
+                    super::$name(gl);
+                    super::keys_are_of_their_modules(gl);
+                });
+            })*
         }
         mod webgpu {
             $(#[test] fn $name() { super::given_back(super::webgpu(), super::$name); })*
@@ -59,6 +64,17 @@ where
     let left = gl.driver.shared.backend().held();
     assert_eq!(left, before, "objects held before and after");
     gl.driver.destroy();
+}
+
+/// Each module the driver made has a key no other has: a back end keeps what it makes of one by it.
+fn keys_are_of_their_modules(gl: &Gl<Traced<Recorder>>) {
+    let backend = gl.driver.shared.backend();
+    let mut texts = std::collections::HashMap::new();
+    for shader in backend.inner().shaders() {
+        let text = format!("{:?}", shader.module);
+        let own = texts.entry(shader.key).or_insert_with(|| text.clone());
+        assert!(*own == text, "two modules of one key: {own} and {text}");
+    }
 }
 
 /// Runs `test` on WebGPU, which does not check what a buffer or a texture was made for, and its calls again on the recorder, which

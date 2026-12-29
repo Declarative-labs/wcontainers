@@ -16,6 +16,7 @@ mod unit_tests;
 use recorder::Id;
 use recorder::{Frame, Obj, Pass, Touched};
 use stream::Call;
+use wcontainers_gpu::shader::ShaderModule;
 use wcontainers_gpu::{
     caps::Caps, error::LossReason, format::Format, helpers::Helpers, slow::SlowPaths,
 };
@@ -53,6 +54,14 @@ impl Recorder {
     /// out, in order: what lost the device.
     pub fn violations(&self) -> &[String] {
         &self.violations
+    }
+
+    /// Every shader it holds.
+    pub fn shaders(&self) -> impl Iterator<Item = &ShaderModule> {
+        self.objects.iter().flatten().filter_map(|object| match object {
+            Obj::Shader(module) => Some(&**module),
+            _ => None,
+        })
     }
 
     /// Every frame presented, in order: its window, its format, its width and height, whether it was to
