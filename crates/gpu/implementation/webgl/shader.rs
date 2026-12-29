@@ -187,8 +187,8 @@ pub(crate) fn write_glsl(
     };
     let qualified = qualified_values(module);
     let plain;
-    let module = if qualified.is_empty() {
-        module
+    let written = if qualified.is_empty() {
+        &module.module
     } else {
         plain = qualifiers_removed(module)?;
         &plain
@@ -196,7 +196,7 @@ pub(crate) fn write_glsl(
     let mut out = String::new();
     let mut writer = glsl::Writer::new(
         &mut out,
-        &module.module,
+        written,
         &module.info,
         &options,
         &pipeline,
@@ -480,7 +480,7 @@ fn qualified_values(module: &ShaderModule) -> Vec<Qualified> {
 /// `module` with its entry point's linear values made perspective-correct and its values sampled
 /// per sample sampled at the centre, so naga writes them; [`qualifiers_written`] and
 /// [`linear_by_w`] then qualify them in GLSL.
-fn qualifiers_removed(module: &ShaderModule) -> Result<ShaderModule, String> {
+fn qualifiers_removed(module: &ShaderModule) -> Result<naga::Module, String> {
     let plain = |b: &mut Option<naga::Binding>| {
         if let Some(naga::Binding::Location {
             interpolation,
@@ -534,13 +534,7 @@ fn qualifiers_removed(module: &ShaderModule) -> Result<ShaderModule, String> {
             out.types.replace(ty, t);
         }
     }
-    Ok(ShaderModule {
-        module: out,
-        info: module.info.clone(),
-        entry_point: module.entry_point.clone(),
-        stage: module.stage,
-        key: module.key,
-    })
+    Ok(out)
 }
 
 /// The declarations of `qualified` values given back what [`qualifiers_removed`] took: `sample`
@@ -3044,24 +3038,36 @@ mod tests {
                 @fragment fn {name}_f(v: V) -> @location(0) vec4<f32> {{ return v.v.xyxy; }}"
             )
         };
-        let depth = |kind: &str, at: u32| {
+        let depth = |kind: &str, at: u32, place: &str| {
             format!(
                 "@group(0) @binding(16) var s: sampler;
                 @group(0) @binding(17) var r: sampler;
                 @group(0) @binding({at}) var t: {kind};
                 @fragment fn reads(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{
-                    return vec4<f32>(textureSampleLevel(t, s, p.xy, 0) + textureSampleLevel(t, r, p.yx, 0));
+                    return vec4<f32>(textureSampleLevel(t, s, p.xy{place}, 0) + textureSampleLevel(t, r, p.yx{place}, 0));
                 }}"
             )
         };
         let (flat, varied) = (linear("a", "linear"), linear("b", "linear, sample"));
-        let (one, two) = (depth("texture_depth_2d", 32), depth("texture_depth_2d", 37));
+        let (one, two) = (
+            depth("texture_depth_2d", 32, ""),
+            depth("texture_depth_2d_array", 37, ", i32(p.z)"),
+        );
+        let sampled = "@group(0) @binding(16) var s: sampler;
+            @group(0) @binding(17) var r: sampler;
+            @group(0) @binding(33) var t: texture_3d<f32>;
+            fn turned(v: vec3<f32>) -> vec3<f32> { return v.zxy * 0.5 + sin(v); }
+            @fragment fn volume(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                let at = turned(turned(p.xyz));
+                return textureSampleLevel(t, s, at, 0.0) * textureSampleLevel(t, r, at.yxz, 1.0) + vec4<f32>(at, 1.0);
+            }";
         let all: Vec<(String, &str, ShaderStage)> = vec![
             (flat.clone(), "a_f", ShaderStage::Fragment),
             (varied.clone(), "b_f", ShaderStage::Fragment),
             (flat, "a_v", ShaderStage::Vertex),
             (one, "reads", ShaderStage::Fragment),
             (varied, "b_v", ShaderStage::Vertex),
+            (sampled.into(), "volume", ShaderStage::Fragment),
             (two, "reads", ShaderStage::Fragment),
         ];
         let written = |(wgsl, entry, stage): &(String, &str, ShaderStage)| {
@@ -4010,10 +4016,12 @@ smooth out float {CARRIED}2;
         for at in 0..4 {
             let body = |n| match n == at {
                 true => "sum += textureLoad(t, vec2<i32>(p.xy), 0);",
-                false => "sum -= 1.0;",
+                // By a function of the program's own, which is still the one called.
+                false => "sum -= taken(1.0);",
             };
             let wgsl = format!(
                 "@group(0) @binding(1) var t: texture_depth_2d;
+                fn taken(v: f32) -> f32 {{ return v; }}
                 @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{
                     var sum = 0.0;
                     if (p.x > 1.0) {{
@@ -4038,9 +4046,9 @@ smooth out float {CARRIED}2;
             let (glsl, _, _) = write_glsl(&plain, GlslSettings::default()).expect("writes");
             let main = &glsl[glsl.find(MAIN).expect("a main")..];
             let call = main.find("_wc_plain_depth_0_(").expect("a call");
-            // The three other cases take 1.0 away, before the call or after it.
-            let before = main[..call].matches("- 1.0").count();
-            assert_eq!(main.matches("- 1.0").count(), 3, "{glsl}");
+            // The three other cases call their own, before the call or after it.
+            let before = main[..call].matches(" = taken(1.0)").count();
+            assert_eq!(main.matches(" = taken(1.0)").count(), 3, "{glsl}");
             assert_eq!(before, at, "{glsl}");
         }
     }

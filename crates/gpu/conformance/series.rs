@@ -1453,8 +1453,12 @@ struct V {
 }
 struct O { @location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) c: vec4<f32>, @builtin(frag_depth) d: f32 }
 @vertex fn vs(@location(0) p: vec2<f32>) -> V { return V(vec4<f32>(p, 0.5, 1.0), 0.2, 0.4, 0.6); }
-@fragment fn fs(v: V) -> O {
-    return O(vec4<f32>(v.x, v.y, v.z, 1.0), vec4<f32>(v.z, v.x, v.y, 1.0), vec4<f32>(v.y, v.z, v.x, 1.0), 0.75);
+@fragment fn fs(
+    @location(0) @interpolate(flat) x: f32,
+    @location(1) @interpolate(flat) y: f32,
+    @location(2) @interpolate(flat) z: f32,
+) -> O {
+    return O(vec4<f32>(x, y, z, 1.0), vec4<f32>(z, x, y, 1.0), vec4<f32>(y, z, x, 1.0), 0.75);
 }";
     let p = program(&mut b, MANY_OUTPUTS, "vs", "fs");
     let made: Vec<_> = (0..3).map(|_| rgba8_target(&mut b, 1)).collect();

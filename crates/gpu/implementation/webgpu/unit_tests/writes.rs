@@ -328,7 +328,21 @@ fn arena_buffers_take_writes_from_held_bytes_in_place() {
     let mut held = words(30)[..8].to_vec();
     let mut memory_writer = MemoryWriter::new();
     let guest = ExclusiveSlice::new(held.as_mut_slice(), Ghost::assume_new(), &mut memory_writer);
+    // A shorter write first: each counts for its own length.
+    let mut few = words(70)[..4].to_vec();
+    let mut few_writer = MemoryWriter::new();
+    let few_guest = ExclusiveSlice::new(few.as_mut_slice(), Ghost::assume_new(), &mut few_writer);
     let before = b.counters().buffer_bytes;
+    b.write_buffer_from(
+        &second,
+        4,
+        HeldBytes {
+            bytes: &few_guest,
+            memory_writer: &mut few_writer,
+        },
+        WriteMode::Ordered,
+    );
+    assert_eq!(b.counters().buffer_bytes - before, 4);
     b.write_buffer_from(
         &second,
         4,
@@ -338,7 +352,7 @@ fn arena_buffers_take_writes_from_held_bytes_in_place() {
         },
         WriteMode::Ordered,
     );
-    assert_eq!(b.counters().buffer_bytes - before, 8);
+    assert_eq!(b.counters().buffer_bytes - before, 12);
     let reads = [first, second].map(|buffer| read_buffer_back(&mut b, &buffer, 16));
     b.submit();
     let [got_first, got_second] = reads.map(|rb| finish(&mut b, rb, 16));

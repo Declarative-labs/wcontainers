@@ -1132,15 +1132,22 @@ fn every_face_of_an_alpha_cube_written_at_once_reads_back_as_written() {
 /// `TEXTURE_CUBE_MAP_POSITIVE_X` plus 0 to 5), and the blocks read back as written.
 #[test]
 fn faces_of_a_compressed_cube_written_at_once_reach_their_own_faces() {
+    for level in [0, 2] {
+        faces_of_a_level_reach_their_own(level);
+    }
+}
+
+/// The same of level `level`, of eight texels a side.
+fn faces_of_a_level_reach_their_own(level: u32) {
     let mut b = recorded();
     let t = b
         .create_texture(&TextureDesc {
             dimension: TextureDimension::D2,
             format: Format::Bc1RgbaUnorm,
-            width: 8,
-            height: 8,
+            width: 8 << level,
+            height: 8 << level,
             depth_or_layers: 6,
-            mip_levels: 1,
+            mip_levels: level + 1,
             samples: 1,
             usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
             cube: true,
@@ -1149,7 +1156,7 @@ fn faces_of_a_compressed_cube_written_at_once_reach_their_own_faces() {
         .expect("create_texture");
     let region = TextureRegion {
         texture: &t,
-        mip: 0,
+        mip: level,
         layer: 1,
         origin: Origin { x: 0, y: 0, z: 0 },
         stencil: false,
@@ -1171,7 +1178,7 @@ fn faces_of_a_compressed_cube_written_at_once_reach_their_own_faces() {
     let faces: Vec<String> = (1..=4)
         .map(|face| {
             format!(
-                "{}, 0, 0, 0, 8, 8",
+                "{}, {level}, 0, 0, 8, 8",
                 gles::TEXTURE_CUBE_MAP_POSITIVE_X + face
             )
         })

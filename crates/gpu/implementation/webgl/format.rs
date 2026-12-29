@@ -607,8 +607,16 @@ mod tests {
         let mut kept = [0; 2];
         read.repack(&[1, 2, 3, 7, 4, 5, 6, 200], &mut kept);
         assert_eq!(kept, [7, 200]);
-        let clear = clear_value(Format::A8Unorm, [1f32.to_bits(); 4]);
-        assert_eq!(clear, [0, 0, 0, 1f32.to_bits()]);
+        // A channel a format lacks is a nought, and an alpha a one, whichever format was cleared before.
+        let [none, half, one] = [0f32, 0.5, 1.0].map(f32::to_bits);
+        for (format, kept) in [
+            (Format::A8Unorm, [none, none, none, half]),
+            (Format::Bgrx8Unorm, [half, half, half, one]),
+            (Format::Rgba8Unorm, [half; 4]),
+            (Format::A8Unorm, [none, none, none, half]),
+        ] {
+            assert_eq!(clear_value(format, [half; 4]), kept, "{format:?}");
+        }
     }
 
     /// Each format's uses follow its row of GLES 3.0's table (section 3.8.3, table 3.13) and the

@@ -19,6 +19,7 @@ use wcontainers_gpu::{
     shader::ShaderStage,
     state::*,
 };
+use wcontainers_opengl_es::constants as gles;
 
 type Recorded = Gl<calls::Recorded<wcontainers_opengl_es_direct::OpenGlEsContext>>;
 
@@ -248,34 +249,31 @@ const PICTURES: &str = "
 @fragment fn green() -> @location(0) vec4<f32> { return vec4<f32>(0.0, 1.0, 0.0, 1.0); }
 @fragment fn white() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }";
 
-/// Programs, blend blocks and stencil references that take turns are each what GL draws by then: the one before the last again as well.
+/// Programs, blend blocks and stencil references that take turns are each what GL draws by then: one drawn by before the last as well.
 #[test]
 fn states_that_take_turns_are_each_set_again() {
     let mut b = recorded();
     let (t, tv) = target(&mut b, Format::Rgba8Unorm);
-    let deep = texture(
-        &mut b,
-        Format::Depth24PlusStencil8,
-        2,
-        1,
-        1,
-        TextureUsage::RENDER,
-    );
-    let dv = view(&mut b, &deep, Format::Depth24PlusStencil8, (0, 1));
+    let format = Format::Depth24PlusStencil8;
+    let deep = texture(&mut b, format, 2, 1, 1, TextureUsage::RENDER);
+    let dv = view(&mut b, &deep, format, (0, 1));
     let blocks = blocks(&mut b);
     let layout = layout(&mut b, 8, &[]);
-    let [red, green, white] = ["red", "green", "white"].map(|name| made(&mut b, PICTURES, name));
-    let red_alone = b
-        .create_blend(&BlendDesc {
+    let programs = ["red", "green", "white"].map(|name| made(&mut b, PICTURES, name));
+    let colours = [[255, 0, 0, 255], [0, 255, 0, 255], [255u8; 4]];
+    let of = |b: &mut Recorded, writes| {
+        b.create_blend(&BlendDesc {
             targets: [RenderTargetBlend {
                 blend: None,
-                writes: ColorWrites::R,
+                writes,
             }; MAX_COLOR_TARGETS],
             same_for_all: true,
             alpha_to_coverage: false,
             logic_op: None,
         })
-        .expect("create_blend");
+        .expect("create_blend")
+    };
+    let blends = [of(&mut b, ColorWrites::all()), of(&mut b, ColorWrites::R)];
     let face = StencilFace {
         compare: CompareFn::Equal,
         fail: StencilOp::Keep,
@@ -292,62 +290,75 @@ fn states_that_take_turns_are_each_set_again() {
             depth_bounds: None,
         })
         .expect("create_depth_stencil");
-    let mut drawn = |program, blend, reference: Option<u8>| {
-        let mut pass = colour_pass(&tv, None);
-        pass.depth = Some(DepthAttachment {
-            view: &dv,
-            depth: Some(AspectOps {
-                load: LoadOp::Clear(1.0f32.to_bits()),
+    let mut pass = colour_pass(&tv, None);
+    // The stencil holds 5.
+    pass.depth = Some(DepthAttachment {
+        view: &dv,
+        depth: Some(AspectOps {
+            load: LoadOp::Clear(1.0f32.to_bits()),
+            store: StoreOp::Store,
+            read_only: false,
+        }),
+        stencil: Some(AspectOps {
+            load: LoadOp::Clear(5),
+            store: StoreOp::Store,
+            read_only: false,
+        }),
+    });
+    b.begin_pass(&pass);
+    b.end_pass();
+    if let Some(colour) = &mut pass.colors[0] {
+        colour.load = LoadOp::Load;
+    }
+    if let Some(depth) = &mut pass.depth {
+        (depth.depth, depth.stencil) = (
+            Some(AspectOps {
+                load: LoadOp::Load,
                 store: StoreOp::Store,
                 read_only: false,
             }),
-            // The stencil holds 5.
-            stencil: Some(AspectOps {
-                load: LoadOp::Clear(5),
+            Some(AspectOps {
+                load: LoadOp::Load,
                 store: StoreOp::Store,
                 read_only: false,
             }),
-        });
+        );
+    }
+    // What the target holds, as each draw leaves it: nothing between two of them sets GL's state.
+    let mut held = [0, 0, 0, 255u8];
+    let steps = [
+        (0, 0, 5),
+        (1, 0, 5),
+        (0, 0, 5),
+        (2, 0, 4),
+        (1, 0, 5),
+        (2, 1, 5),
+        (1, 0, 5),
+        (0, 1, 6),
+        (0, 0, 5),
+        (1, 1, 5),
+        (2, 0, 5),
+        (0, 1, 4),
+        (1, 0, 5),
+    ];
+    for (n, (program, blend, reference)) in steps.into_iter().enumerate() {
         b.begin_pass(&pass);
-        let depth_stencil = if reference.is_some() {
-            &equal
-        } else {
-            &blocks.1
-        };
         b.draw(&DrawCall {
-            blend,
-            depth_stencil,
-            stencil_reference: [reference.unwrap_or(0); 2],
-            ..triangle(program, &blocks, &layout)
+            blend: &blends[blend],
+            depth_stencil: &equal,
+            stencil_reference: [reference; 2],
+            ..triangle(&programs[program], &blocks, &layout)
         });
         b.end_pass();
-        let got = texel(&mut b, &t, 0, false, 4);
-        assert_eq!(b.status(), DeviceStatus::Ok);
-        <[u8; 4]>::try_from(got).expect("a texel")
-    };
-    let black = [0, 0, 0, 255];
-    for turn in 0..2 {
-        assert_eq!(
-            drawn(&red, &blocks.0, None),
-            [255, 0, 0, 255],
-            "turn {turn}"
-        );
-        assert_eq!(
-            drawn(&green, &blocks.0, None),
-            [0, 255, 0, 255],
-            "turn {turn}"
-        );
-        assert_eq!(drawn(&white, &blocks.0, None), [255; 4], "turn {turn}");
-        assert_eq!(
-            drawn(&white, &red_alone, None),
-            [255, 0, 0, 255],
-            "turn {turn}"
-        );
-        for reference in [4, 5, 4, 6, 5] {
-            let want = if reference == 5 { [255; 4] } else { black };
-            let what = format!("turn {turn}, reference {reference}");
-            assert_eq!(drawn(&white, &blocks.0, Some(reference)), want, "{what}");
+        if reference == 5 {
+            match blend {
+                0 => held = colours[program],
+                _ => held[0] = colours[program][0],
+            }
         }
+        let got = texel(&mut b, &t, 0, false, 4);
+        assert_eq!(got, held, "step {n}: {program}, {blend}, {reference}");
+        assert_eq!(b.status(), DeviceStatus::Ok);
     }
 }
 
@@ -391,7 +402,7 @@ fn passes_that_take_turns_each_draw_into_their_own() {
     let seen = b
         .create_query_set(QueryKind::OcclusionAny, 1)
         .expect("create_query_set");
-    for (size, want) in [(2u32, 0u64), (4, 1), (2, 0), (4, 1)] {
+    for (size, want) in [(2u32, 0u64), (4, 1), (2, 0), (4, 1), (2, 0), (4, 1)] {
         b.begin_pass(&PassDesc {
             colors: Default::default(),
             depth: None,
@@ -524,7 +535,7 @@ fn each_range_copied_into_a_twin_is_brought_up_to_date() {
     let usage = BufferUsage::INDEX | BufferUsage::VERTEX;
     // The triangle lies at the first, the third and the second three vertices of six and more.
     let twins: [Buffer; 2] = from_fn(|_| buffer(&mut b, &floats(&[9.0; 24]), usage));
-    for (twin, first) in [(0, 0u32), (1, 6), (0, 3), (1, 9)] {
+    for (twin, first) in [(0, 6u32), (1, 0), (0, 3), (1, 9), (1, 3)] {
         let at = 8 * u64::from(first);
         b.copy_buffer(&from, 0, &twins[twin], at, 24);
         let bound = [Some(VertexBinding {
@@ -702,6 +713,53 @@ fn three_rectangles_of_a_stencil_alone_are_cleared() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Three outputs captured one after another into one range need room for all three.
+#[test]
+fn outputs_captured_together_need_room_for_each() {
+    let source = "
+struct Out { @builtin(position) p: vec4<f32>, @location(0) a: f32, @location(1) b: vec2<f32>, @location(2) c: vec3<f32> }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Out {
+    let n = f32(i);
+    return Out(vec4<f32>(0.0), n + 1.0, vec2<f32>(n + 11.0), vec3<f32>(n + 21.0));
+}";
+    let mut b = recorded();
+    let vs = shader(&mut b, source, "vs", ShaderStage::Vertex);
+    let p = b
+        .create_program(&wcontainers_gpu::shader::Program::Render {
+            vertex: &vs,
+            fragment: None,
+        })
+        .expect("create_program");
+    let (blocks, layout) = (blocks(&mut b), layout(&mut b, 8, &[]));
+    let out = buffer(
+        &mut b,
+        &[0; 72],
+        BufferUsage::CAPTURE | BufferUsage::COPY_SRC,
+    );
+    let whole = |size| {
+        [BufferRange {
+            buffer: &out,
+            offset: 0,
+            size,
+        }]
+    };
+    let short = b.capture_vertices(&triangle(&p, &blocks, &layout), &whole(68), false);
+    assert!(matches!(short, Err(GpuError::Invalid(_))), "{short:?}");
+    b.capture_vertices(&triangle(&p, &blocks, &layout), &whole(72), false)
+        .expect("capture_vertices");
+    let mut held = [0; 72];
+    let source = ReadSource::Buffer {
+        buffer: &out,
+        offset: 0,
+        size: 72,
+    };
+    b.read_back_now(&source, &mut held).expect("read_back_now");
+    let vertex = |n: f32| [n + 1.0, n + 11.0, n + 11.0, n + 21.0, n + 21.0, n + 21.0];
+    let want = [0.0, 1.0, 2.0].map(vertex).concat();
+    assert_eq!(held.to_vec(), floats(&want));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Four outputs of unlike sizes are captured apart, each into its own range of a buffer of indices and more, which keeps what a copy
 /// left around it: the ranges are as long as their own outputs need, and one that is not is refused, whichever it is.
 #[test]
@@ -749,9 +807,16 @@ struct Out {
     for t in &targets {
         b.copy_buffer(&from, 0, t, 0, 80);
     }
-    b.capture_vertices(&triangle(&p, &blocks, &layout), &ranges(None), false)
-        .expect("capture_vertices");
+    let calls = crate::kept::calls_of(&mut b, |b| {
+        b.capture_vertices(&triangle(&p, &blocks, &layout), &ranges(None), false)
+            .expect("capture_vertices");
+    });
     for (n, t) in targets.iter().enumerate() {
+        let unbound = format!(
+            "bind_buffer_base({}, {n}, 0)",
+            gles::TRANSFORM_FEEDBACK_BUFFER
+        );
+        assert_eq!(count(&calls, &unbound), 1, "{n}: {calls:?}");
         // As captured, and copied on from the side its indices are read from.
         let copied = buffer(&mut b, &[0; 80], BufferUsage::INDEX | BufferUsage::COPY_SRC);
         b.copy_buffer(t, 0, &copied, 0, 80);
@@ -948,4 +1013,328 @@ fn the_frames_line_names_every_slow_path() {
         let told = format!(" {path:?}={}", before + times);
         assert!(line.contains(&told), "{told} in {line}");
     }
+}
+
+/// What the back end says of texels it cannot read back: drawn into while they held the smallest of their numbers.
+const NOT_READ: &str = "drawn into after a write of their smallest value";
+
+/// Of three targets that hold the smallest of their numbers, which no draw reads back as it was, one alone is loaded: it is told of as
+/// what cannot be read, and the two cleared are read as they are, whichever that one is.
+#[test]
+fn a_target_loaded_beside_cleared_ones_still_holds_its_smallest_numbers() {
+    for loaded in 0..3 {
+        let mut b = recorded();
+        let format = Format::Rgba8Snorm;
+        let usage = MOVED | TextureUsage::RENDER;
+        let held: [_; 3] = from_fn(|_| texture(&mut b, format, 2, 1, 1, usage));
+        let whole = Extent {
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+        };
+        for t in &held {
+            b.write_texture(
+                &region_at(t, 0, 0),
+                whole,
+                &[0x80; 16],
+                8,
+                2,
+                WriteMode::Ordered,
+            );
+        }
+        let views = held.each_ref().map(|t| view(&mut b, t, format, (0, 1)));
+        let mut some = pass(&views);
+        for (n, slot) in some.colors.iter_mut().flatten().enumerate() {
+            if n != loaded {
+                slot.load = LoadOp::Clear([0; 4]);
+            }
+        }
+        b.begin_pass(&some);
+        b.end_pass();
+        for (_, t) in held.iter().enumerate().filter(|(n, _)| *n != loaded) {
+            assert_eq!(read_now(&mut b, region_at(t, 0, 0), whole, 16), [0; 16]);
+        }
+        assert_eq!(b.status(), DeviceStatus::Ok, "{loaded} loaded");
+        let source = ReadSource::Texture {
+            region: region_at(&held[loaded], 0, 0),
+            extent: whole,
+        };
+        assert!(b.read_back_now(&source, &mut [0; 16]).is_err());
+        assert!(b.last_log().contains(NOT_READ), "{}", b.last_log());
+    }
+}
+
+/// What is known of each level a texture's host copy holds, whether it was drawn into since and whether it holds the smallest of its
+/// numbers, is of that level: whatever was known of another level, or of another texture, before.
+#[test]
+fn what_is_known_of_a_third_level_is_its_own() {
+    let mut b = recorded();
+    let format = Format::Rgba8Snorm;
+    let usage = MOVED | TextureUsage::RENDER;
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    let side = |mip: u32| 8u32 >> mip;
+    let whole = |mip| Extent {
+        width: side(mip),
+        height: side(mip),
+        depth_or_layers: 1,
+    };
+    let fill = |b: &mut Recorded, t, mip: u32, texel: u8| {
+        let texels = vec![texel; (4 * side(mip) * side(mip)) as usize];
+        let write = WriteMode::Ordered;
+        b.write_texture(
+            &region_at(t, mip, 0),
+            whole(mip),
+            &texels,
+            4 * side(mip),
+            side(mip),
+            write,
+        );
+    };
+    let clear = |b: &mut Recorded, t, mip: u32, value: Option<f32>| {
+        let v = view(b, t, format, (mip, 1));
+        let mut pass = pass(std::slice::from_ref(&v));
+        if let (Some(value), Some(colour)) = (value, &mut pass.colors[0]) {
+            colour.load = LoadOp::Clear([(value / 127.0).to_bits(); 4]);
+        }
+        b.begin_pass(&pass);
+        b.end_pass();
+    };
+    let holds = |b: &mut Recorded, t, mip: u32, want: u8, what: &str| {
+        let got = read_now(
+            b,
+            region_at(t, mip, 0),
+            whole(mip),
+            (4 * side(mip) * side(mip)) as usize,
+        );
+        assert!(
+            got.iter().all(|v| *v == want),
+            "{what}, level {mip}: {got:?}, not {want}"
+        );
+    };
+    // A texture whose third level loses its smallest numbers, and nothing else is known of.
+    let first = texture(&mut b, format, 8, 3, 1, usage);
+    fill(&mut b, &first, 2, 0x80);
+    fill(&mut b, &first, 2, 5);
+    holds(&mut b, &first, 2, 5, "written over");
+    // Levels drawn into are read as drawn once another is written whole.
+    let third = texture(&mut b, format, 8, 3, 1, usage);
+    (0..3).for_each(|mip| fill(&mut b, &third, mip, 1));
+    (0..3).for_each(|mip| clear(&mut b, &third, mip, Some(20.0)));
+    fill(&mut b, &third, 2, 9);
+    for (mip, want) in [(1, 20), (0, 20), (2, 9)] {
+        holds(&mut b, &third, mip, want, "drawn beside one written");
+    }
+    // The third level, drawn into, takes the smallest number beside what was drawn, while the first has it already.
+    let fourth = texture(&mut b, format, 8, 3, 1, usage);
+    fill(&mut b, &fourth, 0, 0x80);
+    (1..3).for_each(|mip| fill(&mut b, &fourth, mip, 1));
+    clear(&mut b, &fourth, 2, Some(20.0));
+    b.write_texture(
+        &region_at(&fourth, 2, 0),
+        one,
+        &[0x80; 4],
+        4,
+        1,
+        WriteMode::Ordered,
+    );
+    let got = read_now(&mut b, region_at(&fourth, 2, 0), whole(2), 16);
+    assert_eq!(got, [[0x80; 4], [20; 4], [20; 4], [20; 4]].concat());
+    // Copied where the first level is drawn into and the third has the smallest number, the third's goes as it is.
+    let plain = texture(&mut b, Format::Rgba8Unorm, 8, 3, 1, usage);
+    let fifth = texture(&mut b, format, 8, 3, 1, usage);
+    (0..3).for_each(|mip| fill(&mut b, &fifth, mip, 0x80));
+    clear(&mut b, &fifth, 0, Some(20.0));
+    b.copy_texture(&region_at(&fifth, 2, 0), &region_at(&plain, 2, 0), whole(2));
+    holds(&mut b, &plain, 2, 0x80, "copied");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    // One whose every level has them: the third loses its own, and the first keeps its own through a pass that draws nothing.
+    let second = texture(&mut b, format, 8, 3, 1, usage);
+    (0..3).for_each(|mip| fill(&mut b, &second, mip, 0x80));
+    fill(&mut b, &second, 2, 6);
+    clear(&mut b, &second, 2, None);
+    holds(&mut b, &second, 2, 6, "written over and loaded");
+    clear(&mut b, &second, 0, None);
+    let source = ReadSource::Texture {
+        region: region_at(&second, 0, 0),
+        extent: whole(0),
+    };
+    assert!(b.read_back_now(&source, &mut [0; 256]).is_err());
+    assert!(b.last_log().contains(NOT_READ), "{}", b.last_log());
+}
+
+/// Levels are made of the one above as far as each call says, whatever the call before it said.
+#[test]
+fn levels_are_made_as_far_as_each_call_says() {
+    let mut b = recorded();
+    let format = Format::Rgba8Unorm;
+    let usage = MOVED | TextureUsage::RENDER;
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width: 8,
+        height: 8,
+        depth_or_layers: 1,
+        mip_levels: 4,
+        samples: 1,
+        usage,
+        cube: false,
+        reinterpret: false,
+    };
+    let t = b.create_texture(&desc).expect("create_texture");
+    let mut held = [0u8; 4];
+    for (n, last) in [(1u8, 4u32), (2, 2), (3, 4), (4, 3), (5, 2), (6, 4)] {
+        let whole = Extent {
+            width: 8,
+            height: 8,
+            depth_or_layers: 1,
+        };
+        let texels = [10 * n; 4 * 64];
+        b.write_texture(
+            &region_at(&t, 0, 0),
+            whole,
+            &texels,
+            32,
+            8,
+            WriteMode::Ordered,
+        );
+        b.generate_mips(&t, &desc, format, 1..last, 0..1)
+            .expect("generate_mips");
+        held[..last as usize].fill(10 * n);
+        for mip in 0..4u32 {
+            let got = texel(&mut b, &t, mip, false, 4);
+            assert_eq!(
+                got, [held[mip as usize]; 4],
+                "level {mip} of call {n}, to {last}"
+            );
+        }
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
+/// A program whose outputs were captured together and apart, seen and unseen, takes each of the four programs made for that with it.
+#[test]
+fn a_program_takes_each_of_its_captures_with_it() {
+    let source = "
+struct Out { @builtin(position) p: vec4<f32>, @location(0) a: f32, @location(1) b: f32 }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Out {
+    return Out(vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0), f32(i), f32(i) + 10.0);
+}
+@fragment fn fs(v: Out) -> @location(0) vec4<f32> { return vec4<f32>(1.0); }";
+    let mut b = recorded();
+    let (_t, tv) = target(&mut b, Format::Rgba8Unorm);
+    let (blocks, layout) = (blocks(&mut b), layout(&mut b, 8, &[]));
+    let usage = BufferUsage::CAPTURE | BufferUsage::COPY_SRC;
+    let into: [Buffer; 2] = from_fn(|_| buffer(&mut b, &[0; 24], usage));
+    let vs = shader(&mut b, source, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, source, "fs", ShaderStage::Fragment);
+    let calls = crate::kept::calls_of(&mut b, |b| {
+        let p = program(b, &vs, &fs);
+        for rasterize in [false, true] {
+            for apart in [false, true] {
+                let given: [BufferRange<&Buffer>; 2] = from_fn(|n| BufferRange {
+                    buffer: &into[n],
+                    offset: 0,
+                    size: if apart { 12 } else { 24 },
+                });
+                let given = &given[..if apart { 2 } else { 1 }];
+                if rasterize {
+                    b.begin_pass(&colour_pass(&tv, None));
+                }
+                b.capture_vertices(&triangle(&p, &blocks, &layout), given, rasterize)
+                    .expect("capture_vertices");
+                if rasterize {
+                    b.end_pass();
+                }
+                let mut held = [0; 24];
+                let source = ReadSource::Buffer {
+                    buffer: &into[0],
+                    offset: 0,
+                    size: 24,
+                };
+                b.read_back_now(&source, &mut held).expect("read_back_now");
+                let want = match apart {
+                    true => floats(&[0.0, 1.0, 2.0]),
+                    false => floats(&[0.0, 10.0, 1.0, 11.0, 2.0, 12.0]),
+                };
+                assert_eq!(held[..want.len()], want, "apart {apart}, seen {rasterize}");
+            }
+        }
+        b.destroy(Object::Program(p));
+    });
+    assert_eq!(count(&calls, "create_program("), 5);
+    assert_eq!(count(&calls, "delete_program("), 5);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Nine textures, three in each of three sets, are each sampled as they were drawn since, through views of another format than theirs.
+#[test]
+fn each_texture_of_each_set_is_sampled_as_drawn_since() {
+    let mut b = recorded();
+    let (own, seen) = (Format::Rgba8UnormSrgb, Format::Rgba8Unorm);
+    let usage = MOVED | TextureUsage::RENDER;
+    let held: [_; 9] = from_fn(|_| texture(&mut b, own, 2, 1, 1, usage));
+    let as_seen = held.each_ref().map(|t| view(&mut b, t, seen, (0, 1)));
+    let drawn_into = held.each_ref().map(|t| view(&mut b, t, own, (0, 1)));
+    let declared: String = (0..9)
+        .map(|n| {
+            format!(
+                "@group({}) @binding({}) var t{n}: texture_2d<f32>;\n",
+                n / 3,
+                32 + n % 3
+            )
+        })
+        .collect();
+    let sum: Vec<String> = (0..9)
+        .map(|n| format!("textureLoad(t{n}, vec2<i32>(0), 0).x"))
+        .collect();
+    let fragment = format!(
+        "{PICTURES}\n{declared}@fragment fn all() -> @location(0) vec4<f32> {{ return vec4<f32>({}, 0.0, 0.0, 1.0); }}",
+        sum.join(" + ")
+    );
+    let read = made(&mut b, &fragment, "all");
+    let sets: [_; 3] = from_fn(|group| {
+        let entries = (0..3usize).map(|n| {
+            (
+                32 + n as u32,
+                BindingResource::Texture(&as_seen[3 * group + n]),
+            )
+        });
+        set(&mut b, entries).expect("create_binding_set")
+    });
+    let (blocks, layout) = (blocks(&mut b), layout(&mut b, 8, &[]));
+    let (out, ov) = target(&mut b, seen);
+    let mut linear = [0.0f32; 9];
+    for turn in 0..2 {
+        for n in 0..9 {
+            // Of each another step, held encoded and read as it is held.
+            linear[n] = (n + 1 + 9 * turn) as f32 / 1000.0;
+            let mut clear = colour_pass(&drawn_into[n], None);
+            if let Some(colour) = &mut clear.colors[0] {
+                colour.load = LoadOp::Clear([linear[n].to_bits(); 4]);
+            }
+            b.begin_pass(&clear);
+            b.end_pass();
+            b.begin_pass(&colour_pass(&ov, None));
+            b.draw(&DrawCall {
+                bindings: [Some(&sets[0]), Some(&sets[1]), Some(&sets[2]), None],
+                ..triangle(&read, &blocks, &layout)
+            });
+            b.end_pass();
+            let encoded = |v: f32| match v {
+                v if v <= 0.003_130_8 => (12.92 * v * 255.0).round() as u32,
+                v => ((1.055 * v.powf(1.0 / 2.4) - 0.055) * 255.0).round() as u32,
+            };
+            let want = linear.iter().map(|v| encoded(*v)).sum::<u32>().min(255);
+            let got = u32::from(texel(&mut b, &out, 0, false, 4)[0]);
+            assert!(
+                got.abs_diff(want) < 2,
+                "turn {turn}, texture {n}: {got}, not {want}"
+            );
+        }
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }

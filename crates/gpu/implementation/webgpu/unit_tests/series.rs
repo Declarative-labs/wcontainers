@@ -10,7 +10,8 @@ use crate::WebGpu;
 use core::array::from_fn;
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, Object, PrepareDesc, draw::*,
-    error::DeviceStatus, format::Format, resource::*, slow::SlowPath, state::*,
+    error::DeviceStatus, format::Format, resource::*, shader::Program, shader::ShaderModule,
+    shader::ShaderStage, slow::SlowPath, state::*,
 };
 
 const ADD: BlendComponent = BlendComponent {
@@ -21,11 +22,16 @@ const ADD: BlendComponent = BlendComponent {
 
 /// The device a test runs on, with what `change` asks of its limits.
 fn limited(change: impl Fn(&mut wgpu::Limits)) -> WebGpu {
+    asked(|desc| change(&mut desc.required_limits))
+}
+
+/// The device a test runs on, asked for as `change` says.
+fn asked(change: impl Fn(&mut wgpu::DeviceDescriptor<'_>)) -> WebGpu {
     let instance = draw::instance(wgpu::Backends::all());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default()));
     let adapter = adapter.expect("an adapter");
     let mut desc = WebGpu::device_descriptor(&adapter);
-    change(&mut desc.required_limits);
+    change(&mut desc);
     let made = pollster::block_on(adapter.request_device(&desc));
     let (device, queue) = made.expect("a device");
     WebGpu::new(&adapter, device, queue).expect("the back end")
@@ -693,4 +699,555 @@ fn both_rings_start_again_at_each_submit() {
     assert_eq!(rings[1], rings[0]);
     assert_eq!(rings[2], rings[0]);
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Of three textures one alone cannot be filtered: a program that loads from all three reads each, whichever that one is, by sets made and
+/// drawn one after another.
+#[test]
+fn a_texture_the_device_cannot_filter_may_be_any_of_three() {
+    let source = format!(
+        "{COVER}
+@group(0) @binding(32) var x: texture_2d<f32>;
+@group(0) @binding(33) var y: texture_2d<f32>;
+@group(0) @binding(34) var z: texture_2d<f32>;
+@fragment fn ps() -> @location(0) vec4f {{
+    let at = vec2i(1);
+    return vec4f(textureLoad(x, at, 0).x, textureLoad(y, at, 0).x, textureLoad(z, at, 0).x, 1.0);
+}}"
+    );
+    let mut b = asked(|desc| {
+        desc.required_features
+            .remove(wgpu::Features::FLOAT32_FILTERABLE)
+    });
+    let uses = &b.caps().formats.uses;
+    assert!(!uses[Format::R32Float as usize].contains(crate::FormatUse::FILTER));
+    let k = kit(&mut b, &source);
+    let (t, view) = target(&mut b, Format::Rgba8Unorm);
+    for turn in 0..2 {
+        for alone in [2, 0, 1, 2] {
+            let held: [_; 3] = from_fn(|n| {
+                let value = 51 * (n as u8 + 1);
+                let (format, texel) = match n == alone {
+                    true => (Format::R32Float, (f32::from(value) / 255.0).to_le_bytes()),
+                    false => (Format::Rgba8Unorm, [value; 4]),
+                };
+                let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+                let (held, view) = draw::texture_2d(&mut b, format, SIDE, SIDE, usage).unwrap();
+                let texels = texel.repeat((SIDE * SIDE) as usize);
+                let write = WriteMode::Ordered;
+                b.write_texture(
+                    &region(&held),
+                    extent(SIDE, SIDE),
+                    &texels,
+                    4 * SIDE,
+                    SIDE,
+                    write,
+                );
+                (held, view)
+            });
+            let entries = (32..)
+                .zip(&held)
+                .map(|(at, (_, view))| (at, BindingResource::Texture(view)));
+            let set = set(&mut b, entries).unwrap();
+            b.begin_pass(&pass([(0, &view)]));
+            b.draw(&DrawCall {
+                bindings: [Some(&set), None, None, None],
+                ..triangle(&k)
+            });
+            b.end_pass();
+            let got = texels(&mut b, &t, 4);
+            assert_eq!(
+                got,
+                [51, 102, 153, 255].repeat(16),
+                "turn {turn}, {alone} alone"
+            );
+            assert_eq!(b.status(), DeviceStatus::Ok);
+        }
+    }
+}
+
+/// A sampler that filters is refused beside a texture the device cannot filter, and one that does not filter is taken, whichever was made
+/// first.
+#[test]
+fn each_sampler_filters_or_does_not() {
+    let source = format!(
+        "{COVER}
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(32) var t: texture_2d<f32>;
+@fragment fn ps() -> @location(0) vec4f {{ return vec4f(textureSampleLevel(t, s, vec2f(0.5), 0.0).x, 0.0, 0.0, 1.0); }}"
+    );
+    for order in [
+        [Filter::Nearest, Filter::Linear],
+        [Filter::Linear, Filter::Nearest],
+    ] {
+        let mut b = asked(|desc| {
+            desc.required_features
+                .remove(wgpu::Features::FLOAT32_FILTERABLE)
+        });
+        let samplers = order.map(|filter| {
+            b.create_sampler(&SamplerDesc {
+                min: filter,
+                mag: filter,
+                mip: Filter::Nearest,
+                address: [AddressMode::Clamp; 3],
+                lod_range: [0, 0],
+                anisotropy: 1,
+                compare: None,
+                border: BorderColor::TransparentBlack,
+            })
+            .unwrap()
+        });
+        let k = kit(&mut b, &source);
+        let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+        let (_t, held) = draw::texture_2d(&mut b, Format::R32Float, SIDE, SIDE, usage).unwrap();
+        let (_out, view) = target(&mut b, Format::Rgba8Unorm);
+        // The one that does not filter first: the refusal of the other loses the device.
+        let mut both: Vec<_> = order.into_iter().zip(&samplers).collect();
+        both.sort_by_key(|(filter, _)| *filter == Filter::Linear);
+        for (filter, sampler) in both {
+            let entries = [
+                (16, BindingResource::Sampler(sampler)),
+                (32, BindingResource::Texture(&held)),
+            ];
+            let set = set(&mut b, entries);
+            if let Ok(set) = &set {
+                b.begin_pass(&pass([(0, &view)]));
+                b.draw(&DrawCall {
+                    bindings: [Some(set), None, None, None],
+                    ..triangle(&k)
+                });
+                b.end_pass();
+            }
+            let taken = set.is_ok() && b.status() == DeviceStatus::Ok;
+            assert_eq!(taken, filter == Filter::Nearest, "{filter:?} of {order:?}");
+        }
+    }
+}
+
+/// A packed target among whole ones is rounded after each of two draws of a pass that blend into it alone, wherever among them it is.
+#[test]
+fn a_packed_target_among_others_is_rounded_after_each_draw() {
+    let source = format!(
+        "{COVER}
+struct Out {{ @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f, @location(3) d: vec4f }}
+@fragment fn ps() -> Out {{
+    let step = vec4f(0.7 / 31.0, 0.0, 0.7 / 31.0, 1.0);
+    return Out(step, step, step, step);
+}}"
+    );
+    for packed in 0..4 {
+        let mut b = device();
+        let mut k = kit(&mut b, &source);
+        let mut desc = draw::opaque();
+        desc.same_for_all = false;
+        desc.targets[packed].blend = Some((ADD, ADD));
+        k.blend = b.create_blend(&desc).unwrap();
+        let targets: [_; 4] = from_fn(|n| match n == packed {
+            true => target(&mut b, Format::B5g6r5Unorm),
+            false => target(&mut b, Format::Rgba8Unorm),
+        });
+        b.begin_pass(&pass(targets.iter().map(|t| &t.1).enumerate()));
+        b.draw(&triangle(&k));
+        b.draw(&triangle(&k));
+        b.end_pass();
+        let word: u16 = 2 << 11 | 2;
+        let got = texels(&mut b, &targets[packed].0, 2);
+        assert_eq!(got, word.to_le_bytes().repeat(16), "target {packed}");
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
+/// Four packed targets of a pass that a write between two of its draws cuts in two are each rounded where it is cut.
+#[test]
+fn each_of_four_packed_targets_is_rounded_where_its_pass_is_cut() {
+    let source = format!(
+        "{COVER}
+struct Out {{ @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f, @location(3) d: vec4f }}
+@group(0) @binding(0) var<uniform> step: vec4f;
+@fragment fn ps() -> Out {{
+    return Out(step, step, step, step);
+}}"
+    );
+    let mut b = device();
+    let mut k = kit(&mut b, &source);
+    let mut desc = draw::opaque();
+    desc.targets[0].blend = Some((ADD, ADD));
+    k.blend = b.create_blend(&desc).unwrap();
+    let targets: [_; 4] = from_fn(|_| target(&mut b, Format::B5g6r5Unorm));
+    let step: Vec<u8> = [0.7f32 / 31.0, 0.0, 0.7 / 31.0, 1.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let held = buffer(&mut b, 16, BufferUsage::UNIFORM, MapIntent::Rarely);
+    b.write_buffer(&held, 0, &step, WriteMode::Ordered);
+    let set = set(&mut b, [(0, uniform(&held, 0))]).unwrap();
+    let call = || DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..triangle(&k)
+    };
+    b.begin_pass(&pass(targets.iter().map(|t| &t.1).enumerate()));
+    b.draw(&call());
+    // Of a buffer the open pass reads.
+    b.write_buffer(&held, 0, &step, WriteMode::Ordered);
+    b.draw(&call());
+    b.end_pass();
+    let word: u16 = 2 << 11 | 2;
+    for (n, (t, _)) in targets.iter().enumerate() {
+        let got = texels(&mut b, t, 2);
+        assert_eq!(got, word.to_le_bytes().repeat(16), "target {n}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Four targets of whole numbers are each cleared to a number of their own that no float holds.
+#[test]
+fn each_of_four_targets_is_cleared_to_its_own_whole_number() {
+    let mut b = device();
+    let targets: [_; 4] = from_fn(|_| target(&mut b, Format::R32Uint));
+    let value = |n: usize| 0x0100_0001 + 2 * n as u32;
+    let mut pass = pass(targets.iter().map(|t| &t.1).enumerate());
+    for (n, color) in pass.colors.iter_mut().flatten().enumerate() {
+        color.load = LoadOp::Clear([value(n); 4]);
+    }
+    b.begin_pass(&pass);
+    b.end_pass();
+    for (n, (t, _)) in targets.iter().enumerate() {
+        let want = value(n).to_le_bytes().repeat(16);
+        assert_eq!(texels(&mut b, t, 4), want, "target {n}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A part of three layers of depth and stencil is copied from three others and read back, each layer its own.
+#[test]
+fn a_part_of_three_layers_of_stencil_is_copied_and_read() {
+    let mut b = device();
+    let format = Format::Depth24PlusStencil8;
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width: SIDE,
+        height: SIDE,
+        depth_or_layers: 5,
+        mip_levels: 1,
+        samples: 1,
+        usage: TextureUsage::COPY_SRC
+            | TextureUsage::COPY_DST
+            | TextureUsage::SAMPLE
+            | TextureUsage::RENDER,
+        cube: false,
+        reinterpret: false,
+    };
+    let [from, into] = [(); 2].map(|()| b.create_texture(&desc).unwrap());
+    let at = |texture, layer, corner| TextureRegion {
+        texture,
+        mip: 0,
+        layer,
+        origin: Origin {
+            x: corner,
+            y: corner,
+            z: 0,
+        },
+        stencil: true,
+    };
+    let five = Extent {
+        depth_or_layers: 5,
+        ..extent(SIDE, SIDE)
+    };
+    // Texel (x, y) of layer z.
+    let own = |x: u32, y: u32, z: u32| (40 * z + 4 * y + x + 1) as u8;
+    let each = |of: &dyn Fn(u32, u32, u32) -> u8| -> Vec<u8> {
+        let all =
+            (0..5).flat_map(|z| (0..SIDE).flat_map(move |y| (0..SIDE).map(move |x| (x, y, z))));
+        all.map(|(x, y, z)| of(x, y, z)).collect()
+    };
+    for (texture, bytes) in [(&from, each(&own)), (&into, each(&|_, _, _| 0))] {
+        let write = WriteMode::Ordered;
+        b.write_texture(&at(texture, 0, 0), five, &bytes, SIDE, SIDE, write);
+    }
+    let part = Extent {
+        depth_or_layers: 3,
+        ..extent(2, 2)
+    };
+    b.copy_texture(&at(&from, 2, 1), &at(&into, 1, 1), part);
+    let read = |b: &mut WebGpu, region, extent: Extent| {
+        let size = extent.width * extent.height * extent.depth_or_layers;
+        let read = b
+            .read_back(&ReadSource::Texture { region, extent })
+            .unwrap();
+        b.submit();
+        finish(b, read, size as usize)
+    };
+    let held = |x: u32, y: u32, z: u32| match (1..3).contains(&x)
+        && (1..3).contains(&y)
+        && (1..4).contains(&z)
+    {
+        true => own(x, y, z + 1),
+        false => 0,
+    };
+    let parts: Vec<u8> = (1..4)
+        .flat_map(|z| [(1, 1), (2, 1), (1, 2), (2, 2)].map(|(x, y)| held(x, y, z)))
+        .collect();
+    assert_eq!(read(&mut b, at(&into, 1, 1), part), parts, "the part alone");
+    assert_eq!(read(&mut b, at(&into, 0, 0), five), each(&held));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A program takes as many immediate bytes as the stage with the most of them reads, whichever stage that is.
+#[test]
+fn a_program_takes_the_immediates_of_either_stage() {
+    let small = "struct Few { x: f32, y: f32 } var<immediate> few: Few;";
+    let large =
+        "struct Many { x: f32, y: f32, z: f32, w: f32, more: vec4f } var<immediate> many: Many;";
+    let vertex = |declared: &str, read: &str| {
+        format!(
+            "{declared}
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {{
+    return vec4f(f32(i % 2) * 4.0 - 1.0 + {read}, f32(i / 2) * 4.0 - 1.0, 0.5, 1.0);
+}}"
+        )
+    };
+    let fragment = |declared: &str, read: &str| {
+        format!(
+            "{declared}\n@fragment fn ps() -> @location(0) vec4f {{ return vec4f({read}, 0.0, 1.0); }}"
+        )
+    };
+    let immediates: Vec<u8> = [0.2f32, 0.4, 0.6, 0.8, 0.0, 0.0, 0.0, 1.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    for (vertex, fragment, want) in [
+        (
+            vertex(small, "few.x * 0.0"),
+            fragment(large, "many.z * many.more.w, many.w"),
+            [153, 204, 0, 255],
+        ),
+        (
+            vertex(large, "many.more.x"),
+            fragment(small, "few.x, few.y"),
+            [51, 102, 0, 255],
+        ),
+    ] {
+        let mut b = device();
+        let mut k = kit(&mut b, COVER_WHITE);
+        let [vertex, fragment] = [
+            (&vertex, "vs", ShaderStage::Vertex),
+            (&fragment, "ps", ShaderStage::Fragment),
+        ]
+        .map(|(source, entry, stage)| {
+            let module = naga::front::wgsl::parse_str(source).unwrap();
+            let flags = naga::valid::ValidationFlags::all();
+            let allowed = naga::valid::Capabilities::IMMEDIATES;
+            let info = naga::valid::Validator::new(flags, allowed).validate(&module);
+            b.create_shader(&ShaderModule {
+                module,
+                info: info.unwrap(),
+                entry_point: entry.into(),
+                stage,
+                key: [0; 32],
+            })
+            .unwrap()
+        });
+        let program = Program::Render {
+            vertex: &vertex,
+            fragment: Some(&fragment),
+        };
+        k.program = b.create_program(&program).unwrap();
+        let (t, view) = target(&mut b, Format::Rgba8Unorm);
+        b.begin_pass(&pass([(0, &view)]));
+        b.draw(&DrawCall {
+            immediates: &immediates,
+            ..triangle(&k)
+        });
+        b.end_pass();
+        assert_eq!(texels(&mut b, &t, 4), want.repeat(16));
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
+const COVER_WHITE: &str = "
+@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }
+@fragment fn ps() -> @location(0) vec4f { return vec4f(1.0); }";
+
+/// Buffers of unlike uses given new storage by a write that keeps nothing are each still what they were made to be.
+#[test]
+fn each_buffer_given_new_storage_keeps_its_uses() {
+    let mut b = device();
+    let source = "
+@vertex fn vs(@location(0) p: vec2f) -> @builtin(position) vec4f { return vec4f(p, 0.5, 1.0); }
+@group(0) @binding(0) var<uniform> c: vec4f;
+@fragment fn ps() -> @location(0) vec4f { return c; }";
+    let mut k = kit(&mut b, source);
+    let streams = [(8, StepMode::Vertex)];
+    let layout = draw::layout(&streams, &[(0, 0, VertexFormat::Float32x2)]);
+    k.layout = b.create_vertex_layout(&layout).unwrap();
+    let corners: Vec<u8> = CORNERS
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let indices: Vec<u8> = [0u16, 1, 2, 0]
+        .iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    let colour: Vec<u8> = [0.2f32, 0.4, 0.6, 1.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let made = [
+        (&corners, BufferUsage::VERTEX),
+        (&indices, BufferUsage::INDEX),
+        (&colour, BufferUsage::UNIFORM),
+    ]
+    .map(|(bytes, usage)| {
+        let held = buffer(&mut b, bytes.len() as u64, usage, MapIntent::Often);
+        b.write_buffer(&held, 0, bytes, WriteMode::Discard);
+        (held, bytes)
+    });
+    let (t, view) = target(&mut b, Format::Rgba8Unorm);
+    for turn in 0..3 {
+        let entries = [(0, uniform(&made[2].0, 0))];
+        let set = set(&mut b, entries).unwrap();
+        let bound = [Some(VertexBinding {
+            buffer: &made[0].0,
+            offset: 0,
+        })];
+        b.begin_pass(&pass([(0, &view)]));
+        b.draw(&DrawCall {
+            bindings: [Some(&set), None, None, None],
+            vertex_buffers: &bound,
+            index: Some(IndexBinding {
+                buffer: &made[1].0,
+                offset: 0,
+                format: IndexFormat::U16,
+            }),
+            range: DrawRange::Indexed {
+                first: 0,
+                count: 3,
+                base_vertex: 0,
+                first_instance: 0,
+                instances: 1,
+            },
+            ..triangle(&k)
+        });
+        // Read by the draw just recorded: each write gives new storage.
+        for (held, bytes) in &made {
+            b.write_buffer(held, 0, bytes, WriteMode::Discard);
+        }
+        b.end_pass();
+        assert_eq!(
+            texels(&mut b, &t, 4),
+            [51, 102, 153, 255].repeat(16),
+            "turn {turn}"
+        );
+        assert_eq!(b.status(), DeviceStatus::Ok, "turn {turn}");
+    }
+}
+
+/// A shader is of the stage of the entry point it names, the third of its module as the first.
+#[test]
+fn a_shader_may_be_the_third_of_its_module() {
+    let colour = |name: &str, colour: &str| {
+        format!("@fragment fn {name}() -> @location(0) vec4f {{ return vec4f({colour}); }}\n")
+    };
+    let source = [
+        &colour("first", "1.0, 0.0, 0.0, 1.0"),
+        COVER,
+        &colour("second", "0.0, 1.0, 0.0, 1.0"),
+        &colour("third", "0.0, 0.0, 1.0, 1.0"),
+    ]
+    .concat();
+    let mut b = device();
+    let mut k = kit(&mut b, COVER_WHITE);
+    let vertex = draw::shader(&mut b, &source, "vs", ShaderStage::Vertex).unwrap();
+    let (t, view) = target(&mut b, Format::Rgba8Unorm);
+    for (name, want) in [
+        ("first", [255, 0, 0, 255]),
+        ("second", [0, 255, 0, 255]),
+        ("third", [0, 0, 255, 255]),
+    ] {
+        let fragment = draw::shader(&mut b, &source, name, ShaderStage::Fragment).unwrap();
+        let fragment = Some(&fragment);
+        let program = Program::Render {
+            vertex: &vertex,
+            fragment,
+        };
+        k.program = b.create_program(&program).unwrap();
+        b.begin_pass(&pass([(0, &view)]));
+        b.draw(&triangle(&k));
+        b.end_pass();
+        assert_eq!(texels(&mut b, &t, 4), want.repeat(16), "{name}");
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
+/// Sets of one page of queries and of three, made one after another, each answer for the last of their own.
+#[test]
+fn sets_of_unlike_sizes_each_answer_for_their_last() {
+    let most = wgpu::QUERY_SET_MAX_QUERIES;
+    let mut b = device();
+    let source = format!("{COVER}@fragment fn ps() -> @location(0) vec4f {{ return vec4f(1.0); }}");
+    let k = kit(&mut b, &source);
+    let (_t, view) = target(&mut b, Format::Rgba8Unorm);
+    let counts = [5, 2 * most + 7, most + 3, 9];
+    let sets = counts.map(|count| b.create_query_set(QueryKind::OcclusionAny, count).unwrap());
+    for (count, set) in counts.into_iter().zip(&sets) {
+        let mut desc = pass([(0, &view)]);
+        desc.occlusion = Some(set);
+        b.begin_pass(&desc);
+        // One that sees the draw between two that see none.
+        for query in [count - 3, count - 2, count - 1] {
+            b.begin_query(query);
+            if query == count - 2 {
+                b.draw(&triangle(&k));
+            }
+            b.end_query();
+        }
+        b.end_pass();
+        let read = b.read_queries(set, count - 3, 3).unwrap();
+        b.submit();
+        let read = finish(&mut b, read, 24);
+        let seen: Vec<bool> = read
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|w| *w != [0; 8])
+            .collect();
+        assert_eq!(seen, [false, true, false], "of {count}");
+        assert_eq!(b.status(), DeviceStatus::Ok, "of {count}");
+    }
+}
+
+/// A write of a texture the queue takes comes after one recorded before it in the same submission, in the first submission and in later
+/// ones.
+#[test]
+fn a_write_follows_the_one_recorded_before_it_in_every_submission() {
+    let mut b = device();
+    let usage = TextureUsage::COPY_DST | TextureUsage::COPY_SRC;
+    let (t, _view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, SIDE, SIDE, usage).unwrap();
+    for turn in 0..3u8 {
+        // Rows of a pitch the queue's own write does not take.
+        let pitch = 4 * SIDE + 4;
+        let recorded = vec![100 + turn; (pitch * SIDE) as usize];
+        let write = WriteMode::Ordered;
+        b.write_texture(
+            &region(&t),
+            extent(SIDE, SIDE),
+            &recorded,
+            pitch,
+            SIDE,
+            write,
+        );
+        let queued = vec![10 + turn; (4 * SIDE * SIDE) as usize];
+        b.write_texture(
+            &region(&t),
+            extent(SIDE, SIDE),
+            &queued,
+            4 * SIDE,
+            SIDE,
+            write,
+        );
+        assert_eq!(texels(&mut b, &t, 4), queued, "submission {turn}");
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
 }
