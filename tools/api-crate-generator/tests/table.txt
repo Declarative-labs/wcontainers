@@ -117,7 +117,7 @@ Exception.InitialData.method by every_call_is_whole_or_says_why_not
 Exception.InitialData.param by every_call_is_whole_or_says_why_not
 Exception.InitialData.desc by every_call_is_whole_or_says_why_not
 Exception.InitialData.shape compiled a shape is judged by the description of its own structure
-Exception.InitialData.per_subresource by every_call_is_whole_or_says_why_not
+Exception.InitialData.per_subresource compiled a buffer's description has no levels
 Exception.InitialData.record by every_call_is_whole_or_says_why_not
 Exception.InitialData.bytes compiled the record has one pointer
 Exception.InitialData.pitch by every_value_that_crosses_is_what_its_documented_name_reads

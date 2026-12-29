@@ -197,8 +197,7 @@ fn c_notes_each_kind_of_value_as_it_is() {
 /// Checks that a test, which runs on a thread of its own, reads no notes of another.
 #[test]
 fn a_test_reads_its_own_notes_alone() {
-    assert!(std::thread::spawn(|| between_words()).join().is_ok());
-    assert_eq!(noted(), Vec::<String>::new());
+    assert_eq!(std::thread::spawn(|| between_words()).join().map(|()| noted()).ok(), Some(Vec::new()));
 }
 
 #[test]
