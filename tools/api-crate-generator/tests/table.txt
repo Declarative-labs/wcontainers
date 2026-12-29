@@ -77,7 +77,7 @@ Api.effects refused UNJUDGED EFFECTS
 
 # ---- How a method, an enumeration, a value and a handle is treated.
 Pin.method refused names no method of the metadata read
-Pin.hold by every_answer_and_argument_through_both_glues_is_the_implementations
+Pin.hold by the_direct3d_report_counts_each_entry_and_each_file_once
 Pin.test refused owes the hostile test
 Hold.Answers.value by every_value_that_crosses_is_what_its_documented_name_reads
 Hold.Answers.why read
@@ -157,13 +157,13 @@ Exception.OneOf.value compiled no other parameter is of its type
 Exception.OneOf.list compiled no other parameter is of its type
 Exception.OneOf.default by a_device_made_at_a_level_the_defaults_name_crosses_and_one_at_any_other_is_refused
 Exception.Checked.method by a_method_line_is_found_by_method_and_parameter
-Exception.Checked.param refused no case
+Exception.Checked.param refused no read of its form judges it
 Exception.Checked.rule compiled each rule judges a structure of its own
 Exception.CountRange.method by a_method_line_is_found_by_method_and_parameter
 Exception.CountRange.most by a_method_line_is_found_by_method_and_parameter
 Exception.CountRange.count by every_call_is_whole_or_says_why_not
 Exception.CountRange.start by a_vertex_buffer_past_the_last_slot_never_reaches_the_system
-Exception.CountRange.keep by each_line_that_follows_from_a_documented_fact_is_written
+Exception.CountRange.keep by what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none
 Exception.CountRange.keeps by what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none
 Exception.ProtectThreads.kind by every_answer_and_argument_through_both_glues_is_the_implementations
 Exception.ProtectThreads.interface compiled no other method of it takes a truth
@@ -192,7 +192,7 @@ Exception.DescriptorOf.method by every_name_is_what_the_headers_declare
 Exception.DescriptorOf.param by every_name_is_what_the_headers_declare
 Exception.DescriptorOf.heap_type by a_descriptor_reaches_the_implementation_as_its_heap_and_index
 Exception.DescriptorOf.list by every_value_that_crosses_is_what_its_documented_name_reads
-Exception.DescriptorOf.gpu by a_gpu_descriptor_passes_only_with_the_same_device_on_both_sides_alive
+Exception.DescriptorOf.gpu by a_descriptor_reaches_the_implementation_as_its_heap_and_index
 Exception.Addresses.resource refused an object of no interface the C caller lists
 Exception.Addresses.address refused no case of the C caller
 Exception.Addresses.made_by refused no case of the C caller
@@ -204,8 +204,8 @@ Exception.AddressOf.unused_when compiled the structure has one length
 Exception.BytesField.record by every_name_is_what_the_headers_declare
 Exception.BytesField.field by every_name_is_what_the_headers_declare
 Exception.BytesField.length by every_name_is_what_the_headers_declare
-Exception.TextOrNull.record by every_value_that_crosses_is_what_its_documented_name_reads
-Exception.TextOrNull.field by every_value_that_crosses_is_what_its_documented_name_reads
+Exception.TextOrNull.record by each_line_that_follows_from_a_documented_fact_is_written
+Exception.TextOrNull.field by each_line_that_follows_from_a_documented_fact_is_written
 Exception.Selected.record by every_name_is_what_the_headers_declare
 Exception.Selected.selector by every_name_is_what_the_headers_declare
 Exception.Selected.union by every_name_is_what_the_headers_declare
@@ -220,9 +220,9 @@ Set.writes_glue by only_the_glue_sets_write_glue
 SETS by only_the_glue_sets_write_glue
 Set.apis refused which is not written with it
 UNREACHABLE_IN_WHOLE refused C CALLER REACH
-Uint64.Number by each_address_is_converted_with_what_is_read_there
+Uint64.Number by a_judged_number_passes
 Uint64.GpuAddress by each_address_is_converted_with_what_is_read_there
-Uint64.DescriptorAddress by each_address_is_converted_with_what_is_read_there
+Uint64.DescriptorAddress by addresses_refuse_the_method_by_their_kind
 Uint64.InARefusedDescription by an_address_in_a_description_no_line_judges_refuses_the_method
 UINT64_JUDGED by each_address_is_converted_with_what_is_read_there
 SUITE_DIFFERENT by every_answer_and_argument_through_both_glues_is_the_implementations

@@ -787,3 +787,17 @@ in direct3d-12/conformance/suite.rs call ID3D12Device::CreateCommandQueue on dir
 in direct3d-12/interface.rs
 + /// The header's `D3D12_CPU_DESCRIPTOR_HANDLE` or `D3D12_GPU_DESCRIPTOR_HANDLE`: the descriptor `heap` holds at `index`,
 + /// The header's `D3D12_GPU_VIRTUAL_ADDRESS`: the byte `offset` into `resource`,
+
+# wc_glsl_to_nir answers whether the sources compile, and the log of a compiler where they do not (bridge.h).
+in mesa-compiler/interface.rs
++ fn glsl_to_nir(&self, sources: [Option<&core::ffi::CStr>; 6]) -> Result<GlslProgram<Self::ReceivedVertex, Self::ReceivedFragment, Self::ReceivedCompute, Self::ReceivedGeometry, Self::ReceivedTessControl, Self::ReceivedTessEvaluation>, Vec<u8>>;
+
+# Direct3D 11 takes COM's identifiers, d3dcommon.h's feature levels and DXGI's formats, each of its own crate; COM takes nothing of theirs.
+in direct3d-11/Cargo.toml
++ wcontainers-component-object-model = { path = "../component-object-model" }
++ wcontainers-direct3d-common = { path = "../direct3d-common" }
++ wcontainers-directx-graphics-infrastructure = { path = "../directx-graphics-infrastructure" }
+- wcontainers-direct3d-11 =
+in component-object-model/Cargo.toml
+- wcontainers-direct3d
+- wcontainers-directx

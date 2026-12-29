@@ -347,16 +347,6 @@ fn holds_pointer(kind: &FieldKind, header: &Header) -> bool {
     }
 }
 
-/// Returns whether reading the kind out of a mirror needs no pointer read (so the conversion is safe code).
-fn plain(kind: &FieldKind, header: &Header) -> bool {
-    match kind {
-        FieldKind::Number { .. } | FieldKind::Bool => true,
-        FieldKind::Structure(name) => fields(name, header).is_ok_and(|fields| fields.iter().all(|(_, kind)| plain(kind, header))),
-        FieldKind::Fixed { element, .. } => plain(element, header),
-        FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) | FieldKind::ByStage { .. } => false,
-    }
-}
-
 /// Returns the comment lines before each structure and field in the header text, for the owned types' docs.
 fn comments(texts: &[String]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
@@ -544,8 +534,12 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             let _ = writeln!(mirrors, "impl {owned}Mirror {{\n    /// The values read out (the bridge's arrays and texts copied, its shaders taken).\n    pub(crate) fn owned{generics}(&mut self{makers}) -> {owned_ty} {{\n        {body}\n    }}\n}}\n");
         }
         // (A structure only read out has no way back: nothing would call it.)
-        if passed_in.contains(&name) && fields.iter().all(|(_, kind)| plain(kind, header)) && container(&name).is_none() {
-            let parts: Vec<String> = fields.iter().map(|(field, kind)| format!("{0}: {1}", crate::names::escaped(field.clone()), back(kind, &format!("value.{}", crate::names::escaped(field.clone()))))).collect();
+        if passed_in.contains(&name) && container(&name).is_none() {
+            let part = |(field, kind): &(String, FieldKind)| {
+                let field = crate::names::escaped(field.clone());
+                back(kind, &format!("value.{field}")).map(|value| format!("{field}: {value}")).ok_or_else(|| format!("{name}: a pointer passed to the bridge in `{field}`"))
+            };
+            let parts = fields.iter().map(part).collect::<Result<Vec<String>, String>>()?;
             let _ = writeln!(mirrors, "impl From<&{owned}> for {owned}Mirror {{\n    fn from(value: &{owned}) -> {owned}Mirror {{\n        {owned}Mirror {{ {} }}\n    }}\n}}\n", parts.join(NAME_LIST_SEPARATOR));
         }
         if container(&name).is_some() {
@@ -571,7 +565,6 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             let _ = writeln!(interface, "    pub {}: {},", crate::names::escaped(field.clone()), owned_type(kind, header, ""));
         }
         let _ = writeln!(interface, "}}\n");
-        let _ = plain;
     }
     Ok(())
 }
@@ -634,33 +627,19 @@ fn convert_element(kind: &FieldKind) -> String {
     }
 }
 
-/// Returns the mirror's value of an owned place (plain kinds only).
-fn back(kind: &FieldKind, place: &str) -> String {
-    match kind {
+/// Returns the mirror's value of an owned place; none for a kind that holds a pointer.
+fn back(kind: &FieldKind, place: &str) -> Option<String> {
+    Some(match kind {
         FieldKind::Number { mirror: rust_types::USIZE, .. } => format!("usize::try_from({place}).unwrap_or(usize::MAX)"),
         FieldKind::Number { .. } => place.to_string(),
         FieldKind::Bool => format!("u8::from({place})"),
         FieldKind::Structure(name) => format!("{}Mirror::from(&{place})", type_name(name)),
         FieldKind::Fixed { element, .. } => match element.as_ref() {
             FieldKind::Structure(name) => format!("{place}.each_ref().map({}Mirror::from)", type_name(name)),
-            element => format!("{place}.each_ref().map(|element| {})", back_element(element)),
+            element => format!("{place}.each_ref().map(|element| {})", back(element, "*element")?),
         },
-        FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) => NULL_POINTER.to_string(),
-        FieldKind::ByStage { length, .. } => format!("[core::ptr::null_mut(); {length}]"),
-    }
-}
-
-/// Returns the mirror's value of `element`, a `&` to one element of an owned fixed array (plain kinds only).
-fn back_element(kind: &FieldKind) -> String {
-    match kind {
-        FieldKind::Number { mirror: rust_types::USIZE, .. } => "usize::try_from(*element).unwrap_or(usize::MAX)".to_string(),
-        FieldKind::Number { .. } => "*element".to_string(),
-        FieldKind::Bool => "u8::from(*element)".to_string(),
-        FieldKind::Structure(name) => format!("{}Mirror::from(element)", type_name(name)),
-        FieldKind::Fixed { .. } | FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) | FieldKind::ByStage { .. } => {
-            "compile_error!(\"no plain mirror\")".to_string()
-        }
-    }
+        FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) | FieldKind::ByStage { .. } => return None,
+    })
 }
 
 /// One trait parameter and what the glue does for it.
@@ -1464,6 +1443,9 @@ mod made_up_bridges {
         // Only one that is passed in goes back into the form C lays out.
         let (_, _, implementation) = written("struct wc_passed { uint32_t a; };\nstruct wc_counts { uint32_t total; };\nvoid wc_use(const struct wc_passed *passed, uint32_t count);\nbool wc_fill(struct wc_counts *counts, uint32_t capacity);\n", "ways").expect("the made-up bridge is written");
         assert_eq!(implementation.lines().filter(|line| line.starts_with("impl From<")).collect::<Vec<_>>(), ["impl From<&Passed> for PassedMirror {"]);
+        // One that holds a pointer has no such form.
+        let holding = written("struct wc_passed { const char *name; };\nvoid wc_use(const struct wc_passed *passed, uint32_t count);\n", "pointer");
+        assert_eq!(holding.err().as_deref(), Some("wc_passed: a pointer passed to the bridge in `name`"));
     }
 
     /// Checks how each C return is declared.
@@ -1483,7 +1465,7 @@ mod made_up_bridges {
 
 #[cfg(test)]
 mod field_kind_tests {
-    use super::{FieldKind, back, back_element, zero};
+    use super::{FieldKind, back, zero};
     use crate::rust_types;
 
     /// Checks that a `float` field's zero is a float literal, which Rust takes as an `f32`.
@@ -1526,7 +1508,7 @@ mod field_kind_tests {
     fn an_owned_size_goes_back_by_a_saturating_conversion() {
         let size = FieldKind::Number { mirror: rust_types::USIZE, owned: rust_types::U64 };
         let word = FieldKind::Number { mirror: rust_types::U32, owned: rust_types::U32 };
-        assert_eq!([back(&size, "owned.size"), back(&word, "owned.word")], ["usize::try_from(owned.size).unwrap_or(usize::MAX)", "owned.word"]);
-        assert_eq!([back_element(&size), back_element(&word)], ["usize::try_from(*element).unwrap_or(usize::MAX)", "*element"]);
+        assert_eq!([back(&size, "owned.size"), back(&word, "owned.word")], ["usize::try_from(owned.size).unwrap_or(usize::MAX)", "owned.word"].map(|value| Some(value.to_string())));
+        assert_eq!([back(&size, "*element"), back(&word, "*element")], ["usize::try_from(*element).unwrap_or(usize::MAX)", "*element"].map(|value| Some(value.to_string())));
     }
 }
