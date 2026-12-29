@@ -24,6 +24,12 @@ on_each_device! {
     a_map_that_keeps_what_is_there_follows_one_that_does_not
     inputs_no_stage_writes_are_nought_past_the_second;
     each_of_four_attributes_is_fetched_from_where_it_lies
+    each_attribute_of_another_kind_gives_its_last_number
+    each_range_of_a_draw_is_held_to_its_streams
+    an_integer_sampler_past_the_second_unit_takes_no_float
+    each_of_three_narrow_outputs_fills_its_target
+    a_strip_is_rewritten_for_a_geometry_program_only_where_it_must
+    geometry_programs_that_take_turns_each_draw_their_own
     an_elements_state_is_laid_out_for_each_way_it_is_fetched
     each_of_four_textures_is_seen_as_its_own_view_says
     each_of_four_borders_has_the_channels_of_its_texture
@@ -178,7 +184,7 @@ void main() { gl_Position = vec4(at + more + moved, 0.0, 1.0); }",
     });
     let (pair, last) = (PIPE_FORMAT_R32G32_FLOAT, usize::from(u16::MAX));
     let moved = gl.buffer(&floats(&[0.0; 2]));
-    let [none, few] = [last + 1, 4].map(|n| gl.buffer(&vec![0; 8 * n]));
+    let [none, few, most] = [8 * (last + 1), 32, 16 * 40_000].map(|n| gl.buffer(&vec![0; n]));
     let whole = [[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]];
     let row = [[-1.0f32, -0.75], [0.0, -0.75], [1.0, -0.75]];
     // How often a device is waited for, and in one read back.
@@ -213,12 +219,21 @@ void main() { gl_Position = vec4(at + more + moved, 0.0, 1.0); }",
             ("a vertex", &largest, 2u16, &none, &once[..], 1),
             ("a vertex of the last range", &largest, 2, &none, &later, 1),
             ("none of the last stream", &own, 2, &few, &once, 0),
+            (
+                "none of the last stream, wider apart",
+                &own,
+                2,
+                &most,
+                &once,
+                0,
+            ),
             ("none of any range", &own, 2, &none, &[(0, count, 1)], 0),
             ("of 32 bits", &own, 4, &none, &once, 0),
         ] {
             filled(gl, &target, [0; 4]);
+            let stride = if Arc::ptr_eq(third, &most) { 16 } else { 8 };
             gl.vertices(
-                &[(&moved, 0, 8), (&places, 0, 8), (third, 0, 8)],
+                &[(&moved, 0, 8), (&places, 0, 8), (third, 0, stride)],
                 &[(0, 0, pair, 1), (1, 0, pair, 0), (2, 0, pair, 0)],
             );
             // A bias of one draws nothing told of here.
@@ -290,7 +305,7 @@ fn each_of_three_targets_blends_by_its_own_constant<B: HostWindows>(gl: &Gl<B>) 
         (
             "the alpha for the alpha",
             [one, none],
-            [colour, none],
+            [alpha, none],
             one,
             Some([200, 200, 200, 100]),
         ),
@@ -1225,7 +1240,8 @@ fn a_square_behind_the_near_end_is_cut_as_its_state_says<B: HostWindows>(gl: &Gl
     over(gl, "-0.5", WHITE);
     for from_middle in [true, false, true, false] {
         gl.raster_of(|state| state.clip_halfz = from_middle.into());
-        super::kept::viewport_of(gl, true, (0.0, 1.0), from_middle);
+        // Half of the depths there are, which lie among them either way.
+        super::kept::viewport_of(gl, true, (0.5, 1.0), from_middle);
         filled(gl, &target, [0; 4]);
         square(gl);
         let want = if from_middle { [0; 64] } else { [255; 64] };
@@ -1369,5 +1385,333 @@ fn units_emptied_after_those_given_lack_no_image<B: HostWindows>(gl: &Gl<B>) {
         drop(set);
         gl.context.set_shader_images(stage, 0, 0, 6, None);
     }
+    gl.ok();
+}
+
+/// Of three attributes of another kind of number than the program reads, each of more numbers than the one before it, each gives the bits
+/// of its last.
+fn each_attribute_of_another_kind_gives_its_last_number<B: HostWindows>(gl: &Gl<B>) {
+    let numbers = PIPE_FORMAT_R32G32B32A32_UINT;
+    let target = gl.texture(PIPE_TEXTURE_2D, numbers, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], None);
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+layout(location = 0) in uint a;
+layout(location = 1) in uvec2 b;
+layout(location = 2) in uvec3 c;
+layout(location = 3) in uvec4 d;
+flat out uvec4 told;
+void main() {
+    gl_Position = vec4((float(gl_VertexID) + 0.5) / 2.0 - 1.0, -0.75, 0.0, 1.0);
+    told = uvec4(a, b.y, c.z, d.w);
+}",
+        ),
+        fragment: Some(TOLD),
+        ..Sources::default()
+    });
+    let words: Vec<u32> = (0..64).map(|n| (n as f32 + 0.5).to_bits()).collect();
+    let held = gl.buffer(
+        &words
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect::<Vec<_>>(),
+    );
+    let [one, two, three, four] = [
+        PIPE_FORMAT_R32_FLOAT,
+        PIPE_FORMAT_R32G32_FLOAT,
+        PIPE_FORMAT_R32G32B32_FLOAT,
+        PIPE_FORMAT_R32G32B32A32_FLOAT,
+    ];
+    gl.vertices(
+        &[(&held, 0, 40)],
+        &[
+            (0, 0, one, 0),
+            (0, 4, two, 0),
+            (0, 12, three, 0),
+            (0, 24, four, 0),
+        ],
+    );
+    gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 4, 0)]);
+    let got = gl.texels(&target, 0, 0, 16);
+    for n in 0..4usize {
+        let want = [0, 2, 5, 9].map(|word| words[10 * n + word].to_le_bytes());
+        assert_eq!(got[16 * n..][..16], want.concat(), "vertex {n}");
+    }
+    gl.ok();
+}
+
+/// A draw of three ranges of which the last alone goes past the end of a stream draws the vertices there are.
+fn each_range_of_a_draw_is_held_to_its_streams<B: HostWindows>(gl: &Gl<B>) {
+    let numbers = PIPE_FORMAT_R32G32B32A32_UINT;
+    let target = gl.texture(PIPE_TEXTURE_2D, numbers, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], None);
+    gl.program(&Sources {
+        vertex: Some(FOUR_ATTRIBUTES),
+        fragment: Some(TOLD),
+        ..Sources::default()
+    });
+    let held = |count: u32| {
+        let words = (0..count).flat_map(|n| (n + 40).to_le_bytes());
+        gl.buffer(&words.collect::<Vec<_>>())
+    };
+    let (long, short) = (held(4), held(3));
+    let word = PIPE_FORMAT_R32_UINT;
+    gl.vertices(
+        &[(&long, 0, 4), (&short, 0, 4)],
+        &[
+            (0, 0, word, 0),
+            (0, 0, word, 0),
+            (1, 0, word, 0),
+            (0, 0, word, 0),
+        ],
+    );
+    // Lines, whose ranges go in one draw; the points after it say what each vertex holds.
+    gl.draw(
+        &drawn(P::MESA_PRIM_LINES),
+        &[(0, 2, 0), (0, 2, 0), (2, 2, 0)],
+    );
+    gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 3, 0)]);
+    let got = gl.texels(&target, 0, 0, 16);
+    for n in 0..3u32 {
+        let want = [n + 40; 4].map(u32::to_le_bytes).concat();
+        assert_eq!(got[16 * n as usize..][..16], want, "vertex {n}");
+    }
+    gl.ok();
+}
+
+/// A program that samples integers at the third unit is given an incomplete texture's nought and one where floats are bound there, beside
+/// two units of floats it samples as such.
+fn an_integer_sampler_past_the_second_unit_takes_no_float<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    let float = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let views = [10u8, 20, 30, 40].map(|value| {
+        let held = gl.texture(PIPE_TEXTURE_2D, float, [2, 2, 1], 1, 0);
+        gl.write(&held, 0, [0, 0, 0, 2, 2, 1], &[value; 16], 8);
+        view_of(gl, &held, (PIPE_TEXTURE_2D, float), [0, 0], [0, 0], PLAIN)
+    });
+    over(
+        gl,
+        "0.0",
+        "#version 330
+uniform sampler2D a, b;
+uniform usampler2D c, d;
+layout(location = 0) out vec4 colour;
+void main() {
+    vec2 at = vec2(0.5);
+    uvec4 last = textureLod(c, at, 0.0) + textureLod(d, at, 0.0);
+    colour = vec4(textureLod(a, at, 0.0).x, textureLod(b, at, 0.0).x, float(last.x), float(last.w) * 0.25);
+}",
+    );
+    seen(gl, &views, |_| {});
+    square(gl);
+    near(
+        &gl.texels(&target, 0, 0, 4),
+        &[10, 20, 0, 128].repeat(16),
+        "two of each",
+    );
+    gl.ok();
+}
+
+/// Three outputs of fewer numbers than their targets hold each fill theirs: with noughts, and an alpha of one.
+fn each_of_three_narrow_outputs_fills_its_target<B: HostWindows>(gl: &Gl<B>) {
+    let (float, whole) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_UINT);
+    for formats in [[float, float, whole], [whole, float, float], [float; 3]] {
+        let made = formats.map(|format| {
+            let made = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+            gl.write(&made, 0, [0, 0, 0, SIDE, SIDE, 1], &[9; 64], 4 * SIDE);
+            made
+        });
+        gl.framebuffer(&made.each_ref(), None);
+        let kind = |n: usize| if formats[n] == whole { "uvec2" } else { "vec2" };
+        let value = |n: usize| match formats[n] == whole {
+            true => format!("uvec2({}u, 7u)", n + 1),
+            false => format!("vec2({}.0, 7.0) / 255.0", n + 1),
+        };
+        let declared: String = (0..3)
+            .map(|n| format!("layout(location = {n}) out {} o{n};\n", kind(n)))
+            .collect();
+        let given: String = (0..3).map(|n| format!("o{n} = {}; ", value(n))).collect();
+        over(
+            gl,
+            "0.0",
+            &format!("#version 330\n{declared}void main() {{ {given}}}"),
+        );
+        square(gl);
+        for (n, target) in made.iter().enumerate() {
+            let one = if formats[n] == whole { 1 } else { 255 };
+            let want = [n as u8 + 1, 7, 0, one].repeat(16);
+            assert_eq!(
+                gl.texels(target, 0, 0, 4),
+                want,
+                "target {n} of {formats:?}"
+            );
+        }
+    }
+    gl.ok();
+}
+
+/// Indices of a strip that restarts at the largest of their width are a geometry program's as they are, those of one that restarts at
+/// another or nowhere are rewritten, and so are those of a list that restarts.
+fn a_strip_is_rewritten_for_a_geometry_program_only_where_it_must<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    // The last vertex provokes nothing here: OpenGL's first convention keeps a strip's order.
+    gl.raster_of(|state| state.flatshade_first = 1);
+    let largest = u32::from(u16::MAX);
+    let indices: Vec<u32> = (0..6).chain([largest]).chain(0..6).collect();
+    let bytes: Vec<u8> = indices
+        .iter()
+        .flat_map(|i| (*i as u16).to_le_bytes())
+        .collect();
+    let held = gl.buffer(&bytes);
+    for (given, mode, strip) in [
+        ("lines", P::MESA_PRIM_LINE_STRIP, true),
+        ("triangles", P::MESA_PRIM_TRIANGLE_STRIP, true),
+        ("lines_adjacency", P::MESA_PRIM_LINE_STRIP_ADJACENCY, true),
+        (
+            "triangles_adjacency",
+            P::MESA_PRIM_TRIANGLE_STRIP_ADJACENCY,
+            true,
+        ),
+        ("lines", P::MESA_PRIM_LINES, false),
+        ("triangles", P::MESA_PRIM_TRIANGLES, false),
+        ("lines_adjacency", P::MESA_PRIM_LINES_ADJACENCY, false),
+        (
+            "triangles_adjacency",
+            P::MESA_PRIM_TRIANGLES_ADJACENCY,
+            false,
+        ),
+    ] {
+        gl.program(&Sources {
+            vertex: Some("#version 330\nvoid main() { gl_Position = vec4(0.0); }"),
+            geometry: Some(&format!(
+                "#version 330
+layout({given}) in;
+layout(points, max_vertices = 1) out;
+void main() {{ gl_Position = vec4(0.1, 0.1, 0.0, 1.0); EmitVertex(); }}"
+            )),
+            fragment: Some(WHITE),
+            ..Sources::default()
+        });
+        for (restart, rewritten) in [(Some(largest), !strip), (Some(3), true), (None, strip)] {
+            let info = DrawInfo {
+                index_size: 2,
+                primitive_restart: restart.is_some(),
+                restart_index: restart.unwrap_or(0),
+                index: DrawInfoIndex {
+                    resource: Some(&held),
+                    user: None,
+                },
+                ..drawn(mode)
+            };
+            filled(gl, &target, [0; 4]);
+            let before = gone(gl, SlowPath::RestartRewrite);
+            gl.draw(&info, &[(0, indices.len() as u32, 0)]);
+            let times = gone(gl, SlowPath::RestartRewrite) - before;
+            assert_eq!(times, u64::from(rewritten), "{mode:?}, restart {restart:?}");
+            let want = picture(["....", "....", "..#.", "...."], [255; 4]);
+            assert_eq!(gl.texels(&target, 0, 0, 4), want, "{mode:?}, {restart:?}");
+        }
+    }
+    gl.raster(false);
+    gl.ok();
+}
+
+/// Geometry programs that take turns each draw what they make: one names a layer the fragment program is told, and one does not; one
+/// passes one number on and one three; one reads a cube of integers and one a flat picture.
+fn geometry_programs_that_take_turns_each_draw_their_own<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let layers = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, 0);
+    gl.vertices(&[], &[]);
+    let whole = PIPE_FORMAT_R8G8B8A8_UINT;
+    let flat = gl.texture(PIPE_TEXTURE_2D, format, [1, 1, 1], 1, 0);
+    gl.write(&flat, 0, [0, 0, 0, 1, 1, 1], &[70; 4], 4);
+    let cube = gl.texture(PIPE_TEXTURE_CUBE, whole, [2, 2, 6], 1, 0);
+    for face in 0..6 {
+        gl.write(&cube, 0, [0, 0, face, 2, 2, 1], &[80 + face as u8; 16], 8);
+    }
+    let views = [
+        view_of(gl, &flat, (PIPE_TEXTURE_2D, format), [0, 0], [0, 0], PLAIN),
+        view_of(gl, &cube, (PIPE_TEXTURE_CUBE, whole), [0, 0], [0, 5], PLAIN),
+    ];
+    let nearest = sampler(gl, |_| {});
+    // Each: what the program reads and how, what it gives beside that, the layer it names, and what the fragment program then tells.
+    let of_flat = ("sampler2D", "textureLod(one, vec2(0.5), 0.0).x", 70u8);
+    let of_cube = (
+        "usamplerCube",
+        "float(textureLod(one, vec3(0.1, 0.1, -1.0), 0.0).x) / 255.0",
+        85,
+    );
+    let programs = [
+        (of_flat, 1usize, None, [70, 0, 0, 255]),
+        (of_cube, 3, Some(2u32), [85, 21, 2, 255]),
+        (of_flat, 3, Some(1), [70, 21, 1, 255]),
+        (of_cube, 1, None, [85, 0, 0, 255]),
+        (of_flat, 1, None, [70, 0, 0, 255]),
+    ];
+    for turn in 0..2 {
+        for (n, ((kind, read, _), values, layer, want)) in programs.into_iter().enumerate() {
+            let each = |line: &dyn Fn(usize) -> String| (1..values).map(line).collect::<String>();
+            let named = layer.map_or(String::new(), |n| format!("gl_Layer = {n}; "));
+            let geometry = format!(
+                "#version 430
+layout(points) in;
+layout(triangle_strip, max_vertices = 4) out;
+uniform {kind} one;
+layout(location = 0) flat out float v0;
+{}void main() {{
+    for (int i = 0; i < 4; i++) {{
+        gl_Position = vec4(vec2(i & 1, i >> 1) * 2.0 - 1.0, 0.0, 1.0);
+        {named}v0 = {read}; {}
+        EmitVertex();
+    }}
+}}",
+                each(&|k| format!("layout(location = {k}) flat out float v{k};\n")),
+                each(&|k| format!("v{k} = float(gl_PrimitiveIDIn + {}) / 255.0; ", 10 * k)),
+            );
+            let more = if values == 3 { "v1 + v2 * 0.55" } else { "0.0" };
+            let told = if layer.is_some() {
+                "float(gl_Layer) / 255.0"
+            } else {
+                "0.0"
+            };
+            let fragment = format!(
+                "#version 430
+layout(location = 0) flat in float v0;
+{}layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4(v0, {more}, {told}, 1.0); }}",
+                each(&|k| format!("layout(location = {k}) flat in float v{k};\n")),
+            );
+            gl.program(&Sources {
+                vertex: Some("#version 430\nvoid main() { gl_Position = vec4(0.0); }"),
+                geometry: Some(&geometry),
+                fragment: Some(&fragment),
+                ..Sources::default()
+            });
+            let stage = S::MESA_SHADER_GEOMETRY;
+            let view = &views[usize::from(kind != "sampler2D")];
+            gl.context.bind_sampler_states(stage, 0, &[Some(&nearest)]);
+            gl.context
+                .set_sampler_views(stage, 0, 1, 0, Some(&[Some(view)]));
+            into_layers(gl, &[&layers], [0, 2]);
+            gl.context
+                .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &[0; 4], 0.0, 0);
+            gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+            for z in 0..3 {
+                let want = if z == layer.unwrap_or(0) {
+                    want
+                } else {
+                    [0; 4]
+                };
+                let what = format!("turn {turn}, program {n}, layer {z}");
+                near(&gl.texels(&layers, 0, z, 4), &want.repeat(16), &what);
+            }
+        }
+    }
+    gl.context
+        .set_sampler_views(S::MESA_SHADER_GEOMETRY, 0, 0, 1, None);
     gl.ok();
 }

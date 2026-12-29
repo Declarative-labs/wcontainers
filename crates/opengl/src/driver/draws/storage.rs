@@ -544,10 +544,11 @@ fn a_list_of_texels_with_no_buffer_has_none<B: HostWindows>(gl: &Gl<B>) {
         gl,
         "0.0",
         "#version 330
-uniform samplerBuffer one, two;
+uniform samplerBuffer one, two, three;
 layout(location = 0) out vec4 colour;
 void main() {
-    colour = vec4(texelFetch(one, 0).x, texelFetch(two, 0).x, float(textureSize(one)) / 5.0, float(textureSize(two)) / 5.0);
+    colour = vec4(texelFetch(one, 0).x, texelFetch(two, 0).x, texelFetch(three, 0).x, 0.0);
+    colour.a = float(textureSize(one) + textureSize(two) * 2 + textureSize(three) * 4) / 255.0;
 }",
     );
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
@@ -555,18 +556,21 @@ void main() {
     let of = (PIPE_BUFFER, format);
     let view = super::stages::view_of(gl, &held, of, [0, 0], [0, 0], super::stages::PLAIN);
     let stage = S::MESA_SHADER_FRAGMENT;
-    gl.context.bind_sampler_states(stage, 0, &[None, None]);
+    gl.context
+        .bind_sampler_states(stage, 0, &[None, None, None]);
     for (views, want) in [
-        ([Some(&view), None], [51, 0, 204, 0]),
-        ([None, Some(&view)], [0, 51, 0, 204]),
-        ([None, None], [0; 4]),
-        ([Some(&view), Some(&view)], [51, 51, 204, 204]),
+        ([Some(&view), None, None], [51, 0, 0, 4]),
+        ([None, Some(&view), None], [0, 51, 0, 8]),
+        ([None, None, Some(&view)], [0, 0, 51, 16]),
+        ([Some(&view), Some(&view), None], [51, 51, 0, 12]),
+        ([None; 3], [0; 4]),
+        ([Some(&view); 3], [51, 51, 51, 28]),
     ] {
-        gl.context.set_sampler_views(stage, 0, 2, 0, Some(&views));
+        gl.context.set_sampler_views(stage, 0, 3, 0, Some(&views));
         super::settings::square(gl);
         let got = gl.texels(&target, 0, 0, 4);
         assert_eq!(got, want.repeat((SIDE * SIDE) as usize));
     }
-    gl.context.set_sampler_views(stage, 0, 0, 2, None);
+    gl.context.set_sampler_views(stage, 0, 0, 3, None);
     gl.ok();
 }

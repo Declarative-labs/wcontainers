@@ -1011,14 +1011,14 @@ fn module_key(program: ShaderId, variant: &Variant) -> ShaderId {
 
 /// One stage's program through the NIR route, for `variant`.
 fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result<Built<B>, String> {
-    // A geometry program writes its records' position as written; its pass-through transforms it. The
-    // key is of what is drawn: the pass-through's transform is the variant's.
+    // A geometry program writes its records' position as written; its pass-through transforms it.
+    let transform = match shader.stage() {
+        Stage::Geometry => RECORDED,
+        _ => variant.transform,
+    };
     let settings = DrawSettings {
-        transform: match shader.stage() {
-            Stage::Geometry => RECORDED,
-            _ => variant.transform,
-        },
-        key_transform: variant.transform,
+        transform,
+        key_transform: transform,
         fixed_point_size: !backend.caps().features.contains(Features::POINT_SIZE),
         fetch_unit: FETCHED_UNIT,
         fetch_multisampled: variant.samples > 1,
@@ -1118,9 +1118,10 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
             stage: SourceStage::Vertex,
             inputs: Vec::new(),
             outputs: stream::outputs(&module.module),
-            bindings: bindings.clone(),
-            helpers: helpers.clone(),
-            helper_size,
+            // The stage helper binds what is kept beside it.
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
             sampled_pairs: Vec::new(),
             extras: StageExtras::None,
             slow_paths: Vec::new(),
@@ -4966,8 +4967,8 @@ pub(crate) mod tests {
         BlendKey, Conversion, Deleted, Framebuffer, KEPT_DELETED, NearestSampler,
         PIPE_MAX_SHADER_IMAGES, PositionTransform, ProgramKey, Programs, RasterKey, ShaderId,
         SquaresKey, StagedKey, TessellatedKey, Topology, Variant, binds_arrays, early_tests_matter,
-        elements, flat_inputs, holds_largest, second_source_alpha, slots_of, triangles,
-        uniform_sizes, unit_of, viewport, written_storage,
+        elements, flat_inputs, holds_largest, layered_textures, second_source_alpha, slots_of,
+        triangles, uniform_sizes, unit_of, viewport, written_storage,
     };
     use crate::states::LayoutKey;
     use std::collections::HashMap;
@@ -5134,6 +5135,22 @@ pub(crate) mod tests {
         };
         assert!(!binds(2));
         assert!(binds(3));
+    }
+
+    /// Every sampled array of flat textures a program has is told of, by its binding, and no other texture.
+    #[test]
+    fn each_sampled_array_is_told_of() {
+        let source = "
+@group(0) @binding(4) var a: texture_2d_array<f32>;
+@group(0) @binding(9) var b: texture_2d<f32>;
+@group(0) @binding(2) var c: texture_2d_array<i32>;
+@group(1) @binding(7) var d: texture_cube_array<f32>;
+@group(0) @binding(6) var e: texture_storage_2d_array<rgba8unorm, write>;
+@group(1) @binding(8) var f: texture_2d_array<u32>;
+@group(0) @binding(1) var g: texture_2d_array<f32>;
+@compute @workgroup_size(1) fn main() {}";
+        let module = naga::front::wgsl::parse_str(source).expect("a program");
+        assert_eq!(layered_textures(&module), [4, 2, 8, 1]);
     }
 
     /// The constant's alpha goes to a blend as the program's second source where one target weighs colours by both, the device

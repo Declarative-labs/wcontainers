@@ -26,8 +26,9 @@ on_each_device! {
     targets_that_cannot_be_bound_are_refused
     each_range_of_three_is_streamed
     each_program_streams_the_attributes_it_reads
+    each_program_streams_the_values_it_gives
     the_third_target_alone_is_filled_from_its_own_place
-    each_count_of_three_that_run_at_once_is_its_own
+    each_count_of_many_that_run_at_once_is_its_own
 }
 
 /// Which stage of a program streams.
@@ -811,6 +812,45 @@ void main() {{ gl_Position = vec4(0.0, 0.0, 0.0, 1.0); told = {read}; }}"
     gl.ok();
 }
 
+/// Two programs that stream values of other places and widths one after the other each stream their own.
+fn each_program_streams_the_values_it_gives<B: HostWindows>(gl: &Gl<B>) {
+    let shown = gl.target();
+    gl.framebuffer(&[&shown], None);
+    gl.vertices(&[], &[]);
+    let buffer = gl.buffer(&floats(&[-9.0; 8]));
+    let whole = target(gl, &buffer, 0, 32);
+    bind(gl, &[Some(&whole)], Some(0));
+    let points = drawn(P::MESA_PRIM_POINTS);
+    for turn in 0..2 {
+        one_number(gl, COUNTED, 0);
+        gl.draw(&points, &[(3 + turn, 1, 0)]);
+        let vertex = "#version 410
+layout(location = 0) out vec4 first;
+layout(location = 1) out vec2 second;
+void main() {
+    gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+    first = vec4(0.0, 11.0, 12.0, 13.0) + float(gl_VertexID); second = vec2(21.0, 22.0) + float(gl_VertexID);
+}";
+        let fragment = "#version 410
+layout(location = 0) in vec4 first;
+layout(location = 1) in vec2 second;
+layout(location = 0) out vec4 colour;
+void main() { colour = first + second.xyxy * gl_FragCoord.x; }";
+        let sources = Sources {
+            vertex: Some(vertex),
+            fragment: Some(fragment),
+            ..Sources::default()
+        };
+        let outputs = [value(0, 0, Some(1), 0, 2), value(0, 8, Some(0), 3, 1)];
+        streaming(gl, &sources, Streams::Vertex, &outputs, [12, 0, 0, 0]);
+        gl.draw(&points, &[(1 + turn, 1, 0)]);
+    }
+    bind(gl, &[], None);
+    let want = [3.0, 22.0, 23.0, 14.0, 4.0, 23.0, 24.0, 15.0];
+    assert_eq!(numbers(gl, &buffer), want);
+    gl.ok();
+}
+
 /// Of three targets the third alone is bound, from a place of its own: it is filled from there, and drawn beside.
 fn the_third_target_alone_is_filled_from_its_own_place<B: HostWindows>(gl: &Gl<B>) {
     let shown = gl.target();
@@ -828,17 +868,20 @@ fn the_third_target_alone_is_filled_from_its_own_place<B: HostWindows>(gl: &Gl<B
     gl.ok();
 }
 
-/// Samples, the primitives made and those streamed are counted at once, whichever is begun last, of a draw that streams and of one that
+/// Samples, the primitives made and those streamed are counted at once, the latter twice, whichever is begun last, of a draw that streams and of one that
 /// does not.
-fn each_count_of_three_that_run_at_once_is_its_own<B: HostWindows>(gl: &Gl<B>) {
+fn each_count_of_many_that_run_at_once_is_its_own<B: HostWindows>(gl: &Gl<B>) {
     let shown = gl.target();
     gl.framebuffer(&[&shown], None);
     gl.vertices(&[], &[]);
     one_number(gl, COUNTED, 0);
     let buffer = gl.buffer(&floats(&[-9.0; 8]));
     let whole = target(gl, &buffer, 0, 8);
+    // Two of primitives made, and two of those streamed, may run beside each other.
     let kinds = [
         Q::PIPE_QUERY_OCCLUSION_COUNTER,
+        Q::PIPE_QUERY_PRIMITIVES_GENERATED,
+        Q::PIPE_QUERY_PRIMITIVES_EMITTED,
         Q::PIPE_QUERY_PRIMITIVES_GENERATED,
         Q::PIPE_QUERY_PRIMITIVES_EMITTED,
     ];

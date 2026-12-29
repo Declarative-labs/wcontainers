@@ -312,6 +312,12 @@ fn of_samples_are_copied<B: HostWindows>(gl: &Gl<B>, samples: u8) {
     copy(&single[1], 0, &array, 2);
     copy(&array, 1, &single[0], 0);
     copy(&array, 0, &array, 2);
+    // Three layers at once, to another array's from its second on.
+    let four = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 4], 1, samples);
+    clear(&four, 0, 0);
+    let three = pipe_box([0, 0, 0, SIDE, SIDE, 3]);
+    gl.context
+        .resource_copy_region(&four, 0, 0, 0, 1, &array, 0, &three);
     let resolved = |texture: &Held<B>, z| {
         let to = gl.target();
         let whole = |z| area(0, 0, z, SIDE as i32, SIDE as i32, 1);
@@ -327,6 +333,10 @@ fn of_samples_are_copied<B: HostWindows>(gl: &Gl<B>, samples: u8) {
         (&array, 0, 3),
         (&array, 1, 4),
         (&array, 2, 3),
+        (&four, 0, 0),
+        (&four, 1, 3),
+        (&four, 2, 4),
+        (&four, 3, 3),
     ] {
         assert_eq!(resolved(texture, z), shade(n).repeat(16), "layer {z}, {n}");
     }
@@ -620,8 +630,17 @@ void main() { colour = texelFetch(one, at[int(pixel.y)][int(pixel.x)]).x; }",
     );
     let fragment = S::MESA_SHADER_FRAGMENT;
     // Rows of 2048 elements: from element 100 on, of two whole rows and a part, of one row less an element, and of whole rows.
-    for (first, count) in [(100, 5000), (3, 2047), (8, 4096), (0, 1)] {
-        let view = buffer_view(gl, &buffer, PIPE_FORMAT_R32_UINT, 4 * first, 4 * count);
+    let (one, four) = (PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R32G32B32A32_UINT);
+    for (format, words_each, first, count) in [
+        (one, 1, 100, 5000),
+        (one, 1, 3, 2047),
+        // Rows of elements of another size.
+        (four, 4, 5, 2200),
+        (one, 1, 8, 4096),
+        (one, 1, 0, 1),
+    ] {
+        let size = 4 * words_each;
+        let view = buffer_view(gl, &buffer, format, size * first, size * count);
         gl.context
             .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
         let places: Vec<u32> = [
@@ -643,7 +662,7 @@ void main() { colour = texelFetch(one, at[int(pixel.y)][int(pixel.x)]).x; }",
         }
         square(gl);
         let want = places.iter().map(|&p| match p < count {
-            true => words[(first + p) as usize],
+            true => words[(words_each * (first + p)) as usize],
             false => 0,
         });
         let want: Vec<u8> = want.flat_map(u32::to_le_bytes).collect();

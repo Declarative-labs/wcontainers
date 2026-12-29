@@ -336,7 +336,8 @@ struct Out {{ {} }}
         }
     }
 
-    /// Of three distances each that is enabled is given and the others are noughts, whichever is enabled alone, after three other values.
+    /// Of three distances each that is enabled is given and the others are noughts, whichever one or two are enabled, after three other
+    /// values.
     #[test]
     fn each_distance_that_is_enabled_is_given() {
         let source = "enable clip_distances;
@@ -347,9 +348,9 @@ struct Out {
     @builtin(clip_distances) far: array<f32, 3>,
 }
 @vertex fn main() -> Out { var own: Out; return own; }";
-        for enabled in 0..3u32 {
+        for enabled in 1..7u8 {
             let mut module = naga::front::wgsl::parse_str(source).expect("a program");
-            unclipped(&mut module, 0b111 & !(1 << enabled));
+            unclipped(&mut module, 0b111 & !enabled);
             let function = &module.entry_points[0].function;
             let at = |e: Handle<Expression>| &function.expressions[e];
             let given = returns(&function.body);
@@ -370,11 +371,11 @@ struct Out {
             for (n, distance) in (0..3).zip(components) {
                 match at(*distance) {
                     Expression::AccessIndex { base, index } => {
-                        assert_eq!((n, *index), (enabled, n));
+                        assert_eq!((enabled >> n & 1, *index), (1, n));
                         let from = matches!(at(*base), Expression::AccessIndex { index: 3, .. });
                         assert!(from, "distance {n} of {:?}", at(*base));
                     }
-                    _ => assert_ne!(n, enabled),
+                    _ => assert_eq!(enabled >> n & 1, 0, "distance {n}"),
                 }
             }
         }

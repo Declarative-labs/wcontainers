@@ -20,13 +20,11 @@ use crate::pipe::*;
 use crate::resources::Resource;
 use crate::states::{Retired, retire};
 
-/// One sampler view: the resource it views and its template, then the interface's view, or why
+/// One sampler view: the resource it views, then the interface's view, or why
 /// there is none.
 pub struct SamplerView<B: Gpu> {
     resource: Arc<Resource<B>>,
     retired: Retired<B>,
-    /// The template st/mesa made it from.
-    pub template: SamplerViewTemplate,
     view: Result<B::TextureView, &'static str>,
     /// How the programs that sample it rearrange its results.
     pub swizzle: [Swizzle; VectorSize::MAX],
@@ -551,7 +549,6 @@ pub fn create<B: Gpu>(
     SamplerView {
         resource: resource.clone(),
         retired: retired.clone(),
-        template: *template,
         view,
         swizzle,
         integer,
