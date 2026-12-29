@@ -3088,6 +3088,43 @@ mod tests {
         }
     }
 
+    /// What naga or the back end says of a module it cannot write is of that module, whatever was said of one before.
+    #[test]
+    fn each_module_that_cannot_be_written_says_why() {
+        let named = |entry: &str| ShaderModule {
+            entry_point: entry.into(),
+            ..module_of(
+                "@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }",
+                "fs",
+                ShaderStage::Fragment,
+            )
+        };
+        let mut twice = module_of(
+            "struct V { @builtin(position) p: vec4<f32>, @location(0) @interpolate(linear) v: vec4<f32> }
+            @fragment fn fs(v: V) -> @location(0) vec4<f32> { return v.v; }",
+            "fs",
+            ShaderStage::Fragment,
+        );
+        let structs = twice.module.types.iter().map(|(_, t)| t.clone());
+        let structs = structs.filter(|t| matches!(t.inner, naga::TypeInner::Struct { .. }));
+        let [mut plain] = structs.collect::<Vec<_>>().try_into().expect("one struct");
+        if let naga::TypeInner::Struct { members, .. } = &mut plain.inner {
+            for member in members {
+                if let Some(naga::Binding::Location { interpolation, .. }) = &mut member.binding {
+                    *interpolation = Some(naga::Interpolation::Perspective);
+                }
+            }
+        }
+        twice.module.types.insert(plain, naga::Span::UNDEFINED);
+        let said =
+            |module: &ShaderModule| write(module, GlslSettings::default()).err().map(|e| e.log);
+        let unfound = "The requested entry point couldn't be found";
+        for _ in 0..2 {
+            assert_eq!(said(&named("absent")).as_deref(), Some(unfound));
+            assert_eq!(said(&twice).as_deref(), Some(PLAIN_STRUCT_EXISTS));
+        }
+    }
+
     /// With `flip_y` a vertex program negates y right after each write of `gl_Position`, so row 0
     /// is the top of the picture under GL's lower-left origin; without it, and in a fragment
     /// program, nothing is added.

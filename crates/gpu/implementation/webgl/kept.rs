@@ -447,25 +447,30 @@ fn a_programs_first_draw_puts_it_in_use_once_and_the_next_not_again() {
     let target = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, TextureUsage::RENDER);
     let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
     let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
-    let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
-    let p = program(&mut b, &vs, &red);
+    // Two programs, one after the other: what is kept of the second is its own.
+    let both = ["red", "green"].map(|name| {
+        let fragment = shader(&mut b, POSITIONS, name, ShaderStage::Fragment);
+        program(&mut b, &vs, &fragment)
+    });
     let blocks = blocks(&mut b);
     let layout = positions(&mut b, 8);
     let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
-    let d = Draw {
-        program: &p,
-        blocks: &blocks,
-        layout: &layout,
-        vertices: &vertices,
-        set: None,
-        size: 1,
-    };
     b.begin_pass(&colour_pass(&tv, None));
-    let first = calls_of(&mut b, |b| draw(b, &d));
-    let second = calls_of(&mut b, |b| draw(b, &d));
+    for p in &both {
+        let d = Draw {
+            program: p,
+            blocks: &blocks,
+            layout: &layout,
+            vertices: &vertices,
+            set: None,
+            size: 1,
+        };
+        let first = calls_of(&mut b, |b| draw(b, &d));
+        let second = calls_of(&mut b, |b| draw(b, &d));
+        assert_eq!(count(&first, "use_program("), 1, "{first:?}");
+        assert_eq!(count(&second, "use_program("), 0, "{second:?}");
+    }
     b.end_pass();
-    assert_eq!(count(&first, "use_program("), 1, "{first:?}");
-    assert_eq!(count(&second, "use_program("), 0, "{second:?}");
 }
 
 /// Layout A reads its positions 8 bytes apart, which makes a triangle of no area; layout B, numbered

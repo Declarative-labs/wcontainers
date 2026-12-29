@@ -632,7 +632,7 @@ mod tests {
     /// they are declared.
     #[test]
     fn a_converted_streams_element_reaches_to_its_last_attributes_end() {
-        use VertexFormat::{Float32x2, Uint8x3};
+        use VertexFormat::{Float32x1 as Float32, Float32x2, Float32x4, Uint8x3};
         let span = |attributes: [(u32, VertexFormat); 2]| {
             let mut desc = VertexLayoutDesc {
                 streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
@@ -657,6 +657,9 @@ mod tests {
         assert_eq!(span([(0, Uint8x3), (4, Float32x2)]), 12);
         assert_eq!(span([(4, Float32x2), (0, Uint8x3)]), 12);
         assert_eq!(span([(0, Float32x2), (8, Uint8x3)]), 11);
+        // Each attribute reaches as far as its own bytes, whichever format was read before it.
+        assert_eq!(span([(0, Uint8x3), (12, Float32)]), 16);
+        assert_eq!(span([(0, Float32x4), (4, Uint8x3)]), 16);
     }
 
     /// A lacking format's source bytes are its components' bytes.

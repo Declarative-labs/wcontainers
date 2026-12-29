@@ -8,11 +8,16 @@ use super::several::*;
 use super::writes::{buffer, device, finish, read_buffer_back};
 use crate::WebGpu;
 use core::array::from_fn;
+use vstd::prelude::Ghost;
+use wcontainers_gpu::HeldBytes;
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, Object, PrepareDesc, draw::*,
     error::DeviceStatus, format::Format, resource::*, shader::Program, shader::ShaderModule,
     shader::ShaderStage, slow::SlowPath, state::*,
 };
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 const ADD: BlendComponent = BlendComponent {
     src: BlendFactor::One,
@@ -701,53 +706,91 @@ fn both_rings_start_again_at_each_submit() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Of three textures one alone cannot be filtered: a program that loads from all three reads each, whichever that one is, by sets made and
-/// drawn one after another.
+/// A sampler of `filter`, clamped to the edge.
+fn sampler(b: &mut WebGpu, filter: Filter) -> <WebGpu as Gpu>::Sampler {
+    b.create_sampler(&SamplerDesc {
+        min: filter,
+        mag: filter,
+        mip: Filter::Nearest,
+        address: [AddressMode::Clamp; 3],
+        lod_range: [0, 0],
+        anisotropy: 1,
+        compare: None,
+        border: BorderColor::TransparentBlack,
+    })
+    .unwrap()
+}
+
+/// A texture of `format` whose every texel gives `value` of 255 in red, or in each of four channels.
+fn holding(b: &mut WebGpu, format: Format, value: u8) -> (Texture, TextureView) {
+    let texel = match format {
+        Format::R32Float => (f32::from(value) / 255.0).to_le_bytes(),
+        _ => [value; 4],
+    };
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let (held, view) = draw::texture_2d(b, format, SIDE, SIDE, usage).unwrap();
+    let texels = texel.repeat((SIDE * SIDE) as usize);
+    let write = WriteMode::Ordered;
+    b.write_texture(
+        &region(&held),
+        extent(SIDE, SIDE),
+        &texels,
+        4 * SIDE,
+        SIDE,
+        write,
+    );
+    (held, view)
+}
+
+/// Of three textures one alone cannot be filtered: a program samples each through a sampler of its own, the one that is not filtered
+/// beside the one that cannot be, whichever that is, by sets drawn one after another.
 #[test]
 fn a_texture_the_device_cannot_filter_may_be_any_of_three() {
     let source = format!(
         "{COVER}
+@group(0) @binding(16) var r: sampler;
+@group(0) @binding(17) var s: sampler;
+@group(0) @binding(18) var t: sampler;
 @group(0) @binding(32) var x: texture_2d<f32>;
 @group(0) @binding(33) var y: texture_2d<f32>;
 @group(0) @binding(34) var z: texture_2d<f32>;
 @fragment fn ps() -> @location(0) vec4f {{
-    let at = vec2i(1);
-    return vec4f(textureLoad(x, at, 0).x, textureLoad(y, at, 0).x, textureLoad(z, at, 0).x, 1.0);
+    let at = vec2f(0.5);
+    let a = textureSampleLevel(x, r, at, 0.0).x;
+    let b = textureSampleLevel(y, s, at, 0.0).x;
+    return vec4f(a, b, textureSampleLevel(z, t, at, 0.0).x, 1.0);
 }}"
     );
     let mut b = asked(|desc| {
         desc.required_features
-            .remove(wgpu::Features::FLOAT32_FILTERABLE)
+            .remove(wgpu::Features::FLOAT32_FILTERABLE);
     });
     let uses = &b.caps().formats.uses;
-    assert!(!uses[Format::R32Float as usize].contains(crate::FormatUse::FILTER));
+    assert!(!uses[Format::R32Float as usize].contains(wcontainers_gpu::caps::FormatUse::FILTER));
     let k = kit(&mut b, &source);
+    let (nearest, linear) = (
+        sampler(&mut b, Filter::Nearest),
+        sampler(&mut b, Filter::Linear),
+    );
     let (t, view) = target(&mut b, Format::Rgba8Unorm);
     for turn in 0..2 {
         for alone in [2, 0, 1, 2] {
             let held: [_; 3] = from_fn(|n| {
-                let value = 51 * (n as u8 + 1);
-                let (format, texel) = match n == alone {
-                    true => (Format::R32Float, (f32::from(value) / 255.0).to_le_bytes()),
-                    false => (Format::Rgba8Unorm, [value; 4]),
+                let format = if n == alone {
+                    Format::R32Float
+                } else {
+                    Format::Rgba8Unorm
                 };
-                let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
-                let (held, view) = draw::texture_2d(&mut b, format, SIDE, SIDE, usage).unwrap();
-                let texels = texel.repeat((SIDE * SIDE) as usize);
-                let write = WriteMode::Ordered;
-                b.write_texture(
-                    &region(&held),
-                    extent(SIDE, SIDE),
-                    &texels,
-                    4 * SIDE,
-                    SIDE,
-                    write,
-                );
-                (held, view)
+                holding(&mut b, format, 51 * (n as u8 + 1))
             });
-            let entries = (32..)
+            let textures = (32..)
                 .zip(&held)
                 .map(|(at, (_, view))| (at, BindingResource::Texture(view)));
+            let samplers = (0..3).map(|n| {
+                let sampler = if n == alone { &nearest } else { &linear };
+                (16 + n as u32, BindingResource::Sampler(sampler))
+            });
+            let entries: Vec<_> = samplers.chain(textures).collect();
             let set = set(&mut b, entries).unwrap();
             b.begin_pass(&pass([(0, &view)]));
             b.draw(&DrawCall {
@@ -782,44 +825,42 @@ fn each_sampler_filters_or_does_not() {
     ] {
         let mut b = asked(|desc| {
             desc.required_features
-                .remove(wgpu::Features::FLOAT32_FILTERABLE)
+                .remove(wgpu::Features::FLOAT32_FILTERABLE);
         });
-        let samplers = order.map(|filter| {
-            b.create_sampler(&SamplerDesc {
-                min: filter,
-                mag: filter,
-                mip: Filter::Nearest,
-                address: [AddressMode::Clamp; 3],
-                lod_range: [0, 0],
-                anisotropy: 1,
-                compare: None,
-                border: BorderColor::TransparentBlack,
-            })
-            .unwrap()
-        });
+        let samplers = order.map(|filter| sampler(&mut b, filter));
         let k = kit(&mut b, &source);
-        let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
-        let (_t, held) = draw::texture_2d(&mut b, Format::R32Float, SIDE, SIDE, usage).unwrap();
-        let (_out, view) = target(&mut b, Format::Rgba8Unorm);
-        // The one that does not filter first: the refusal of the other loses the device.
-        let mut both: Vec<_> = order.into_iter().zip(&samplers).collect();
-        both.sort_by_key(|(filter, _)| *filter == Filter::Linear);
-        for (filter, sampler) in both {
+        let textures = [Format::Rgba8Unorm, Format::R32Float].map(|f| holding(&mut b, f, 102));
+        let (out, view) = target(&mut b, Format::Rgba8Unorm);
+        // The pair that is refused last: it loses the device.
+        for (filter, texture) in [
+            (Filter::Nearest, 0),
+            (Filter::Linear, 0),
+            (Filter::Nearest, 1),
+            (Filter::Linear, 1),
+        ] {
+            let own = usize::from(order[1] == filter);
             let entries = [
-                (16, BindingResource::Sampler(sampler)),
-                (32, BindingResource::Texture(&held)),
+                (16, BindingResource::Sampler(&samplers[own])),
+                (32, BindingResource::Texture(&textures[texture].1)),
             ];
-            let set = set(&mut b, entries);
-            if let Ok(set) = &set {
-                b.begin_pass(&pass([(0, &view)]));
-                b.draw(&DrawCall {
-                    bindings: [Some(set), None, None, None],
-                    ..triangle(&k)
-                });
-                b.end_pass();
+            let set = set(&mut b, entries).unwrap();
+            b.begin_pass(&pass([(0, &view)]));
+            let before = b.counters().bind_groups;
+            b.draw(&DrawCall {
+                bindings: [Some(&set), None, None, None],
+                ..triangle(&k)
+            });
+            let what = format!("{filter:?} of {order:?}, texture {texture}");
+            if (filter, texture) == (Filter::Linear, 1) {
+                // By the back end itself, before the device is asked for anything.
+                assert_eq!(b.counters().bind_groups, before, "{what}");
+                assert!(b.status() != DeviceStatus::Ok, "{what}");
+                break;
             }
-            let taken = set.is_ok() && b.status() == DeviceStatus::Ok;
-            assert_eq!(taken, filter == Filter::Nearest, "{filter:?} of {order:?}");
+            b.end_pass();
+            let got = texels(&mut b, &out, 4);
+            assert_eq!(got, [102, 0, 0, 255].repeat(16), "{what}");
+            assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
         }
     }
 }
@@ -899,10 +940,18 @@ struct Out {{ @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Four targets of whole numbers are each cleared to a number of their own that no float holds.
+/// Four targets of whole numbers are each cleared to a number of their own that no float holds, by a draw where the device takes a clear's
+/// numbers through floats.
 #[test]
 fn each_of_four_targets_is_cleared_to_its_own_whole_number() {
+    for float_clears in [false, true] {
+        cleared_to_its_own(float_clears);
+    }
+}
+
+fn cleared_to_its_own(float_clears: bool) {
     let mut b = device();
+    b.float_clears = float_clears;
     let targets: [_; 4] = from_fn(|_| target(&mut b, Format::R32Uint));
     let value = |n: usize| 0x0100_0001 + 2 * n as u32;
     let mut pass = pass(targets.iter().map(|t| &t.1).enumerate());
@@ -1154,17 +1203,20 @@ fn a_shader_may_be_the_third_of_its_module() {
         &colour("first", "1.0, 0.0, 0.0, 1.0"),
         COVER,
         &colour("second", "0.0, 1.0, 0.0, 1.0"),
-        &colour("third", "0.0, 0.0, 1.0, 1.0"),
+        "@group(0) @binding(0) var<uniform> own: vec4f;\n",
+        &colour("third", "own"),
     ]
     .concat();
     let mut b = device();
     let mut k = kit(&mut b, COVER_WHITE);
     let vertex = draw::shader(&mut b, &source, "vs", ShaderStage::Vertex).unwrap();
     let (t, view) = target(&mut b, Format::Rgba8Unorm);
+    let held = blocks_of(&mut b, &[0.6]);
+    let set = set(&mut b, [(0, uniform(&held, 0))]).unwrap();
     for (name, want) in [
         ("first", [255, 0, 0, 255]),
         ("second", [0, 255, 0, 255]),
-        ("third", [0, 0, 255, 255]),
+        ("third", [153; 4]),
     ] {
         let fragment = draw::shader(&mut b, &source, name, ShaderStage::Fragment).unwrap();
         let fragment = Some(&fragment);
@@ -1174,7 +1226,10 @@ fn a_shader_may_be_the_third_of_its_module() {
         };
         k.program = b.create_program(&program).unwrap();
         b.begin_pass(&pass([(0, &view)]));
-        b.draw(&triangle(&k));
+        b.draw(&DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..triangle(&k)
+        });
         b.end_pass();
         assert_eq!(texels(&mut b, &t, 4), want.repeat(16), "{name}");
         assert_eq!(b.status(), DeviceStatus::Ok);
@@ -1226,15 +1281,19 @@ fn a_write_follows_the_one_recorded_before_it_in_every_submission() {
     let usage = TextureUsage::COPY_DST | TextureUsage::COPY_SRC;
     let (t, _view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, SIDE, SIDE, usage).unwrap();
     for turn in 0..3u8 {
-        // Rows of a pitch the queue's own write does not take.
-        let pitch = 4 * SIDE + 4;
-        let recorded = vec![100 + turn; (pitch * SIDE) as usize];
+        // Bytes a guest holds, which go through staging memory, and then the program's own.
+        let mut guest = vec![100 + turn; (4 * SIDE * SIDE) as usize];
+        let mut writer = MemoryWriter::new();
+        let bytes = ExclusiveSlice::new(guest.as_mut_slice(), Ghost::assume_new(), &mut writer);
         let write = WriteMode::Ordered;
-        b.write_texture(
+        b.write_texture_from(
             &region(&t),
             extent(SIDE, SIDE),
-            &recorded,
-            pitch,
+            HeldBytes {
+                bytes: &bytes,
+                memory_writer: &mut writer,
+            },
+            4 * SIDE,
             SIDE,
             write,
         );
@@ -1248,6 +1307,63 @@ fn a_write_follows_the_one_recorded_before_it_in_every_submission() {
             write,
         );
         assert_eq!(texels(&mut b, &t, 4), queued, "submission {turn}");
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
+/// A query whose passes are cut into more parts than two pages of slots hold answers for its last part as for its first.
+#[test]
+fn a_query_of_more_parts_than_two_pages_hold_counts_the_last() {
+    let most = wgpu::QUERY_SET_MAX_QUERIES;
+    let source = format!(
+        "{COVER}
+@group(0) @binding(0) var<uniform> c: vec4f;
+@fragment fn ps() -> @location(0) vec4f {{ return c; }}"
+    );
+    let mut b = device();
+    let mut k = kit(&mut b, &source);
+    let mut raster = draw::solid();
+    raster.scissor = true;
+    k.raster = b.create_raster(&raster).unwrap();
+    let held = buffer(&mut b, 16, BufferUsage::UNIFORM, MapIntent::Rarely);
+    let set = set(&mut b, [(0, uniform(&held, 0))]).unwrap();
+    let (_t, view) = target(&mut b, Format::Rgba8Unorm);
+    // One slot beside its own on its first page, a page of them after that, and one more.
+    let queries = b
+        .create_query_set(QueryKind::OcclusionAny, most - 1)
+        .unwrap();
+    for seen in [false, true] {
+        let mut desc = pass([(0, &view)]);
+        desc.occlusion = Some(&queries);
+        b.begin_pass(&desc);
+        b.begin_query(3);
+        let [nowhere, whole] = [0, SIDE].map(|side| {
+            [ScissorRect {
+                x: 0,
+                y: 0,
+                width: side,
+                height: side,
+            }]
+        });
+        let call = |scissors| DrawCall {
+            bindings: [Some(&set), None, None, None],
+            scissors,
+            ..triangle(&k)
+        };
+        for _ in 0..most + 4 {
+            b.draw(&call(&nowhere));
+            // Of a buffer the open pass reads: it is cut in two.
+            b.write_buffer(&held, 0, &[0; 16], WriteMode::Ordered);
+        }
+        if seen {
+            b.draw(&call(&whole));
+        }
+        b.end_query();
+        b.end_pass();
+        let read = b.read_queries(&queries, 3, 1).unwrap();
+        b.submit();
+        let read = finish(&mut b, read, 8);
+        assert_eq!(read != [0; 8], seen, "seen {seen}");
         assert_eq!(b.status(), DeviceStatus::Ok);
     }
 }

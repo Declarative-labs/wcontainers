@@ -1094,6 +1094,20 @@ fn what_is_known_of_a_third_level_is_its_own() {
             write,
         );
     };
+    // The two halves of the third level, one after the other: neither write is of the whole level.
+    let fill_half = |b: &mut Recorded, t: &crate::Texture| {
+        for x in 0..2 {
+            let at = TextureRegion {
+                origin: Origin { x, y: 0, z: 0 },
+                ..region_at(t, 2, 0)
+            };
+            let half = Extent {
+                width: 1,
+                ..whole(2)
+            };
+            b.write_texture(&at, half, &[7; 8], 4, 2, WriteMode::Ordered);
+        }
+    };
     let clear = |b: &mut Recorded, t, mip: u32, value: Option<f32>| {
         let v = view(b, t, format, (mip, 1));
         let mut pass = pass(std::slice::from_ref(&v));
@@ -1151,6 +1165,15 @@ fn what_is_known_of_a_third_level_is_its_own() {
     b.copy_texture(&region_at(&fifth, 2, 0), &region_at(&plain, 2, 0), whole(2));
     holds(&mut b, &plain, 2, 0x80, "copied");
     assert_eq!(b.status(), DeviceStatus::Ok);
+    // One whose third level alone has them, beside a first that has been drawn into: written over, the third is read as it was written,
+    // after a pass that draws nothing into it as well.
+    let sixth = texture(&mut b, format, 8, 3, 1, usage);
+    fill(&mut b, &sixth, 0, 1);
+    clear(&mut b, &sixth, 0, Some(20.0));
+    fill(&mut b, &sixth, 2, 0x80);
+    fill_half(&mut b, &sixth);
+    clear(&mut b, &sixth, 2, None);
+    holds(&mut b, &sixth, 2, 7, "written over by halves and loaded");
     // One whose every level has them: the third loses its own, and the first keeps its own through a pass that draws nothing.
     let second = texture(&mut b, format, 8, 3, 1, usage);
     (0..3).for_each(|mip| fill(&mut b, &second, mip, 0x80));
@@ -1337,4 +1360,34 @@ fn each_texture_of_each_set_is_sampled_as_drawn_since() {
         }
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// The third level of a texture, loaded by a pass while it holds the smallest of its numbers, is not copied by a draw, though the first
+/// level holds none: it is told of as what cannot be read.
+#[test]
+fn a_third_level_of_smallest_numbers_drawn_into_is_not_copied() {
+    let mut b = recorded();
+    let format = Format::Rgba8Snorm;
+    let usage = MOVED | TextureUsage::RENDER;
+    let t = texture(&mut b, format, 8, 3, 1, usage);
+    let two = Extent {
+        width: 2,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    b.write_texture(
+        &region_at(&t, 2, 0),
+        two,
+        &[0x80; 16],
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let v = view(&mut b, &t, format, (2, 1));
+    b.begin_pass(&pass(std::slice::from_ref(&v)));
+    b.end_pass();
+    let plain = texture(&mut b, Format::Rgba8Unorm, 8, 3, 1, usage);
+    b.copy_texture(&region_at(&t, 2, 0), &region_at(&plain, 2, 0), two);
+    assert!(b.status() != DeviceStatus::Ok);
+    assert!(b.last_log().contains(NOT_READ), "{}", b.last_log());
 }
