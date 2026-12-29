@@ -801,3 +801,9 @@ in direct3d-11/Cargo.toml
 in component-object-model/Cargo.toml
 - wcontainers-direct3d
 - wcontainers-directx
+
+# A constant buffer's and a vertex buffer's address each need a live buffer of the caller's: the objects of Direct3D 12's fuzz hold two, and none at first.
+in direct3d-12/implementation/hostile/hostile.rs
++ pub b0: Option<direct3d_12_direct::SystemResource<Api>>,
++ pub b1: Option<direct3d_12_direct::SystemResource<Api>>,
++ b0: None, b1: None,
