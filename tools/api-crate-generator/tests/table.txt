@@ -1,0 +1,238 @@
+# Each field of the table both glues are written from (src/metadata.rs, src/api.rs), and each of its lists, with what a wrong value of it fails:
+# `by` a test; `refused` by the generator, in these words; `compiled`, where the written crates build with no other value, as said; and `read`, of a
+# text that says why to who reads it. Each was seen to: a wrong value was planted there, and this is what told it.
+
+# ---- What src/metadata.rs reads of the metadata.
+Literal.Integer by every_name_is_what_the_headers_declare
+Literal.Float by every_name_is_what_the_headers_declare
+Literal.Text by every_name_is_what_the_headers_declare
+Attribute.name by each_number_is_of_the_enumeration_its_page_names
+Attribute.arguments by each_number_is_of_the_enumeration_its_page_names
+Param.name by each_parameter_is_passed_as_microsoft_states
+Param.is_in by each_parameter_is_passed_as_microsoft_states
+Param.is_out by each_parameter_is_passed_as_microsoft_states
+Param.is_optional by each_parameter_is_passed_as_microsoft_states
+Param.attributes by each_parameter_is_passed_as_microsoft_states
+Param.ty by every_name_is_what_the_headers_declare
+Method.name by each_parameter_is_passed_as_microsoft_states
+Method.return_type by every_name_is_what_the_headers_declare
+Method.params by each_parameter_is_passed_as_microsoft_states
+Method.library by every_name_is_what_the_headers_declare
+Method.attributes by each_name_links_to_its_own_page
+Interface.namespace by each_suite_calls_every_method_of_every_kind
+Interface.name by each_parameter_is_passed_as_microsoft_states
+Interface.guid by every_name_is_what_the_headers_declare
+Interface.base refused newest versions
+Interface.methods by every_name_is_what_the_headers_declare
+Interface.attributes by each_name_links_to_its_own_page
+Guid.data1 by every_name_is_what_the_headers_declare
+Guid.data2 by every_name_is_what_the_headers_declare
+Guid.data3 by every_name_is_what_the_headers_declare
+Guid.data4 by every_name_is_what_the_headers_declare
+Field.name by every_name_is_what_the_headers_declare
+Field.ty by every_name_is_what_the_headers_declare
+Field.constant by every_name_is_what_the_headers_declare
+Field.attributes by each_number_is_of_the_enumeration_its_page_names
+RecordKind.Struct by every_name_is_what_the_headers_declare
+RecordKind.Union by a_field_is_generic_where_it_holds_an_object_through_any_form_of_type
+RecordKind.Enum refused fits no kind
+RecordKind.Typedef by every_value_that_crosses_is_what_its_documented_name_reads
+RecordKind.Delegate refused bytes by value
+Record.namespace by every_name_is_what_the_headers_declare
+Record.name by every_name_is_what_the_headers_declare
+Record.kind by every_name_is_what_the_headers_declare
+Record.fields by every_name_is_what_the_headers_declare
+Record.nested by every_name_is_what_the_headers_declare
+Record.attributes by each_name_links_to_its_own_page
+Record.underlying by every_name_is_what_the_headers_declare
+Record.packing by every_name_is_what_the_headers_declare
+Namespaces.interfaces refused STALE EFFECTS
+Namespaces.records by every_name_is_what_the_headers_declare
+Namespaces.constants by every_name_is_what_the_headers_declare
+Namespaces.functions refused STALE EFFECTS
+
+# ---- An API, and what of the metadata is its own.
+Api.folder refused which is not written with it
+Api.top_trait by the_direct3d_report_counts_each_entry_and_each_file_once
+Api.summary read
+Api.namespaces refused is no enumeration of the metadata read
+Api.referenced_namespaces refused is not in the metadata read
+Api.library by each_export_is_one_of_its_library
+Api.function_prefixes compiled a name that starts with a number is none of Rust
+Api.type_prefixes by the_sweeps_reach_what_each_method_takes_and_answers
+Api.interface_prefixes by every_interface_is_answered_or_refused_by_its_status
+Api.left_out refused UNJUDGED EFFECTS
+Api.left_out_data by every_name_is_what_the_headers_declare
+Api.abstract_bases by every_call_is_whole_or_says_why_not
+Api.depends_on by every_name_is_what_the_headers_declare
+Api.supertraits by every_interface_is_answered_or_refused_by_its_status
+Api.faces by each_suite_calls_every_method_of_every_kind
+Api.every_kind refused C CALLER REACH
+Api.only by each_suite_calls_every_method_of_every_kind
+Api.exceptions by every_value_that_crosses_is_what_its_documented_name_reads
+Api.pins by every_answer_and_argument_through_both_glues_is_the_implementations
+Api.judged refused UNJUDGED ENUMERATION
+Api.specials by every_call_is_whole_or_says_why_not
+Api.effects refused UNJUDGED EFFECTS
+
+# ---- How a method, an enumeration, a value and a handle is treated.
+Pin.method refused names no method of the metadata read
+Pin.hold by every_answer_and_argument_through_both_glues_is_the_implementations
+Pin.test refused owes the hostile test
+Hold.Answers.value by every_value_that_crosses_is_what_its_documented_name_reads
+Hold.Answers.why read
+Hold.Clears.param refused has no parameter
+Hold.Clears.mask by every_answer_and_argument_through_both_glues_is_the_implementations
+Hold.Clears.why read
+Hold.Refuses.param refused has no parameter
+Hold.Refuses.when by every_answer_and_argument_through_both_glues_is_the_implementations
+Hold.Refuses.why read
+Hold.NotCalled.why read
+Hold.NullOnly.param refused is not of a trusted kind
+Hold.NullOnly.why read
+Values.Any by the_direct3d_report_counts_each_entry_and_each_file_once
+Values.Declared by the_direct3d_report_counts_each_entry_and_each_file_once
+Judged.enumerations refused UNJUDGED ENUMERATION
+Judged.values by the_direct3d_report_counts_each_entry_and_each_file_once
+Judged.why read
+Special.Clear by the_direct3d_report_counts_each_entry_and_each_file_once
+Special.Refuse by the_direct3d_report_counts_each_entry_and_each_file_once
+SpecialValue.enumeration by the_direct3d_report_counts_each_entry_and_each_file_once
+SpecialValue.value refused STALE SPECIAL
+SpecialValue.rule by the_direct3d_report_counts_each_entry_and_each_file_once
+SpecialValue.why read
+SpecialValue.test refused owes the hostile test
+Effects.interfaces refused UNJUDGED EFFECTS
+Effects.why read
+HandleKind.Kernel by every_call_is_whole_or_says_why_not
+HandleKind.Trusted refused is not of a trusted kind
+HANDLES by every_call_is_whole_or_says_why_not
+
+# ---- What the metadata does not say of a method's parameters, or of a structure's fields.
+Shape.Buffer compiled each shape is judged by the description of its own structure
+Shape.Texture1D compiled each shape is judged by the description of its own structure
+Shape.Texture2D compiled each shape is judged by the description of its own structure
+Shape.Texture3D compiled each shape is judged by the description of its own structure
+Exception.InitialData.method by every_call_is_whole_or_says_why_not
+Exception.InitialData.param by every_call_is_whole_or_says_why_not
+Exception.InitialData.desc by every_call_is_whole_or_says_why_not
+Exception.InitialData.shape compiled a shape is judged by the description of its own structure
+Exception.InitialData.per_subresource by every_call_is_whole_or_says_why_not
+Exception.InitialData.record by every_call_is_whole_or_says_why_not
+Exception.InitialData.bytes compiled the record has one pointer
+Exception.InitialData.pitch by every_value_that_crosses_is_what_its_documented_name_reads
+Exception.InitialData.slice_pitch by every_value_that_crosses_is_what_its_documented_name_reads
+Exception.Lent.method refused no known value of
+Exception.Lent.until compiled no other method, or parameter of it, is of its type
+Exception.Lent.resource compiled no other method, or parameter of it, is of its type
+Exception.Lent.subresource compiled no other method, or parameter of it, is of its type
+Exception.Lent.record by each_line_that_follows_from_a_documented_fact_is_written
+Exception.Lent.field compiled the record has one pointer
+Exception.Lent.row_pitch by the_calling_glue_passes_and_views_exactly_the_documented_bytes
+Exception.Lent.depth_pitch by the_calling_glue_passes_and_views_exactly_the_documented_bytes
+Exception.Lent.how compiled no other parameter is of its type
+Exception.Lent.read_only by only_a_reading_map_gives_nothing_back_at_unmap
+Exception.Lent.discard by a_discarding_map_shows_zeros_never_an_earlier_lending_nor_the_implementations_bytes
+Exception.Mapped.method compiled no other method, or parameter of it, is of its type
+Exception.Mapped.until compiled no other method, or parameter of it, is of its type
+Exception.Mapped.subresource compiled no other method, or parameter of it, is of its type
+Exception.Mapped.data compiled no other method, or parameter of it, is of its type
+Exception.BoundObject.method by every_value_that_crosses_is_what_its_documented_name_reads
+Exception.BoundObject.name by every_call_is_whole_or_says_why_not
+Exception.BoundObject.kind compiled no other kind answers what a buffer of a swap chain does
+Exception.Binds.api compiled no other kind answers what a buffer of a swap chain does
+Exception.Binds.name compiled no other kind answers what a buffer of a swap chain does
+Exception.Binds.kind compiled no other kind answers what a buffer of a swap chain does
+Exception.Recorded.getter by every_call_is_whole_or_says_why_not
+Exception.Recorded.made_by by a_buffer_answers_its_kind_and_description_as_made
+Exception.Recorded.resolve by every_recorded_answer_is_its_own_creations
+Exception.Derived.getter by every_call_is_whole_or_says_why_not
+Exception.Derived.sources by every_recorded_answer_is_its_own_creations
+Exception.IndexRange.method by a_swap_chain_answers_its_own_description_and_buffers
+Exception.IndexRange.index compiled the method has one number
+Exception.IndexRange.record by a_swap_chain_answers_its_own_description_and_buffers
+Exception.IndexRange.field by a_swap_chain_answers_its_own_description_and_buffers
+Exception.OneOf.method by every_method_answers_otherwise_where_asked_to
+Exception.OneOf.value compiled no other parameter is of its type
+Exception.OneOf.list compiled no other parameter is of its type
+Exception.OneOf.default by a_device_made_at_a_level_the_defaults_name_crosses_and_one_at_any_other_is_refused
+Exception.Checked.method by a_method_line_is_found_by_method_and_parameter
+Exception.Checked.param refused no case
+Exception.Checked.rule compiled each rule judges a structure of its own
+Exception.CountRange.method by a_method_line_is_found_by_method_and_parameter
+Exception.CountRange.most by a_method_line_is_found_by_method_and_parameter
+Exception.CountRange.count by every_call_is_whole_or_says_why_not
+Exception.CountRange.start by a_vertex_buffer_past_the_last_slot_never_reaches_the_system
+Exception.CountRange.keep by each_line_that_follows_from_a_documented_fact_is_written
+Exception.CountRange.keeps by what_a_kept_count_ignores_is_never_read_and_a_null_depth_view_is_none
+Exception.ProtectThreads.kind by every_answer_and_argument_through_both_glues_is_the_implementations
+Exception.ProtectThreads.interface compiled no other method of it takes a truth
+Exception.ProtectThreads.method compiled no other method of it takes a truth
+Exception.NotYet.method by each_line_that_follows_from_a_documented_fact_is_written
+Exception.NotYet.not_yet by every_value_that_crosses_is_what_its_documented_name_reads
+Exception.Upload.method compiled no other method, or parameter of it, is of its type
+Exception.Upload.resource compiled no other method, or parameter of it, is of its type
+Exception.Upload.subresource by every_call_is_whole_or_says_why_not
+Exception.Upload.region by every_call_is_whole_or_says_why_not
+Exception.Upload.bytes compiled the method has one memory
+Exception.Upload.row_pitch by the_serving_glue_reads_and_lends_exactly_the_documented_bytes
+Exception.Upload.depth_pitch by the_serving_glue_reads_and_lends_exactly_the_documented_bytes
+Exception.Kept.getter by every_answer_and_argument_through_both_glues_is_the_implementations
+Exception.Kept.held_from_the_start by every_method_and_argument_is_listed_or_left_out_by_name
+Exception.Descriptors.handle by each_line_that_follows_from_a_documented_fact_is_written
+Exception.Descriptors.gpu_handle by each_line_that_follows_from_a_documented_fact_is_written
+Exception.Descriptors.heap refused an object of no interface the C caller lists
+Exception.Descriptors.device compiled no other object makes one
+Exception.Descriptors.made_by refused no case of the C caller
+Exception.Descriptors.desc compiled the method has one description
+Exception.Descriptors.start refused no case of the C caller
+Exception.Descriptors.gpu_start refused no case of the C caller
+Exception.Descriptors.increment compiled no other method answers a number for a type
+Exception.DescriptorOf.method by every_name_is_what_the_headers_declare
+Exception.DescriptorOf.param by every_name_is_what_the_headers_declare
+Exception.DescriptorOf.heap_type by a_descriptor_reaches_the_implementation_as_its_heap_and_index
+Exception.DescriptorOf.list by every_value_that_crosses_is_what_its_documented_name_reads
+Exception.DescriptorOf.gpu by a_gpu_descriptor_passes_only_with_the_same_device_on_both_sides_alive
+Exception.Addresses.resource refused an object of no interface the C caller lists
+Exception.Addresses.address refused no case of the C caller
+Exception.Addresses.made_by refused no case of the C caller
+Exception.Addresses.desc compiled the method has one description of a resource
+Exception.AddressOf.owner by every_name_is_what_the_headers_declare
+Exception.AddressOf.field by every_name_is_what_the_headers_declare
+Exception.AddressOf.need by a_gpu_address_past_its_buffer_or_of_no_live_buffer_is_refused_before_the_implementation
+Exception.AddressOf.unused_when compiled the structure has one length
+Exception.BytesField.record by every_name_is_what_the_headers_declare
+Exception.BytesField.field by every_name_is_what_the_headers_declare
+Exception.BytesField.length by every_name_is_what_the_headers_declare
+Exception.TextOrNull.record by every_value_that_crosses_is_what_its_documented_name_reads
+Exception.TextOrNull.field by every_value_that_crosses_is_what_its_documented_name_reads
+Exception.Selected.record by every_name_is_what_the_headers_declare
+Exception.Selected.selector by every_name_is_what_the_headers_declare
+Exception.Selected.union by every_name_is_what_the_headers_declare
+Exception.Selected.members by every_name_is_what_the_headers_declare
+Need.Within by a_fuzz_makes_every_choice_of_every_argument
+Need.Field by a_gpu_address_past_its_buffer_or_of_no_live_buffer_is_refused_before_the_implementation
+Need.Bytes by a_gpu_address_past_its_buffer_or_of_no_live_buffer_is_refused_before_the_implementation
+
+# ---- The sets of APIs written together, and what is said of the numbers and the tests of theirs.
+Set.name by only_the_glue_sets_write_glue
+Set.writes_glue by only_the_glue_sets_write_glue
+SETS by only_the_glue_sets_write_glue
+Set.apis refused which is not written with it
+UNREACHABLE_IN_WHOLE refused C CALLER REACH
+Uint64.Number by each_address_is_converted_with_what_is_read_there
+Uint64.GpuAddress by each_address_is_converted_with_what_is_read_there
+Uint64.DescriptorAddress by each_address_is_converted_with_what_is_read_there
+Uint64.InARefusedDescription by each_address_is_converted_with_what_is_read_there
+UINT64_JUDGED by each_address_is_converted_with_what_is_read_there
+SUITE_DIFFERENT by every_answer_and_argument_through_both_glues_is_the_implementations
+SuiteAnswers.what by each_run_through_both_glues_is_of_the_implementation_served
+SuiteAnswers.through by every_answer_and_argument_through_both_glues_is_the_implementations
+SuiteAnswers.directly by every_answer_and_argument_through_both_glues_is_the_implementations
+SuiteAnswers.different by every_answer_and_argument_through_both_glues_is_the_implementations
+SUITE_ANSWERS by each_run_through_both_glues_is_of_the_implementation_served
+NEVER_CROSSES by the_sweeps_reach_what_each_method_takes_and_answers
+FUZZED_ARGUMENTS by the_sweeps_reach_what_each_method_takes_and_answers
+MAKER_ARGUMENTS by the_sweeps_reach_what_each_method_takes_and_answers
+SUITE_ARGUMENTS by the_sweeps_reach_what_each_method_takes_and_answers
+SUITE_EXTRA_CALLS by every_answer_and_argument_through_both_glues_is_the_implementations
