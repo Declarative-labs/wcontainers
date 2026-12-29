@@ -324,11 +324,13 @@ impl Calls<'_, '_, '_> {
         }
         // What is only written is no value before; how many elements it has room for is. (Of memory of no length told, there is that it is there.)
         let is_of_no_length = count.is_none() && matches!(pointee(ty), Some((Type::Void, 1, _)));
-        let before = if param.is_in || is_of_no_length { followed.clone() } else { room() };
-        // (A call that fails hands out no object, and says nothing of what else it wrote.)
-        let is_of_objects = pointee(ty).is_some_and(|(inner, depth, _)| depth > 1 || self.what(inner) == Some(What::Object)) && !count.as_ref().is_some_and(|count| count.starts_with(COUNT_AT));
+        let is_of_objects = pointee(ty).is_some_and(|(inner, depth, _)| depth > 1 || self.what(inner) == Some(What::Object));
+        // (A call that fails hands out no object, and says nothing of what else it wrote, how many there are among it.)
+        let is_of_a_failure = is_of_objects && !count.as_ref().is_some_and(|count| count.starts_with(COUNT_AT));
         let adopted = self.interface_handed_out(method, param).map(|id| format!("ADOPT({name}, {}, {id});\n", count.as_deref().unwrap_or(ONE))).unwrap_or_default();
-        Some([before, if is_of_objects { followed.clone() } else { String::new() }, followed + &adopted])
+        let left = if is_of_objects && !param.is_in { format!("LEAVE({name}, {});\n", count.as_deref().unwrap_or(ONE)) } else { String::new() };
+        let before = if param.is_in || is_of_no_length { followed.clone() } else { room() + &left };
+        Some([before, if is_of_a_failure { followed.clone() } else { String::new() }, followed + &adopted])
     }
 
     /// Returns the id of the interface of the objects `param` of `method` hands out; none where it hands out no object.
@@ -731,6 +733,7 @@ mod tests {
     ONE("pDesc", pDesc, read_D3D11_TEXTURE2D_DESC(&((const D3D11_TEXTURE2D_DESC *)pDesc)[0]));
     EACH("pInitialData", pInitialData, ((const D3D11_TEXTURE2D_DESC *)pDesc)->MipLevels * ((const D3D11_TEXTURE2D_DESC *)pDesc)->ArraySize, read_D3D11_SUBRESOURCE_DATA(&((const D3D11_SUBRESOURCE_DATA *)pInitialData)[at]));
     ROOM("ppTexture2D", ppTexture2D, 1);
+    LEAVE(ppTexture2D, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateTexture2D(This, pDesc, pInitialData, ppTexture2D);
     handing_out("ID3D11Device::CreateTexture2D");
     VALUE("return", note_signed(answer));
@@ -748,6 +751,7 @@ mod tests {
     VALUE("StartSlot", note_unsigned(StartSlot));
     VALUE("NumBuffers", note_unsigned(NumBuffers));
     ROOM("ppConstantBuffers", ppConstantBuffers, NumBuffers);
+    LEAVE(ppConstantBuffers, NumBuffers);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->VSGetConstantBuffers(This, StartSlot, NumBuffers, ppConstantBuffers);
     handing_out("ID3D11DeviceContext::VSGetConstantBuffers");
     EACH("ppConstantBuffers", ppConstantBuffers, NumBuffers, note_object(((void *const *)ppConstantBuffers)[at]));
@@ -760,6 +764,7 @@ mod tests {
     VALUE("dwDesiredAccess", note_unsigned(dwDesiredAccess));
     ONE("returnedInterface", returnedInterface, note_id(&((const GUID *)returnedInterface)[0]));
     ROOM("ppResource", ppResource, 1);
+    LEAVE(ppResource, 1);
     int32_t answer = ((const ID3D11Device1Vtbl *)of_the_glue(This))->OpenSharedResourceByName(This, lpName, dwDesiredAccess, returnedInterface, ppResource);
     handing_out("ID3D11Device1::OpenSharedResourceByName");
     VALUE("return", note_signed(answer));
@@ -831,6 +836,7 @@ mod tests {
     VALUE("Flags", note_unsigned(Flags));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppFactory", ppFactory, 1);
+    LEAVE(ppFactory, 1);
     int32_t answer = ((__typeof__(&CreateDXGIFactory2))exports_directx_graphics_infrastructure[2])(Flags, riid, ppFactory);
     handing_out("CreateDXGIFactory2");
     VALUE("return", note_signed(answer));
@@ -935,7 +941,7 @@ mod tests {
     /// Returns each function of C's text `c` that notes less than it is given and answers, or is none of `stated`, and each stated that C has not.
     ///
     /// Each argument is noted before the call. The value returned is noted after it, and so is what is written through each pointer the pages say is
-    /// written or that is noted before as mere room; where a call may fail, no object handed out is noted of a failure alone.
+    /// written or that is noted before as mere room. A place for an object is told apart from one left as it was, and is noted of a call that failed.
     fn unnoted(c: &str, stated: &[&str]) -> Vec<String> {
         const NOTES: [&str; 4] = ["VALUE(\"", "ONE(\"", "EACH(\"", "ROOM(\""];
         let noted = |text: &str, notes: &[&str], name: &str| notes.iter().any(|note| text.lines().any(|line| line.trim_start().starts_with(&format!("{note}{name}\", "))));
@@ -957,6 +963,9 @@ mod tests {
                 let is_written = stated.get(name).is_some_and(|stated| stated.split(NAME_LIST_SEPARATOR).any(|of| of.trim().split(' ').next().is_some_and(|of| of.eq_ignore_ascii_case(parameter)) && of.split(' ').any(|word| word == "out")));
                 if (is_mere_room || is_written) && !noted(after, &NOTES[..3], parameter) {
                     say(&format!("{parameter} is not noted after the call"));
+                }
+                if after.contains(&format!("ADOPT({parameter}, ")) && !before.contains(&format!("LEAVE({parameter}, ")) {
+                    say(&format!("{parameter} may be left as it was"));
                 }
                 let of_a_failure = after.split_once("if (answer < 0) {\n").and_then(|(_, rest)| rest.split_once("return answer;"));
                 if after.contains(&format!("ADOPT({parameter}, ")) && of_a_failure.is_some_and(|(of_a_failure, _)| !noted(of_a_failure, &NOTES[..3], parameter)) {
@@ -990,6 +999,7 @@ mod tests {
             let of_the_factory = function(&every, "between_CreateDXGIFactory2(");
             assert_eq!(unnoted(&every.replacen(of_the_factory, &of_the_factory.replace("    VALUE(\"return\", note_signed(answer));\n", ""), 1), &stated), ["CreateDXGIFactory2: what it returns is not noted"]);
             assert_eq!(unnoted(&every.replacen(of_the_factory, &of_the_factory.replacen("        ONE(\"ppFactory\", ", "        (\"ppFactory\", ", 1), 1), &stated), ["CreateDXGIFactory2: ppFactory is not noted of a failure"]);
+            assert_eq!(less("    LEAVE(ppFactory, 1);\n").len(), 1, "of one of the three that make a factory");
             assert_eq!(unnoted(&every, &stated[1..]).len(), 1);
             assert_eq!(unnoted(&every, &[&stated[..], &["Made::Up: Value in"]].concat()), ["Made_Up: C has no function for it"]);
         });

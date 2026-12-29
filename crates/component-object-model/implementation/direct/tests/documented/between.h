@@ -264,6 +264,11 @@ static void adopt(void *object, const GUID *id, void *of) {
     *word = &table->entries;
 }
 
+/* What stands in each of the `count` places for an object at `list` before the call that writes them: an address no object is at, so that a place left
+ * as it was is noted. */
+static char left_as_it_was;
+#define LEAVE(list, count) do { if (list) for (size_t at = 0; at < (size_t)(count); at++) ((void **)(list))[at] = &left_as_it_was; } while (0)
+
 /* Each of the `count` objects at `list`, of the interface `id`. */
 #define ADOPT(list, count, id) do { if (list) for (size_t at = 0; at < (size_t)(count); at++) adopt(((void **)(list))[at], id, NULL); } while (0)
 
@@ -272,11 +277,12 @@ static HRESULT STDMETHODCALLTYPE between_IUnknown_QueryInterface(IUnknown *This,
     VALUE("This", note_object(This));
     ONE("riid", riid, note_id(riid));
     ROOM("ppvObject", ppvObject, 1);
+    LEAVE(ppvObject, 1);
     HRESULT answer = ((const IUnknownVtbl *)of_the_glue(This))->QueryInterface(This, riid, ppvObject);
     handing_out("IUnknown::QueryInterface");
     VALUE("return", note_signed(answer));
     ONE("ppvObject", ppvObject, note_object(*ppvObject));
-    adopt(*ppvObject, riid, This);
+    if (answer >= 0) adopt(*ppvObject, riid, This);
     return answer;
 }
 

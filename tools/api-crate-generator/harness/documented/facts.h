@@ -16,9 +16,8 @@ static fill *filled_by(const GUID *id) {
 
 /* Asks `object` for the interface `id`, and gives back what it answers. */
 static void ask(void *object, const GUID *id) {
-    void *answered = NULL;
-    between_IUnknown_QueryInterface(object, id, &answered);
-    if (answered) between_IUnknown_Release(answered);
+    void *answered;
+    if (between_IUnknown_QueryInterface(object, id, &answered) >= 0) between_IUnknown_Release(answered);
 }
 
 /* Asks each object C holds for each interface the headers declare, and for one they do not. */

@@ -982,6 +982,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateCommandQueue(void *T
     ONE("pDesc", pDesc, read_D3D12_COMMAND_QUEUE_DESC(&((const D3D12_COMMAND_QUEUE_DESC *)pDesc)[0]));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppCommandQueue", ppCommandQueue, 1);
+    LEAVE(ppCommandQueue, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateCommandQueue(This, pDesc, riid, ppCommandQueue);
     handing_out("ID3D12Device::CreateCommandQueue");
     VALUE("return", note_signed(answer));
@@ -1000,6 +1001,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateCommandAllocator(voi
     VALUE("type", note_signed(type));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppCommandAllocator", ppCommandAllocator, 1);
+    LEAVE(ppCommandAllocator, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateCommandAllocator(This, type, riid, ppCommandAllocator);
     handing_out("ID3D12Device::CreateCommandAllocator");
     VALUE("return", note_signed(answer));
@@ -1018,6 +1020,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateGraphicsPipelineStat
     ONE("pDesc", pDesc, read_D3D12_GRAPHICS_PIPELINE_STATE_DESC(&((const D3D12_GRAPHICS_PIPELINE_STATE_DESC *)pDesc)[0]));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppPipelineState", ppPipelineState, 1);
+    LEAVE(ppPipelineState, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateGraphicsPipelineState(This, pDesc, riid, ppPipelineState);
     handing_out("ID3D12Device::CreateGraphicsPipelineState");
     VALUE("return", note_signed(answer));
@@ -1036,6 +1039,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateComputePipelineState
     ONE("pDesc", pDesc, read_D3D12_COMPUTE_PIPELINE_STATE_DESC(&((const D3D12_COMPUTE_PIPELINE_STATE_DESC *)pDesc)[0]));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppPipelineState", ppPipelineState, 1);
+    LEAVE(ppPipelineState, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateComputePipelineState(This, pDesc, riid, ppPipelineState);
     handing_out("ID3D12Device::CreateComputePipelineState");
     VALUE("return", note_signed(answer));
@@ -1057,6 +1061,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateCommandList(void *Th
     VALUE("pInitialState", note_object(pInitialState));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppCommandList", ppCommandList, 1);
+    LEAVE(ppCommandList, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateCommandList(This, nodeMask, type, pCommandAllocator, pInitialState, riid, ppCommandList);
     handing_out("ID3D12Device::CreateCommandList");
     VALUE("return", note_signed(answer));
@@ -1091,6 +1096,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateDescriptorHeap(void 
     ONE("pDescriptorHeapDesc", pDescriptorHeapDesc, read_D3D12_DESCRIPTOR_HEAP_DESC(&((const D3D12_DESCRIPTOR_HEAP_DESC *)pDescriptorHeapDesc)[0]));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppvHeap", ppvHeap, 1);
+    LEAVE(ppvHeap, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateDescriptorHeap(This, pDescriptorHeapDesc, riid, ppvHeap);
     handing_out("ID3D12Device::CreateDescriptorHeap");
     VALUE("return", note_signed(answer));
@@ -1121,6 +1127,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateRootSignature(void *
     VALUE("blobLengthInBytes", note_unsigned(blobLengthInBytes));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppvRootSignature", ppvRootSignature, 1);
+    LEAVE(ppvRootSignature, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateRootSignature(This, nodeMask, pBlobWithRootSignature, blobLengthInBytes, riid, ppvRootSignature);
     handing_out("ID3D12Device::CreateRootSignature");
     VALUE("return", note_signed(answer));
@@ -1254,6 +1261,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateCommittedResource(vo
     ONE("pOptimizedClearValue", pOptimizedClearValue, read_D3D12_CLEAR_VALUE(&((const D3D12_CLEAR_VALUE *)pOptimizedClearValue)[0]));
     ONE("riidResource", riidResource, note_id(&((const GUID *)riidResource)[0]));
     ROOM("ppvResource", ppvResource, 1);
+    LEAVE(ppvResource, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateCommittedResource(This, pHeapProperties, HeapFlags, pDesc, InitialResourceState, pOptimizedClearValue, riidResource, ppvResource);
     handing_out("ID3D12Device::CreateCommittedResource");
     VALUE("return", note_signed(answer));
@@ -1272,6 +1280,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateHeap(void *This, voi
     ONE("pDesc", pDesc, read_D3D12_HEAP_DESC(&((const D3D12_HEAP_DESC *)pDesc)[0]));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppvHeap", ppvHeap, 1);
+    LEAVE(ppvHeap, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateHeap(This, pDesc, riid, ppvHeap);
     handing_out("ID3D12Device::CreateHeap");
     VALUE("return", note_signed(answer));
@@ -1294,6 +1303,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreatePlacedResource(void 
     ONE("pOptimizedClearValue", pOptimizedClearValue, read_D3D12_CLEAR_VALUE(&((const D3D12_CLEAR_VALUE *)pOptimizedClearValue)[0]));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppvResource", ppvResource, 1);
+    LEAVE(ppvResource, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreatePlacedResource(This, pHeap, HeapOffset, pDesc, InitialState, pOptimizedClearValue, riid, ppvResource);
     handing_out("ID3D12Device::CreatePlacedResource");
     VALUE("return", note_signed(answer));
@@ -1314,6 +1324,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateReservedResource(voi
     ONE("pOptimizedClearValue", pOptimizedClearValue, read_D3D12_CLEAR_VALUE(&((const D3D12_CLEAR_VALUE *)pOptimizedClearValue)[0]));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppvResource", ppvResource, 1);
+    LEAVE(ppvResource, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateReservedResource(This, pDesc, InitialState, pOptimizedClearValue, riid, ppvResource);
     handing_out("ID3D12Device::CreateReservedResource");
     VALUE("return", note_signed(answer));
@@ -1350,6 +1361,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_OpenSharedHandle(void *Thi
     VALUE("NTHandle", note_unsigned((uintptr_t)NTHandle));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppvObj", ppvObj, 1);
+    LEAVE(ppvObj, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->OpenSharedHandle(This, NTHandle, riid, ppvObj);
     handing_out("ID3D12Device::OpenSharedHandle");
     VALUE("return", note_signed(answer));
@@ -1413,6 +1425,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateFence(void *This, ui
     VALUE("Flags", note_signed(Flags));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppFence", ppFence, 1);
+    LEAVE(ppFence, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateFence(This, InitialValue, Flags, riid, ppFence);
     handing_out("ID3D12Device::CreateFence");
     VALUE("return", note_signed(answer));
@@ -1462,6 +1475,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateQueryHeap(void *This
     ONE("pDesc", pDesc, read_D3D12_QUERY_HEAP_DESC(&((const D3D12_QUERY_HEAP_DESC *)pDesc)[0]));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppvHeap", ppvHeap, 1);
+    LEAVE(ppvHeap, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateQueryHeap(This, pDesc, riid, ppvHeap);
     handing_out("ID3D12Device::CreateQueryHeap");
     VALUE("return", note_signed(answer));
@@ -1494,6 +1508,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Device_CreateCommandSignature(voi
     VALUE("pRootSignature", note_object(pRootSignature));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppvCommandSignature", ppvCommandSignature, 1);
+    LEAVE(ppvCommandSignature, 1);
     int32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->CreateCommandSignature(This, pDesc, pRootSignature, riid, ppvCommandSignature);
     handing_out("ID3D12Device::CreateCommandSignature");
     VALUE("return", note_signed(answer));
@@ -1541,6 +1556,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12DeviceChild_GetDevice(void *This,
     VALUE("This", note_object(This));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppvDevice", ppvDevice, 1);
+    LEAVE(ppvDevice, 1);
     int32_t answer = ((const ID3D12DeviceChildVtbl *)of_the_glue(This))->GetDevice(This, riid, ppvDevice);
     handing_out("ID3D12DeviceChild::GetDevice");
     VALUE("return", note_signed(answer));
@@ -2295,6 +2311,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12PipelineState_GetCachedBlob(void 
     giving("ID3D12PipelineState::GetCachedBlob");
     VALUE("This", note_object(This));
     ROOM("ppBlob", ppBlob, 1);
+    LEAVE(ppBlob, 1);
     int32_t answer = ((const ID3D12PipelineStateVtbl *)of_the_glue(This))->GetCachedBlob(This, ppBlob);
     handing_out("ID3D12PipelineState::GetCachedBlob");
     VALUE("return", note_signed(answer));
@@ -2313,6 +2330,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D12Resource_Map(void *This, uint32_t
     VALUE("Subresource", note_unsigned(Subresource));
     ONE("pReadRange", pReadRange, read_D3D12_RANGE(&((const D3D12_RANGE *)pReadRange)[0]));
     ROOM("ppData", ppData, 1);
+    LEAVE(ppData, 1);
     int32_t answer = ((const ID3D12ResourceVtbl *)of_the_glue(This))->Map(This, Subresource, pReadRange, ppData);
     handing_out("ID3D12Resource::Map");
     VALUE("return", note_signed(answer));
@@ -2410,6 +2428,7 @@ int32_t STDMETHODCALLTYPE between_D3D12CreateDevice(void * pAdapter, int32_t Min
     VALUE("MinimumFeatureLevel", note_signed(MinimumFeatureLevel));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
     ROOM("ppDevice", ppDevice, 1);
+    LEAVE(ppDevice, 1);
     int32_t answer = ((__typeof__(&D3D12CreateDevice))exports_direct3d_12[0])(pAdapter, MinimumFeatureLevel, riid, ppDevice);
     handing_out("D3D12CreateDevice");
     VALUE("return", note_signed(answer));
