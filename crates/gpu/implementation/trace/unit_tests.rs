@@ -694,12 +694,50 @@ fn a_presented_frame_is_in_the_file() {
     }
 }
 
-/// A stream cut inside a call ends the replay with the reason, once.
+/// A stream cut inside a call ends the replay with the reason, once, however long it is.
 #[test]
 fn a_stream_cut_inside_a_call_ends_the_replay() {
     let mut b = Recorder::new(RecorderConfig { caps: None }).expect("a recorder");
-    let mut replay = Replay::new(vec![0xff; 3]);
-    let frame = replay.frame(&mut b, None, &mut |_, _| {});
-    assert!(frame.expect("a frame").is_err());
-    assert!(replay.frame(&mut b, None, &mut |_, _| {}).is_none());
+    for length in [3, 5, 4] {
+        let mut replay = Replay::new(vec![0xff; length]);
+        let frame = replay.frame(&mut b, None, &mut |_, _| {});
+        assert!(frame.expect("a frame").is_err());
+        assert!(replay.frame(&mut b, None, &mut |_, _| {}).is_none());
+    }
+}
+
+/// Each replay runs its own stream, one after another.
+#[test]
+fn each_replay_runs_its_own_stream() {
+    for (test, sizes) in [("one-size", &[16][..]), ("two-sizes", &[32, 48])] {
+        let calls = written(test, |b| {
+            for &size in sizes {
+                let desc = BufferDesc { size, ..BUFFER };
+                b.create_buffer(&desc).expect("a buffer");
+            }
+        });
+        let made = named(&calls, "CreateBuffer");
+        assert_eq!(made.len(), sizes.len(), "{calls:?}");
+        for (call, size) in made.iter().zip(sizes) {
+            assert!(call.contains(&format!("size: {size}")), "{call}");
+        }
+    }
+}
+
+/// A shader replayed comes with what the validator says of its own module.
+#[test]
+fn each_shader_replayed_is_validated_as_itself() {
+    let fragment =
+        "@fragment fn f(@builtin(position) at: vec4<f32>) { if at.x > 9.0 { discard; } }";
+    let compute = "@compute @workgroup_size(1) fn f() {}";
+    for (source, stage, discards) in [
+        (fragment, ShaderStage::Fragment, true),
+        (compute, ShaderStage::Compute, false),
+    ] {
+        let given = ShaderModule::from_wgsl(source, "f", stage).expect("a module");
+        let shader = Shader::of(&given);
+        let info = shader.module().expect("it validates").info;
+        let entry = info.get_entry_point(0);
+        assert_eq!(entry.may_kill, discards, "{source}");
+    }
 }
