@@ -42,8 +42,6 @@ pub(crate) const ID_OF: &str = "IID_";
 /// What the name of a structure ends with that is an interface's table of entries, and one that only stands behind a handle.
 const OF_NO_VALUES: &[&str] = &["Vtbl", "__"];
 const TABLE: &str = OF_NO_VALUES[0];
-/// The integer an enumeration is of whose values the headers pass as an unsigned number.
-const UNSIGNED_INTEGER: &str = "u32";
 /// The headers' name of an address of the GPU's, which is a number to C.
 const ADDRESS_TO_THE_HEADERS: &str = "D3D12_GPU_VIRTUAL_ADDRESS";
 /// The entries every table starts with, which are COM's.
@@ -323,18 +321,38 @@ pub(crate) struct Here<'a> {
 }
 
 /// A list: what it is of, each name the headers declare that belongs in it, and each it has.
-type List = (&'static str, Vec<String>, BTreeSet<String>);
+type List = (ListOf, Vec<String>, BTreeSet<String>);
 
-/// What each list is of.
-pub(crate) const INTERFACES: &str = "interface";
-const ENTRIES: &str = "entry";
-pub(crate) const LAYOUTS: &str = "layout";
-const FIELDS: &str = "field";
-pub(crate) const EXPORTS: &str = "export";
-const STRUCTURES: &str = "structure";
-pub(crate) const CONSTANTS: &str = "constant";
-const IDS: &str = "id";
-const LENGTHS: &str = "length";
+/// What a list is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ListOf {
+    Interface,
+    Entry,
+    Layout,
+    Field,
+    Export,
+    Structure,
+    Constant,
+    Id,
+    Length,
+}
+
+impl ListOf {
+    /// Returns the word a name left out of the list is told with.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            ListOf::Interface => "interface",
+            ListOf::Entry => "entry",
+            ListOf::Layout => "layout",
+            ListOf::Field => "field",
+            ListOf::Export => "export",
+            ListOf::Structure => "structure",
+            ListOf::Constant => "constant",
+            ListOf::Id => "id",
+            ListOf::Length => "length",
+        }
+    }
+}
 
 impl Here<'_> {
     fn has(&self, alias: Option<&str>) -> bool {
@@ -461,7 +479,7 @@ impl Declared {
         let mut found = Found::default();
         for (list, declared, had) in self.of_the_glues(here).into_iter().chain(self.of_the_crates(here)) {
             let is_left_out = declared.iter().filter(|name| !had.contains(*name));
-            is_left_out.for_each(|name| found.say(name.trim_start_matches(BEFORE_A_TAG), list, Said::LeftOut));
+            is_left_out.for_each(|name| found.say(name.trim_start_matches(BEFORE_A_TAG), list.word(), Said::LeftOut));
         }
         found
     }
@@ -475,19 +493,19 @@ impl Declared {
         let members = |name: &str| self.structures.get(split(&self.resolved(name)).0).into_iter().flatten().filter(|member| !member.is_bits);
         let exports = here.aliases.iter().flat_map(|alias| exports_of(alias)).map(str::to_string).collect();
         vec![
-            (INTERFACES, Self::of_these(here, self.structures.keys().filter(is_a_table)).iter().map(|tag| tag.trim_end_matches(TABLE).to_string()).collect(), tables.iter().map(ToString::to_string).collect()),
+            (ListOf::Interface, Self::of_these(here, self.structures.keys().filter(is_a_table)).iter().map(|tag| tag.trim_end_matches(TABLE).to_string()).collect(), tables.iter().map(ToString::to_string).collect()),
             (
-                ENTRIES,
+                ListOf::Entry,
                 tables.iter().flat_map(|table| self.entries_of(table).into_iter().map(move |(entry, _)| [*table, &entry].join(PATH))).collect(),
                 rows.filter_map(|(table, method, _)| Some([*table, method.rsplit(PATH).next()?].join(PATH))).collect(),
             ),
-            (LAYOUTS, self.passed(here), self.tags(laid_out().map(|(name, ..)| *name))),
+            (ListOf::Layout, self.passed(here), self.tags(laid_out().map(|(name, ..)| *name))),
             (
-                FIELDS,
+                ListOf::Field,
                 laid_out().flat_map(|(name, ..)| members(name).map(move |member| part_of(name, &member.name))).collect(),
                 laid_out().flat_map(|(name, _, fields)| fields.iter().map(move |(field, _)| part_of(name, field))).collect(),
             ),
-            (EXPORTS, Self::of_these(here, self.functions.keys().filter(|name| !name.contains(PATH))), exports),
+            (ListOf::Export, Self::of_these(here, self.functions.keys().filter(|name| !name.contains(PATH))), exports),
         ]
     }
 
@@ -504,11 +522,11 @@ impl Declared {
         let last = |path: &str, mark: &str| path.rsplit(mark).next().unwrap_or(path).to_string();
         let arrays = here.aliases.iter().flat_map(|alias| structures_of(alias)).flat_map(|structure| self.members_of(structure).into_iter().filter(|member| member.dimensions > 0).map(move |member| (structure, member.name)));
         vec![
-            (STRUCTURES, Self::of_these(here, self.structures.keys().filter(|tag| self.is_of_values(tag))), self.tags(every_alias().flat_map(structures_of))),
-            (CONSTANTS, enumerated.cloned().chain(Self::of_these(here, &self.constants)).collect(), documented(|_| true)),
-            (IDS, Self::of_these(here, self.ids.iter().filter(|id| !is_of_an_interface_left_out(id))), documented(|constant| constant.id().is_some())),
+            (ListOf::Structure, Self::of_these(here, self.structures.keys().filter(|tag| self.is_of_values(tag))), self.tags(every_alias().flat_map(structures_of))),
+            (ListOf::Constant, enumerated.cloned().chain(Self::of_these(here, &self.constants)).collect(), documented(|_| true)),
+            (ListOf::Id, Self::of_these(here, self.ids.iter().filter(|id| !is_of_an_interface_left_out(id))), documented(|constant| constant.id().is_some())),
             // (The length of an array in a member without a name has the metadata's name for that between the two.)
-            (LENGTHS, arrays.map(|(structure, member)| [structure, &last(&member, &IN_PART.to_string())].join(PATH)).collect(), documented(|constant| constant.is_a_length()).iter().filter_map(|name| name.split_once(PATH)).map(|(of, field)| [of, &last(field, PATH)].join(PATH)).collect()),
+            (ListOf::Length, arrays.map(|(structure, member)| [structure, &last(&member, &IN_PART.to_string())].join(PATH)).collect(), documented(|constant| constant.is_a_length()).iter().filter_map(|name| name.split_once(PATH)).map(|(of, field)| [of, &last(field, PATH)].join(PATH)).collect()),
         ]
     }
 
@@ -577,7 +595,7 @@ impl Declared {
         }
         // An enumeration is an `int` to the compiler Windows has, and a set of flags the unsigned number the headers pass it as.
         for (enumeration, integer) in &enumerations {
-            if (*integer == UNSIGNED_INTEGER) != unsigned.contains(enumeration) {
+            if (*integer == std::any::type_name::<u32>()) != unsigned.contains(enumeration) {
                 found.say(enumeration, integer, Said::OfAnotherInteger);
             }
         }

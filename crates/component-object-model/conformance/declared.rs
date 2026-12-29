@@ -60,8 +60,6 @@ pub(crate) const ID_OF: &str = "IID_";
 /// What the name of a structure ends with that is an interface's table of entries, and one that only stands behind a handle.
 const OF_NO_VALUES: &[&str] = &["Vtbl", "__"];
 const TABLE: &str = OF_NO_VALUES[0];
-/// The integer an enumeration is of whose values the headers pass as an unsigned number.
-const UNSIGNED_INTEGER: &str = "u32";
 /// The headers' name of an address of the GPU's, which is a number to C.
 const ADDRESS_TO_THE_HEADERS: &str = "D3D12_GPU_VIRTUAL_ADDRESS";
 /// The entries every table starts with, which are COM's.
@@ -430,18 +428,38 @@ pub(crate) struct Here<'a> {
 }
 
 /// A list: what it is of, each name the headers declare that belongs in it, and each it has.
-type List = (&'static str, Vec<String>, BTreeSet<String>);
+type List = (ListOf, Vec<String>, BTreeSet<String>);
 
-/// What each list is of.
-pub(crate) const INTERFACES: &str = "interface";
-const ENTRIES: &str = "entry";
-pub(crate) const LAYOUTS: &str = "layout";
-const FIELDS: &str = "field";
-pub(crate) const EXPORTS: &str = "export";
-const STRUCTURES: &str = "structure";
-pub(crate) const CONSTANTS: &str = "constant";
-const IDS: &str = "id";
-const LENGTHS: &str = "length";
+/// What a list is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ListOf {
+    Interface,
+    Entry,
+    Layout,
+    Field,
+    Export,
+    Structure,
+    Constant,
+    Id,
+    Length,
+}
+
+impl ListOf {
+    /// Returns the word a name left out of the list is told with.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            ListOf::Interface => "interface",
+            ListOf::Entry => "entry",
+            ListOf::Layout => "layout",
+            ListOf::Field => "field",
+            ListOf::Export => "export",
+            ListOf::Structure => "structure",
+            ListOf::Constant => "constant",
+            ListOf::Id => "id",
+            ListOf::Length => "length",
+        }
+    }
+}
 
 impl Here<'_> {
     fn has(&self, alias: Option<&str>) -> bool {
@@ -635,7 +653,11 @@ impl Declared {
         {
             let is_left_out = declared.iter().filter(|name| !had.contains(*name));
             is_left_out.for_each(|name| {
-                found.say(name.trim_start_matches(BEFORE_A_TAG), list, Said::LeftOut)
+                found.say(
+                    name.trim_start_matches(BEFORE_A_TAG),
+                    list.word(),
+                    Said::LeftOut,
+                )
             });
         }
         found
@@ -662,7 +684,7 @@ impl Declared {
             .collect();
         vec![
             (
-                INTERFACES,
+                ListOf::Interface,
                 Self::of_these(here, self.structures.keys().filter(is_a_table))
                     .iter()
                     .map(|tag| tag.trim_end_matches(TABLE).to_string())
@@ -670,7 +692,7 @@ impl Declared {
                 tables.iter().map(ToString::to_string).collect(),
             ),
             (
-                ENTRIES,
+                ListOf::Entry,
                 tables
                     .iter()
                     .flat_map(|table| {
@@ -685,12 +707,12 @@ impl Declared {
                 .collect(),
             ),
             (
-                LAYOUTS,
+                ListOf::Layout,
                 self.passed(here),
                 self.tags(laid_out().map(|(name, ..)| *name)),
             ),
             (
-                FIELDS,
+                ListOf::Field,
                 laid_out()
                     .flat_map(|(name, ..)| {
                         members(name).map(move |member| part_of(name, &member.name))
@@ -703,7 +725,7 @@ impl Declared {
                     .collect(),
             ),
             (
-                EXPORTS,
+                ListOf::Export,
                 Self::of_these(
                     here,
                     self.functions.keys().filter(|name| !name.contains(PATH)),
@@ -750,7 +772,7 @@ impl Declared {
             });
         vec![
             (
-                STRUCTURES,
+                ListOf::Structure,
                 Self::of_these(
                     here,
                     self.structures.keys().filter(|tag| self.is_of_values(tag)),
@@ -758,7 +780,7 @@ impl Declared {
                 self.tags(every_alias().flat_map(structures_of)),
             ),
             (
-                CONSTANTS,
+                ListOf::Constant,
                 enumerated
                     .cloned()
                     .chain(Self::of_these(here, &self.constants))
@@ -766,7 +788,7 @@ impl Declared {
                 documented(|_| true),
             ),
             (
-                IDS,
+                ListOf::Id,
                 Self::of_these(
                     here,
                     self.ids
@@ -777,7 +799,7 @@ impl Declared {
             ),
             // (The length of an array in a member without a name has the metadata's name for that between the two.)
             (
-                LENGTHS,
+                ListOf::Length,
                 arrays
                     .map(|(structure, member)| {
                         [structure, &last(&member, &IN_PART.to_string())].join(PATH)
@@ -958,7 +980,7 @@ impl Declared {
         }
         // An enumeration is an `int` to the compiler Windows has, and a set of flags the unsigned number the headers pass it as.
         for (enumeration, integer) in &enumerations {
-            if (*integer == UNSIGNED_INTEGER) != unsigned.contains(enumeration) {
+            if (*integer == std::any::type_name::<u32>()) != unsigned.contains(enumeration) {
                 found.say(enumeration, integer, Said::OfAnotherInteger);
             }
         }

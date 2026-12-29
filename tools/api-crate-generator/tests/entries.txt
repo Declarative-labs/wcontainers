@@ -620,3 +620,52 @@ in mesa-compiler/implementation/direct/implementation.rs
 # flat.h says what the length, the stride and the element of a type are.
 in mesa-compiler/interface.rs
 + /// An array's length (0: sized at run time) or a struct's field count.
+
+# ---- What a trait's method takes and answers.
+
+# GetDecoderBuffer writes the driver's own address (`void **ppBuffer`), which is lent and no object; OpenSharedResource writes an object by the id asked for.
+in direct3d-11/conformance/suite.rs call ID3D11VideoContext::GetDecoderBuffer on direct3d_11::VideoContext
++ let mut lent2 = bytes(); let mut lent2_writer = MemoryWriter::new();
+in direct3d-11/interface.rs
++ Unknown(&'a component_object_model::structures::Foreign),
++ Result<UnknownObject<Self::Api>, HResult>;
+
+# IDXGIDecodeSwapChain's and IDXGISwapChain's buffers are objects; a list of objects answered is asked object by object.
+in directx-graphics-infrastructure/conformance/suite.rs
++ if answers.asks() { if let Ok(v0) = &answer { for v00 in v0.iter() { if let Some(v000) = v00 { { let object = v000;
+
+# Map answers what D3D11_MAPPED_SUBRESOURCE holds: the memory lent, and the two pitches, which are compared.
+in direct3d-11/conformance/suite.rs call ID3D11DeviceContext::Map on direct3d_11::DeviceContext
++ Ok(v0) => ok(mapped(v0.row_pitch, v0.depth_pitch)),
+
+# D3D11CreateDevice is d3d11.dll's; COM has no library here, and its plain data no more than what Direct3D passes (no APP_LOCAL_DEVICE_ID).
+in direct3d-11/interface.rs
++ fn create_device( &self, adapter: Option< &<Self as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter, >,
+in component-object-model/structures.rs
+- AppLocalDeviceId
++ pub struct Luid {
+in component-object-model/implementation/direct/Cargo.toml
++ name = "wcontainers-component-object-model-direct"
+
+# D3D11_INFO_QUEUE_FILTER_DESC's three lists are of categories, severities and ids.
+in direct3d-11/structures.rs
++ pub category_list: Vec<crate::enumerations::MessageCategory>,
+
+# D3D12_RESOURCE_BARRIER's union holds the resources of a call, so that it is of an API as the barrier is.
+in direct3d-12/structures.rs
++ pub anonymous: crate::structures::ResourceBarrierAnonymous<'a, A>,
+
+# ExecuteCommandLists takes lists of the queue's own device: of the pointers a base interface of several kinds passes, each kind's object is asked for its own.
+in direct3d-12/implementation/direct/call.rs impl direct3d_12::CommandQueue for SystemCommandQueue<A> fn execute_command_lists
++ Some(held) => match held { direct3d_12::CommandListRef::GraphicsCommandList(object) => { if !crate::heaps::same_owner(
+
+# D3D11_MAP declares the values 1 to 5, and D3D11_CREATE_DEVICE_FLAG's together are 0x9ef: any other is no way to map, or to make a device.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext for SystemDeviceContext<A> fn map
++ if !matches!(map_type.0, 1_i32..=5_i32) { return Err(E_INVALIDARG); }
+in direct3d-11/implementation/direct/call.rs fn create_device
++ if flags.0 & !0x9ef_u32 != 0 { return Err(E_INVALIDARG); }
+
+# What `layout-check` asserts of C's own layout: D3D11_BOX is six UINTs, and D3D11_BUFFER_DESC six of four bytes each.
+in layout-check.c
++ _Static_assert(sizeof(D3D11_BOX) == 24, "SIZE D3D11_BOX 24"); _Static_assert(offsetof(D3D11_BOX, left) == 0, "OFFSET D3D11_BOX.left 0");
++ _Static_assert(sizeof(D3D11_BUFFER_DESC) == 24,

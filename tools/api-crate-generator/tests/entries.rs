@@ -8,6 +8,10 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 const FACTS: &str = include_str!("entries.txt");
+/// The set of every Direct3D API with both glues.
+const DIRECT3D: &str = "direct3d-glue";
+/// The command that writes the assertions C's compiler checks the structures' layout by.
+const LAYOUT_CHECK: &str = "layout-check";
 /// The start of the line that names the text the lines after it are of.
 const PLACE: &str = "in ";
 
@@ -112,7 +116,12 @@ fn untrue(facts: &str, texts: &BTreeMap<String, String>) -> (Vec<String>, usize)
 fn each_line_that_follows_from_a_documented_fact_is_written() {
     let winmd = std::env::var("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
     let registries: Vec<String> = std::env::var("GAC_KHRONOS").expect("GAC_KHRONOS (the pinned registries, one per line) must be set").lines().map(str::to_string).collect();
-    let mut texts = written("generate", &[winmd, "direct3d-glue".to_string()]);
+    let mut texts = written("generate", &[winmd.clone(), DIRECT3D.to_string()]);
+    let layout = std::env::temp_dir().join(format!("gac-entries-{}.c", std::process::id()));
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg(LAYOUT_CHECK).arg(&winmd).arg(DIRECT3D).arg(&layout).stdout(Stdio::null()).stderr(Stdio::null()).status().expect("the generator runs");
+    assert!(run.success(), "{LAYOUT_CHECK} fails: {run}");
+    texts.extend(std::fs::read_to_string(&layout).map(|text| (format!("{LAYOUT_CHECK}.c"), text)));
+    let _ = std::fs::remove_file(&layout);
     texts.extend(written("khronos", &registries));
     let tree = std::env::var("GAC_TREE").expect("GAC_TREE (the repository's root) must be set");
     texts.extend(written("mesa-compiler", &["flat.h", "bridge.h"].map(|header| format!("{tree}/crates/mesa-compiler/implementation/direct/bridge/{header}"))));

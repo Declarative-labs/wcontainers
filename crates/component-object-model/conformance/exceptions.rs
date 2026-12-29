@@ -5,7 +5,7 @@
 //! A shortage no list here names is told, and one a list names that is not found (whole.rs `differences_from`).
 
 use super::arguments::{NO_BREAK, NO_MODULE};
-use super::declared::{CONSTANTS, EXPORTS, ID, INTERFACES, LAYOUTS};
+use super::declared::{ID, ListOf};
 use super::interfaces::key_of;
 use super::said::Said;
 
@@ -738,10 +738,10 @@ const OF_NO_METHOD: &str =
     "Direct3D 12 is served by some of its methods, and none of those takes it";
 
 /// Everything the headers declare that no list here has, by the list, each with the suites and why.
-pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
+pub(crate) const LEFT_OUT: &[(&[&str], ListOf, &[&str], &str)] = &[
     (
         EVERY,
-        CONSTANTS,
+        ListOf::Constant,
         &[
             "DXGI_ADAPTER_FLAG_FORCE_DWORD",
             "DXGI_ADAPTER_FLAG3_FORCE_DWORD",
@@ -752,7 +752,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         OF_COMMON,
-        CONSTANTS,
+        ListOf::Constant,
         &[
             "D3D_CBF_FORCE_DWORD",
             "D3D_INCLUDE_FORCE_DWORD",
@@ -766,7 +766,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         EVERY,
-        CONSTANTS,
+        ListOf::Constant,
         &[
             "DXGI_DDI_ERR_NONEXCLUSIVE",
             "DXGI_DDI_ERR_UNSUPPORTED",
@@ -786,7 +786,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         DEVICES,
-        CONSTANTS,
+        ListOf::Constant,
         &[
             "D3D11_ERROR_DEFERRED_CONTEXT_MAP_WITHOUT_INITIAL_DISCARD",
             "D3D11_ERROR_FILE_NOT_FOUND",
@@ -797,7 +797,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        CONSTANTS,
+        ListOf::Constant,
         &[
             "D3D12_ERROR_ADAPTER_NOT_FOUND",
             "D3D12_ERROR_DRIVER_VERSION_MISMATCH",
@@ -806,19 +806,19 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         OF_COMMON,
-        CONSTANTS,
+        ListOf::Constant,
         &["D3D_COMPILER_VERSION"],
         OF_THE_COMPILER,
     ),
     (
         DEVICES,
-        CONSTANTS,
+        ListOf::Constant,
         &["D3D11_OMAC_SIZE"],
         "MinGW-w64's own name for the length of D3D11_OMAC's one array",
     ),
     (
         COMMANDS,
-        CONSTANTS,
+        ListOf::Constant,
         &[
             "D3D12_BARRIER_SYNC_INPUT_ASSEMBLER",
             "D3D12_PIPELINE_STATE_FLAG_DEBUG",
@@ -827,13 +827,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         EVERY,
-        EXPORTS,
+        ListOf::Export,
         &["DXGIGetDebugInterface"],
         "dxgidebug.dll's, another library",
     ),
     (
         COMMANDS,
-        EXPORTS,
+        ListOf::Export,
         &[
             "D3D12CreateRootSignatureDeserializer",
             "D3D12CreateVersionedRootSignatureDeserializer",
@@ -847,13 +847,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         OF_COMMON,
-        INTERFACES,
+        ListOf::Interface,
         &["ID3DInclude"],
         "it is no interface of COM's, but the shader compiler's callback",
     ),
     (
         DEVICES,
-        INTERFACES,
+        ListOf::Interface,
         &[
             "ID3D11Linker",
             "ID3D11Module",
@@ -867,13 +867,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        INTERFACES,
+        ListOf::Interface,
         &["ID3DDeviceContextState", "ID3DUserDefinedAnnotation"],
         "Direct3D 11's own, whose crate has it",
     ),
     (
         COMMANDS,
-        INTERFACES,
+        ListOf::Interface,
         &[
             "ID3D12FunctionParameterReflection",
             "ID3D12FunctionReflection",
@@ -887,7 +887,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        INTERFACES,
+        ListOf::Interface,
         &[
             "ID3D12RootSignatureDeserializer",
             "ID3D12VersionedRootSignatureDeserializer",
@@ -896,7 +896,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        INTERFACES,
+        ListOf::Interface,
         &[
             "ID3D12CommandSignature",
             "ID3D12Debug",
@@ -958,13 +958,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         EVERY,
-        LAYOUTS,
+        ListOf::Layout,
         &[ID],
         "it is passed as its sixteen bytes, and each id C reads is held",
     ),
     (
         DEVICES,
-        LAYOUTS,
+        ListOf::Layout,
         &[
             "D3D11_INFO_QUEUE_FILTER",
             "D3D11_INFO_QUEUE_FILTER_DESC",
@@ -980,13 +980,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        LAYOUTS,
+        ListOf::Layout,
         &["D3D12_CPU_DESCRIPTOR_HANDLE", "D3D12_GPU_DESCRIPTOR_HANDLE"],
         "it is passed as the one number it holds, which C reads",
     ),
     (
         COMMANDS,
-        LAYOUTS,
+        ListOf::Layout,
         &[
             "D3D12_BUFFER_UAV",
             "D3D12_CONSTANT_BUFFER_VIEW_DESC",
@@ -1020,7 +1020,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         EVERY,
-        LAYOUTS,
+        ListOf::Layout,
         &[
             "DXGI_INFO_QUEUE_FILTER",
             "DXGI_INFO_QUEUE_FILTER_DESC",
@@ -1134,7 +1134,9 @@ pub(crate) fn declared_otherwise(alias: &str) -> Vec<Shortage<'static>> {
     let left_out = LEFT_OUT
         .iter()
         .filter(|(suites, ..)| suites.contains(&alias))
-        .flat_map(|(_, list, names, _)| names.iter().map(|name| (*name, *list, Said::LeftOut)));
+        .flat_map(|(_, list, names, _)| {
+            names.iter().map(|name| (*name, list.word(), Said::LeftOut))
+        });
     let of_another_type = OF_ANOTHER_TYPE
         .iter()
         .filter(|(suites, ..)| suites.contains(&alias))
