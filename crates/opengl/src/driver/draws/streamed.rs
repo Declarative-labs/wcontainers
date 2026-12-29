@@ -848,6 +848,70 @@ void main() { colour = first + second.xyxy * gl_FragCoord.x; }";
     bind(gl, &[], None);
     let want = [3.0, 22.0, 23.0, 14.0, 4.0, 23.0, 24.0, 15.0];
     assert_eq!(numbers(gl, &buffer), want);
+    // The same of the programs that place a patch's points.
+    gl.context.set_patch_vertices(1);
+    let control = "#version 410
+layout(vertices = 1) out;
+void main() {
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
+}";
+    let placed = "layout(isolines, point_mode) in;
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); float n = gl_TessCoord.x * 4.0;";
+    let one =
+        format!("#version 410\nlayout(location = 0) out float told;\n{placed} told = n + 1.0; }}");
+    let two = format!(
+        "#version 410
+layout(location = 0) out vec4 first;
+layout(location = 1) out vec2 second;
+{placed} first = vec4(n, n + 5.0, n + 6.0, n + 7.0); second = vec2(n + 8.0, n + 9.0); }}"
+    );
+    let reads_two = "#version 410
+layout(location = 0) in vec4 first;
+layout(location = 1) in vec2 second;
+layout(location = 0) out vec4 colour;
+void main() { colour = first + second.xyxy * gl_FragCoord.x; }";
+    let reads_one = white(1);
+    let outputs = [value(0, 0, Some(1), 0, 2), value(0, 8, Some(0), 3, 1)];
+    let told = [value(0, 0, Some(0), 0, 1)];
+    for turn in 0..2 {
+        for (evaluation, fragment, outputs, stride, want) in [
+            (&one, reads_one.as_str(), &told[..], 4, vec![1.0, 5.0]),
+            (
+                &two,
+                reads_two,
+                &outputs[..],
+                12,
+                vec![8.0, 9.0, 7.0, 12.0, 13.0, 11.0],
+            ),
+        ] {
+            let sources = Sources {
+                vertex: Some("#version 410\nvoid main() { gl_Position = vec4(0.0); }"),
+                control: Some(control),
+                evaluation: Some(evaluation),
+                fragment: Some(fragment),
+                ..Sources::default()
+            };
+            streaming(
+                gl,
+                &sources,
+                Streams::Evaluation,
+                outputs,
+                [stride, 0, 0, 0],
+            );
+            let buffer = gl.buffer(&floats(&[-9.0; 8]));
+            let whole = target(gl, &buffer, 0, 32);
+            bind(gl, &[Some(&whole)], Some(0));
+            gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 1, 0)]);
+            bind(gl, &[], None);
+            let got = numbers(gl, &buffer);
+            assert_eq!(
+                got[..want.len()],
+                want,
+                "turn {turn}, {stride} bytes a point"
+            );
+        }
+    }
     gl.ok();
 }
 

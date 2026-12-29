@@ -15,6 +15,7 @@ on_each_device! {
     one_of_a_list_of_images_with_nothing_bound_has_no_texels
     a_block_with_no_buffer_is_read_as_zeros
     a_list_of_texels_with_no_buffer_has_none
+    each_program_is_told_of_by_its_own_way
     a_block_longer_than_its_range_of_storage_keeps_to_it;
     a_block_longer_than_its_range_of_storage_keeps_to_it
 }
@@ -572,5 +573,39 @@ void main() {
         assert_eq!(got, want.repeat((SIDE * SIDE) as usize));
     }
     gl.context.set_sampler_views(stage, 0, 0, 3, None);
+    gl.ok();
+}
+
+/// A program that keeps the least of signed words beside the largest of unsigned ones, which it does by trying again and again, is told of
+/// as that where it runs, and one beside it that adds to both is not.
+fn each_program_is_told_of_by_its_own_way<B: HostWindows>(gl: &Gl<B>) {
+    use wcontainers_gpu::slow::SlowPath;
+    let loops = || super::devices::gone(gl, SlowPath::AtomicExchangeLoop);
+    for turn in 0..2 {
+        for (change, tries, want) in [
+            (
+                "atomicMin(held[0], -7); atomicMax(count, 3u);",
+                true,
+                [-7, 50, 3],
+            ),
+            (
+                "atomicAdd(held[0], 3); atomicAdd(count, 1u);",
+                false,
+                [11, 50, 3],
+            ),
+        ] {
+            let held = gl.buffer(&[5i32, 50, 1].map(i32::to_le_bytes).concat());
+            let source = format!(
+                "#version 430
+layout(local_size_x = 1) in;
+layout(std430, binding = 0) buffer Held {{ int held[2]; uint count; }};
+void main() {{ {change} }}"
+            );
+            let before = loops();
+            super::operations::computed(gl, &source, &held, 1, 2);
+            assert_eq!(loops() > before, tries, "turn {turn}: {change}");
+            assert_eq!(words(gl, &held), want.map(|n| n as u32), "{change}");
+        }
+    }
     gl.ok();
 }

@@ -18,6 +18,7 @@ on_each_device! {
     a_wide_point_keeps_to_the_sample_mask
     a_size_an_evaluation_programs_triangles_have_is_nothing_to_them
     a_point_of_a_patch_is_as_wide_in_every_viewport
+    wide_points_that_name_a_layer_take_turns_with_those_that_do_not
     layers_drawn_apart_read_a_buffers_image_from_where_it_starts
 }
 
@@ -485,5 +486,76 @@ void main() { colour = uvec4(imageLoad(words, int(gl_FragCoord.x) + 10 * gl_Laye
     );
     square(gl);
     assert_eq!(gl.texels(&targets, 0, 0, 4), [9, 0, 0, 0].repeat(16));
+    gl.ok();
+}
+
+/// Wide points of two geometry programs that take turns, one that names the layer each goes to and one that names none, go where each says,
+/// of three layers; and so do points a patch is cut into before each.
+fn wide_points_that_name_a_layer_take_turns_with_those_that_do_not<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let targets = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, 0);
+    gl.vertices(&[], &[]);
+    gl.context.set_patch_vertices(1);
+    layers_of(gl, &targets, None, [0, 2]);
+    for tessellated in [false, true, false] {
+        for layer in [None, Some(2u32), None, Some(1)] {
+            for z in 0..3 {
+                let whole = [0, 0, z, SIDE, SIDE, 1];
+                gl.write(&targets, 0, whole, &[1; 64], 16);
+            }
+            let named = layer.map_or(String::new(), |n| format!("gl_Layer = {n}; "));
+            let told = if layer.is_some() {
+                "float(gl_Layer) * 0.4"
+            } else {
+                "0.2"
+            };
+            gl.program(&Sources {
+                vertex: Some("#version 430\nvoid main() { gl_Position = vec4(0.0); }"),
+                control: tessellated.then_some(
+                    "#version 430
+layout(vertices = 1) out;
+void main() {
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
+}",
+                ),
+                evaluation: tessellated.then_some(
+                    "#version 430
+layout(quads, point_mode) in;
+void main() { gl_Position = vec4(0.0); }",
+                ),
+                geometry: Some(&format!(
+                    "#version 430
+layout(points) in;
+layout(points, max_vertices = 1) out;
+void main() {{ gl_Position = vec4(-0.5, -0.5, 0.0, 1.0); gl_PointSize = 2.0; {named}EmitVertex(); }}"
+                )),
+                fragment: Some(&format!(
+                    "#version 430
+layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4({told}, gl_PointCoord.x > 0.5 ? 1.0 : 0.0, 0.0, 1.0); }}"
+                )),
+                ..Sources::default()
+            });
+            let mode = if tessellated {
+                P::MESA_PRIM_PATCHES
+            } else {
+                P::MESA_PRIM_POINTS
+            };
+            gl.draw(&drawn(mode), &[(0, 1, 0)]);
+            let red = layer.map_or(51, |n| 102 * n as u8);
+            let row = [[red, 0, 0, 255], [red, 255, 0, 255], [1; 4], [1; 4]].concat();
+            let own = [row.repeat(2), vec![1; 32]].concat();
+            for z in 0..3 {
+                let want = if z == layer.unwrap_or(0) {
+                    own.clone()
+                } else {
+                    vec![1; 64]
+                };
+                let what = format!("{layer:?} after patches {tessellated}, layer {z}");
+                near(&gl.texels(&targets, 0, z, 4), &want, &what);
+            }
+        }
+    }
     gl.ok();
 }
