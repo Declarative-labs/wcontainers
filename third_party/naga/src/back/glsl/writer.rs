@@ -4665,7 +4665,7 @@ impl<'a, W: Write> Writer<'a, W> {
                 ty,
                 &mut immediates_segments,
                 &layouter,
-                &mut 0,
+                0,
                 &mut immediates_items,
             );
         }
@@ -4679,19 +4679,17 @@ impl<'a, W: Write> Writer<'a, W> {
         })
     }
 
+    /// Adds the uniforms a value of type `ty` at byte `offset` of the immediates is made of to `items`.
     fn collect_immediates_items(
         &mut self,
         ty: Handle<crate::Type>,
         segments: &mut Vec<String>,
         layouter: &proc::Layouter,
-        offset: &mut u32,
+        offset: u32,
         items: &mut Vec<ImmediateItem>,
     ) {
         // At this point in the recursion, `segments` contains the path
         // needed to access `ty` from the root.
-
-        let layout = &layouter[ty];
-        *offset = layout.alignment.round_up(*offset);
         match self.module.types[ty].inner {
             // All these types map directly to GL uniforms.
             TypeInner::Scalar { .. } | TypeInner::Vector { .. } | TypeInner::Matrix { .. } => {
@@ -4699,11 +4697,10 @@ impl<'a, W: Write> Writer<'a, W> {
                 let name: String = segments.iter().map(String::as_str).collect();
                 items.push(ImmediateItem {
                     access_path: name,
-                    offset: *offset,
+                    offset,
                     ty: (&self.module.types[ty].inner).try_into().unwrap(),
-                    size_bytes: layout.size,
+                    size_bytes: layouter[ty].size,
                 });
-                *offset += layout.size;
             }
             // Arrays are recursed into.
             TypeInner::Array { base, size, stride } => {
@@ -4711,31 +4708,26 @@ impl<'a, W: Write> Writer<'a, W> {
                     unreachable!("Cannot have dynamic arrays in immediates");
                 };
 
-                let start = *offset;
                 for i in 0..count.get() {
-                    // Each element lies where the array's own stride puts it.
-                    *offset = start + i * stride;
-                    // Add the array accessor and recurse.
+                    // Add the array accessor and recurse: each element lies where the array's own stride puts it.
                     segments.push(format!("[{i}]"));
-                    self.collect_immediates_items(base, segments, layouter, offset, items);
+                    let at = offset + i * stride;
+                    self.collect_immediates_items(base, segments, layouter, at, items);
                     segments.pop();
                 }
-                *offset = start + layout.size;
             }
             TypeInner::Struct { ref members, .. } => {
-                let start = *offset;
                 for (index, member) in members.iter().enumerate() {
-                    // Each member lies where the structure says, which its type alone does not.
-                    *offset = start + member.offset;
-                    // Add struct accessor and recurse.
+                    // Add struct accessor and recurse: each member lies where the structure says, which its type
+                    // alone does not.
                     segments.push(format!(
                         ".{}",
                         self.names[&NameKey::StructMember(ty, index as u32)]
                     ));
-                    self.collect_immediates_items(member.ty, segments, layouter, offset, items);
+                    let at = offset + member.offset;
+                    self.collect_immediates_items(member.ty, segments, layouter, at, items);
                     segments.pop();
                 }
-                *offset = start + layout.size;
             }
             _ => unreachable!(),
         }

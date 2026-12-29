@@ -11802,6 +11802,12 @@ const IMMEDIATE_MEMBERS: &[&[(&str, char, usize, usize, usize)]] = &[
         ("m43", 'f', 4, 3, 32),
         ("m44", 'f', 4, 4, 96),
     ],
+    &[
+        ("l1", 'U', 3, 1, 0),
+        ("l3", 'F', 2, 3, 16),
+        ("l2", 'I', 3, 2, 48),
+        ("after", 'u', 1, 1, 72),
+    ],
 ];
 
 /// The word an immediates test puts at byte `at` for a member of `kind`, as its bits.
@@ -11809,7 +11815,7 @@ const IMMEDIATE_MEMBERS: &[&[(&str, char, usize, usize, usize)]] = &[
 /// A float is `at`/4 + 0.5, a signed integer -(`at`/4) - 1, an unsigned one 7000 + `at`/4.
 fn immediate_word(kind: char, at: usize) -> u32 {
     let n = (at / 4) as u32;
-    match kind {
+    match kind.to_ascii_lowercase() {
         'f' => (n as f32 + 0.5).to_bits(),
         'i' => (-(n as i32) - 1) as u32,
         _ => 7000 + n,
@@ -11819,19 +11825,31 @@ fn immediate_word(kind: char, at: usize) -> u32 {
 /// Every type of immediate reaches the program at the offset WGSL's layout gives it.
 ///
 /// Scalars and vectors of 1 to 4 floats, signed and unsigned integers, and the nine float matrix
-/// shapes: one program per struct of [`IMMEDIATE_MEMBERS`], each drawing one row of the target.
+/// shapes, and lists of scalars and vectors, each element where its list's stride puts it: one program per struct of
+/// [`IMMEDIATE_MEMBERS`], each drawing one row of the target.
 pub fn immediates_of_every_type_reach_the_program() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
     let k = Kit::new(&mut b);
     let f = Format::Rgba32Uint;
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-    let t = kit::texture(&mut b, TextureDimension::D2, f, [12, 3, 1], 1, usage, false);
+    let rows = IMMEDIATE_MEMBERS.len() as u32;
+    let t = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        f,
+        [12, rows, 1],
+        1,
+        usage,
+        false,
+    );
     let target = kit::target(&mut b, &t, f, 0, 0);
     // Pixel x of a row shows words 4x to 4x + 3 of its struct's members in order (matrices column
     // by column), then zeros; each word is immediate_word of the byte it lies at.
     let mut want = Vec::new();
     let mut draws = Vec::new();
+    // From a column, or an element of a list, to the next.
+    let stride_of = |rows: usize| 4 * rows.next_power_of_two();
     for members in IMMEDIATE_MEMBERS {
         let mut fields = Vec::new();
         let mut reads = Vec::new();
@@ -11839,31 +11857,34 @@ pub fn immediates_of_every_type_reach_the_program() {
         let size = members
             .iter()
             .map(|(_, _, columns, rows, offset)| {
-                let stride = if *rows == 2 { 8 } else { 16 };
-                offset + (columns - 1) * stride + 4 * rows
+                offset + (columns - 1) * stride_of(*rows) + 4 * rows
             })
             .max()
             .unwrap_or(0);
         let mut bytes = vec![0u8; size];
         for (name, kind, columns, rows, offset) in members.iter() {
+            let list = kind.is_ascii_uppercase();
+            let kind = &kind.to_ascii_lowercase();
             let scalar = match kind {
                 'f' => "f32",
                 'i' => "i32",
                 _ => "u32",
             };
             fields.push(match (columns, rows) {
+                (n, 1) if list => format!("{name}: array<{scalar}, {n}>"),
+                (n, r) if list => format!("{name}: array<vec{r}<{scalar}>, {n}>"),
                 (1, 1) => format!("{name}: {scalar}"),
                 (1, n) => format!("{name}: vec{n}<{scalar}>"),
                 (c, r) => format!("{name}: mat{c}x{r}<f32>"),
             });
-            let stride = if *rows == 2 { 8 } else { 16 };
             for c in 0..*columns {
                 for r in 0..*rows {
-                    let at = offset + c * stride + 4 * r;
+                    let at = offset + c * stride_of(*rows) + 4 * r;
                     let word = immediate_word(*kind, at);
                     bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                     words.push(word);
                     let read = match (columns, rows) {
+                        (_, 1) if list => format!("k.{name}[{c}]"),
                         (1, 1) => format!("k.{name}"),
                         (1, _) => format!("k.{name}[{r}]"),
                         _ => format!("k.{name}[{c}][{r}]"),
@@ -11929,7 +11950,7 @@ var<immediate> k: Imm;
         });
     }
     b.end_pass();
-    let got: Vec<u32> = kit::read(&mut b, &t, 0, 0, [12, 3, 1], 16, false)
+    let got: Vec<u32> = kit::read(&mut b, &t, 0, 0, [12, rows, 1], 16, false)
         .chunks(4)
         .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
         .collect();
