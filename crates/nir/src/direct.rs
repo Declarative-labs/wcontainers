@@ -4916,11 +4916,11 @@ fn pixel_extras(module: &Module) -> StageExtras {
     StageExtras::Pixel {
         early_tests: false,
         side_effects: module.global_variables.iter().any(|(_, g)| writable(g)),
+        // The functions beside it are the images' stand-ins, whose bodies the shaders crate writes.
         discards: module
             .entry_points
             .iter()
-            .any(|ep| kills(&ep.function.body))
-            || module.functions.iter().any(|(_, f)| kills(&f.body)),
+            .any(|ep| kills(&ep.function.body)),
         per_sample,
     }
 }

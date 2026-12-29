@@ -1868,10 +1868,29 @@ void main() {{ o = {colour}; }}"
     }
 }
 
-/// A texture compared is one of depth, whether it is one alone or any of a list.
+/// Has the elements of lists `flat` names at run time be the one numbered `index`: of one it knows Mesa makes a texture of its own, so
+/// that only a program written out names it so.
+fn known_elements(flat: &mut Flat, index: u32) {
+    let deref = |i: &FlatInstr| (i.kind, i.op) == (c::FLAT_DEREF, c::DEREF_ARRAY);
+    let value = flat.values;
+    flat.values += 1;
+    let at = flat.instrs.iter().position(deref).expect("the element");
+    let mut one = flat.instrs[at].clone();
+    (one.kind, one.def, one.components, one.value) = (c::FLAT_CONST, value, 1, [index, 0, 0, 0]);
+    for i in flat.instrs.iter_mut().filter(|i| deref(i)) {
+        i.src[1].def = value;
+    }
+    flat.instrs.insert(0, one);
+}
+
+/// A texture compared is one of depth, whether it is one alone or any of a list, a known one or one told at run time.
 #[test]
 fn a_texture_compared_is_one_of_depth() {
-    for (declared, one) in [("one", "one"), ("all[3]", "all[int(at.x)]")] {
+    for (declared, one, known) in [
+        ("one", "one", false),
+        ("all[3]", "all[int(at.x)]", false),
+        ("all[3]", "all[int(at.x)]", true),
+    ] {
         let source = format!(
             "#version 450
 uniform sampler2DShadow {declared};
@@ -1879,8 +1898,12 @@ layout(location = 0) in vec3 at;
 layout(location = 0) out vec4 o;
 void main() {{ o = vec4(texture({one}, at)); }}"
         );
-        let made = rewritten(drawn(Stage::Fragment, &source)).expect(declared);
-        validate(&made).unwrap_or_else(|e| panic!("{declared}: {e}"));
+        let mut flat = drawn(Stage::Fragment, &source);
+        if known {
+            known_elements(&mut flat.flat, 1);
+        }
+        let made = rewritten(flat).expect(declared);
+        validate(&made).unwrap_or_else(|e| panic!("{declared}, {known}: {e}"));
     }
 }
 
@@ -2127,19 +2150,8 @@ layout(location = 0) out vec4 o;
 void main() { o = texture(all[int(at.x)], at); }",
         )
         .flat;
-        let deref = |i: &FlatInstr| (i.kind, i.op) == (c::FLAT_DEREF, c::DEREF_ARRAY);
         if known {
-            // Mesa makes a texture of its own of one it knows: here it is told only as the list's.
-            let value = flat.values;
-            flat.values += 1;
-            let at = flat.instrs.iter().position(deref).expect("the element");
-            let mut one = flat.instrs[at].clone();
-            (one.kind, one.def, one.components, one.value) =
-                (c::FLAT_CONST, value, 1, [1, 0, 0, 0]);
-            for i in flat.instrs.iter_mut().filter(|i| deref(i)) {
-                i.src[1].def = value;
-            }
-            flat.instrs.insert(0, one);
+            known_elements(&mut flat, 1);
         }
         let made = route(flat).expect("it is taken").module;
         let expressions = &made.entry_points[0].function.expressions;
@@ -2157,7 +2169,7 @@ void main() { o = texture(all[int(at.x)], at); }",
 }
 
 /// A program is told of as its stage's, with what only a fragment program tells: whether it may leave pixels out, in a branch or a loop,
-/// writes storage, or runs for each sample.
+/// writes storage, or runs for each sample, as one does that is told which it is or takes a value at each (OpenGL 4.6, 14.3.1.1).
 #[test]
 fn a_program_tells_what_its_stage_does() {
     let rewritten = |stage, source: &str| {
@@ -2186,6 +2198,8 @@ void main() { held = 1u; }";
         format!(
             "#version 450
 layout(location = 0) in vec4 at;
+layout(location = 1) sample in vec4 finer;
+layout(location = 2) centroid in vec4 inner;
 layout(std430) buffer Held {{ uint held[]; }};
 layout(rgba8) uniform image2D marks;
 layout(location = 0) out vec4 o;
@@ -2201,9 +2215,19 @@ void main() {{ o = at; {body} }}"
             true,
             false,
         ),
+        // Each branch does enough of its own to stay one.
+        (
+            "if (at.x > 1.0) { for (int n = 0; n < int(at.y); n++) o += sin(o); }
+            else { for (int n = 0; n < int(at.z); n++) o += cos(o); if (o.x < 9.0) discard; }",
+            false,
+            true,
+            false,
+        ),
         ("held[int(at.x)] = 1u;", true, false, false),
         ("imageStore(marks, ivec2(1), at);", true, false, false),
         ("o.x = float(gl_SampleID);", false, false, true),
+        ("o *= finer;", false, false, true),
+        ("o *= inner;", false, false, false),
     ] {
         let told = rewritten(Stage::Fragment, &fragment(body));
         assert_eq!(told.stage, SourceStage::Pixel);
@@ -2526,6 +2550,60 @@ void main() { gl_Position = given[0]; }",
         };
         // The control program has levels of its own beside the value changed.
         assert!(values.iter().any(at), "{what}");
+    }
+}
+
+/// A geometry program's value goes to the stream its program names, the others staying in theirs.
+#[test]
+fn a_value_goes_to_the_stream_its_program_names() {
+    let geometry = "#version 450
+layout(points) in;
+layout(points, max_vertices = 1) out;
+layout(location = 0) in vec4 first[];
+layout(location = 1) in vec4 second[];
+layout(location = 0) out vec4 one;
+layout(location = 1) out vec4 other;
+void main() { gl_Position = vec4(0.0); one = first[0]; other = second[0]; EmitVertex(); }";
+    let vertex = "#version 450
+layout(location = 0) in vec4 given;
+layout(location = 1) in vec4 besides;
+layout(location = 0) out vec4 first;
+layout(location = 1) out vec4 second;
+void main() { gl_Position = vec4(0.0); first = given; second = besides; }";
+    let sources = [
+        (Stage::Vertex, vertex),
+        (Stage::Geometry, geometry),
+        (
+            Stage::Fragment,
+            "#version 450
+layout(location = 0) in vec4 one;
+layout(location = 1) in vec4 other;
+layout(location = 0) out vec4 o;
+void main() { o = one + other; }",
+        ),
+    ];
+    for stream in 0..4 {
+        let mut flat = drawn_of(&sources, Stage::Geometry).flat;
+        let of_program = |v: &&mut FlatVar| v.mode == c::VAR_OUTPUT && v.builtin == c::BUILTIN_NONE;
+        let last = flat
+            .vars
+            .iter_mut()
+            .filter(of_program)
+            .max_by_key(|v| v.location);
+        last.expect("the program's values").stream = stream;
+        let routed = route(flat).expect("it is taken");
+        let Some(wcontainers_nir::direct::StagedProgram::Geometry(program)) = routed.staged else {
+            panic!("no geometry program");
+        };
+        let at = |v: &wcontainers_shaders::staged::StageVariable| match v.place {
+            wcontainers_shaders::staged::Place::Location { location, .. } => {
+                v.output.then_some((location, v.stream))
+            }
+            _ => None,
+        };
+        let mut streams: Vec<_> = program.values.iter().filter_map(at).collect();
+        streams.sort_unstable();
+        assert_eq!(streams, [(0, 0), (1, stream)]);
     }
 }
 
