@@ -224,6 +224,7 @@ shared!(
     programs_alike_but_for_a_sampler_read_each_through_its_own,
     programs_alike_but_for_their_immediates_places_read_each_its_own,
     passes_alike_but_for_one_target_go_each_into_its_own,
+    draws_alike_but_for_their_topology_are_each_drawn_as_theirs,
     draws_alike_but_for_their_topology_are_each_drawn_as_theirs_with_lines,
     rasters_alike_but_for_their_fill_or_mask_draw_each_as_theirs,
     layouts_alike_but_for_one_field_are_each_read_as_theirs,

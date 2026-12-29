@@ -8383,8 +8383,9 @@ const SLOW: &str = "
 ";
 
 /// A fence waited for is one the GPU has reached: of the time a long draw takes, the wait holds more than the
-/// read of its target after it, which has the draw's texels to hand. The draws double until the two
-/// take a fifth of a second together.
+/// read of its target after it, which has the draw's texels to hand. The draws double until the two take a fifth of
+/// a second together and it does; a read that is slow for the machine's sake alone is soon outgrown, one that waits
+/// for the draws never.
 pub fn a_wait_for_a_fence_ends_with_the_work_before_it() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
@@ -8438,13 +8439,13 @@ pub fn a_wait_for_a_fence_ends_with_the_work_before_it() {
         assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
         assert!(b.fence_done(&fence), "a fence waited for");
         assert!(texels == words(&want), "{draws} draws");
-        if waited + read >= 200.0 {
-            assert!(
-                waited > read,
-                "{draws} draws: {waited} ms in the wait, {read} ms in the read after it"
-            );
+        if waited + read >= 200.0 && waited > read {
             break;
         }
+        assert!(
+            waited + read < 4000.0,
+            "{draws} draws: {waited} ms in the wait, {read} ms in the read after it"
+        );
         draws *= 2;
     }
 }

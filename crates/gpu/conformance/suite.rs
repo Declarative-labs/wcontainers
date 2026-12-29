@@ -14029,8 +14029,9 @@ fn refuses_blocks<B: Gpu, const N: usize>(
             Err(why) => assert!(matches!(why, GpuError::Invalid(_)), "{range:?}: {why:?}"),
             Ok(none) => {
                 draw(&mut b, &none);
-                // A device may see what it was asked only as the work is submitted.
-                b.submit();
+                // A device may see what it was asked only as the work is submitted, or tell of it later still.
+                let done = b.submit();
+                b.wait_fence(&done);
                 match b.status() {
                     DeviceStatus::Ok if may => assert_eq!(shown(&mut b), [51; 16], "{range:?}"),
                     status => {
