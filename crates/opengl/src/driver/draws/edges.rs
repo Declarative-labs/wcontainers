@@ -2045,7 +2045,9 @@ fn a_cube_seen_in_another_format_is_copied_as_a_cube<B: HostWindows>(gl: &Gl<B>)
     for (cube, layers) in [(PIPE_TEXTURE_CUBE, 6u32), (PIPE_TEXTURE_CUBE_ARRAY, 12)] {
         let held = gl.texture(cube, PIPE_FORMAT_R32_UINT, [4, 4, layers], 2, 0);
         let seen = (cube, PIPE_FORMAT_R8G8B8A8_UNORM);
-        drop(view_of(gl, &held, seen, [0, 1], [0, layers - 1], PLAIN));
+        let view = view_of(gl, &held, seen, [0, 1], [0, layers - 1], PLAIN);
+        assert!(view.copies());
+        assert_eq!(view.view().err(), None, "{layers} layers");
         gl.ok();
     }
 }

@@ -656,9 +656,9 @@ fn all_made_of_a_deleted_program_goes_from_those_that_live<B: Counted>(gl: &Gl<B
         // Wide points pass on one to three numbers, so that the place in the point goes after another each.
         let values = if size.is_empty() { 0 } else { n % 3 + 1 };
         let each = |line: &dyn Fn(u32) -> String| (0..values).map(line).collect::<String>();
-        let given = each(&|k| format!("layout(location = {k}) out float v{k};\n"));
-        let gives = |of: &str| each(&|k| format!("v{k} = float({of} + {k}); "));
-        let taken = each(&|k| format!("layout(location = {k}) in float v{k};\n"));
+        let given = each(&|k| format!("layout(location = {k}) out vec4 v{k};\n"));
+        let gives = |of: &str| each(&|k| format!("v{k} = vec4({of} + {k}); "));
+        let taken = each(&|k| format!("layout(location = {k}) in vec4 v{k};\n"));
         let takes = each(&|k| format!(" + v{k}"));
         let (last, before) = match more == geometry {
             true => (String::new(), given.as_str()),
@@ -705,7 +705,22 @@ void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
             evaluation: (more == evaluation).then_some(own[4].as_str()),
             compute: None,
         });
-        shaders(gl)
+        let mut made = shaders(gl);
+        if values != 0 && more != geometry {
+            // Compiled apart, as those of separate stages are, or the compiler passes fewer values on.
+            for (stage, vertex, fragment) in [
+                (vertex, Some(own[0].as_str()), None),
+                (fragment, None, Some(own[1].as_str())),
+            ] {
+                gl.program(&Sources {
+                    vertex,
+                    fragment,
+                    ..Sources::default()
+                });
+                made[stage] = shaders(gl)[stage].take();
+            }
+        }
+        made
     };
     let bind = |bound: &[Option<Rc<Shader>>]| {
         let c = &gl.context;
@@ -770,14 +785,21 @@ void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
         };
         let held = || gl.driver.shared.backend().held_objects();
         with_each(&living[0]);
-        let theirs = held();
-        for n in 4..7 {
+        let mut theirs = held();
+        // The living are made for the values wide points of each number of them pass on, once: only then is what goes all there was more.
+        let once = if size.is_empty() { 4..4 } else { 4..7 };
+        for n in once.clone().chain(once.end..once.end + 3) {
             let mut own = programs(n);
             with_each(&own);
             for shader in own.iter_mut().filter_map(Option::take) {
                 deleted(gl, shader);
             }
             others();
+            if once.contains(&n) {
+                with_each(&living[0]);
+                theirs = held();
+                continue;
+            }
             let what = format!("stage {gone} of {mode:?} with {kept}, {n}, {size}");
             assert_eq!(held(), theirs, "{what}");
             // What the living drew by is there still.

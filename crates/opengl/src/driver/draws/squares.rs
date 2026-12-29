@@ -503,7 +503,8 @@ fn wide_points_that_name_a_layer_take_turns_with_those_that_do_not<B: HostWindow
                 let whole = [0, 0, z, SIDE, SIDE, 1];
                 gl.write(&targets, 0, whole, &[1; 64], 16);
             }
-            let named = layer.map_or(String::new(), |n| format!("gl_Layer = {n}; "));
+            // By a number no compiler knows, so that the layer is told to the fragments by the program.
+            let named = layer.map_or(String::new(), |n| format!("gl_Layer = gl_PrimitiveIDIn + {n}; "));
             let told = if layer.is_some() {
                 "float(gl_Layer) * 0.4"
             } else {

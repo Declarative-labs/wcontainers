@@ -1466,7 +1466,9 @@ fn each_range_of_a_draw_is_held_to_its_streams<B: HostWindows>(gl: &Gl<B>) {
             (0, 0, word, 0),
         ],
     );
-    // Lines, whose ranges go in one draw; the points after it say what each vertex holds.
+    // Lines whose first vertex provokes, as the device has them, whose ranges go in one draw; the points after it
+    // say what each vertex holds.
+    gl.raster_of(|state| state.flatshade_first = 1);
     gl.draw(
         &drawn(P::MESA_PRIM_LINES),
         &[(0, 2, 0), (0, 2, 0), (2, 2, 0)],
