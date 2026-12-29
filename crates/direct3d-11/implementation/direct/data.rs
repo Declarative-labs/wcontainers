@@ -91,14 +91,14 @@ pub(crate) struct GuidLayout(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11RenderTargetBlendDescLayout {
-    blend_enable: i32,
-    src_blend: i32,
-    dest_blend: i32,
-    blend_op: i32,
-    src_blend_alpha: i32,
-    dest_blend_alpha: i32,
-    blend_op_alpha: i32,
-    render_target_write_mask: u8,
+    pub(crate) blend_enable: i32,
+    pub(crate) src_blend: i32,
+    pub(crate) dest_blend: i32,
+    pub(crate) blend_op: i32,
+    pub(crate) src_blend_alpha: i32,
+    pub(crate) dest_blend_alpha: i32,
+    pub(crate) blend_op_alpha: i32,
+    pub(crate) render_target_write_mask: u8,
 }
 
 /// Reads `D3D11_RENDER_TARGET_BLEND_DESC` from the 32 bytes C lays it out in.
@@ -242,9 +242,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_render_target_ble
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11BlendDescLayout {
-    alpha_to_coverage_enable: i32,
-    independent_blend_enable: i32,
-    render_target: [WindowsWin32GraphicsDirect3d11D3d11RenderTargetBlendDescLayout; 8],
+    pub(crate) alpha_to_coverage_enable: i32,
+    pub(crate) independent_blend_enable: i32,
+    pub(crate) render_target: [WindowsWin32GraphicsDirect3d11D3d11RenderTargetBlendDescLayout; 8],
 }
 
 /// Reads `D3D11_BLEND_DESC` from the 264 bytes C lays it out in.
@@ -330,16 +330,16 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_blend_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11RenderTargetBlendDesc1Layout {
-    blend_enable: i32,
-    logic_op_enable: i32,
-    src_blend: i32,
-    dest_blend: i32,
-    blend_op: i32,
-    src_blend_alpha: i32,
-    dest_blend_alpha: i32,
-    blend_op_alpha: i32,
-    logic_op: i32,
-    render_target_write_mask: u8,
+    pub(crate) blend_enable: i32,
+    pub(crate) logic_op_enable: i32,
+    pub(crate) src_blend: i32,
+    pub(crate) dest_blend: i32,
+    pub(crate) blend_op: i32,
+    pub(crate) src_blend_alpha: i32,
+    pub(crate) dest_blend_alpha: i32,
+    pub(crate) blend_op_alpha: i32,
+    pub(crate) logic_op: i32,
+    pub(crate) render_target_write_mask: u8,
 }
 
 /// Reads `D3D11_RENDER_TARGET_BLEND_DESC1` from the 40 bytes C lays it out in.
@@ -513,9 +513,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_render_target_ble
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11BlendDesc1Layout {
-    alpha_to_coverage_enable: i32,
-    independent_blend_enable: i32,
-    render_target: [WindowsWin32GraphicsDirect3d11D3d11RenderTargetBlendDesc1Layout; 8],
+    pub(crate) alpha_to_coverage_enable: i32,
+    pub(crate) independent_blend_enable: i32,
+    pub(crate) render_target: [WindowsWin32GraphicsDirect3d11D3d11RenderTargetBlendDesc1Layout; 8],
 }
 
 /// Reads `D3D11_BLEND_DESC1` from the 328 bytes C lays it out in.
@@ -601,12 +601,12 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_blend_desc1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11BufferDescLayout {
-    byte_width: u32,
-    usage: i32,
-    bind_flags: u32,
-    cpu_access_flags: u32,
-    misc_flags: u32,
-    structure_byte_stride: u32,
+    pub(crate) byte_width: u32,
+    pub(crate) usage: i32,
+    pub(crate) bind_flags: u32,
+    pub(crate) cpu_access_flags: u32,
+    pub(crate) misc_flags: u32,
+    pub(crate) structure_byte_stride: u32,
 }
 
 /// Reads `D3D11_BUFFER_DESC` from the 24 bytes C lays it out in.
@@ -713,14 +713,14 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_buffer_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11ClassInstanceDescLayout {
-    instance_id: u32,
-    instance_index: u32,
-    type_id: u32,
-    constant_buffer: u32,
-    base_constant_buffer_offset: u32,
-    base_texture: u32,
-    base_sampler: u32,
-    created: i32,
+    pub(crate) instance_id: u32,
+    pub(crate) instance_index: u32,
+    pub(crate) type_id: u32,
+    pub(crate) constant_buffer: u32,
+    pub(crate) base_constant_buffer_offset: u32,
+    pub(crate) base_texture: u32,
+    pub(crate) base_sampler: u32,
+    pub(crate) created: i32,
 }
 
 /// Reads `D3D11_CLASS_INSTANCE_DESC` from the 32 bytes C lays it out in.
@@ -863,8 +863,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_class_instance_de
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11CounterDescLayout {
-    counter: i32,
-    misc_flags: u32,
+    pub(crate) counter: i32,
+    pub(crate) misc_flags: u32,
 }
 
 /// Reads `D3D11_COUNTER_DESC` from the 8 bytes C lays it out in.
@@ -917,10 +917,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_counter_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11DepthStencilopDescLayout {
-    stencil_fail_op: i32,
-    stencil_depth_fail_op: i32,
-    stencil_pass_op: i32,
-    stencil_func: i32,
+    pub(crate) stencil_fail_op: i32,
+    pub(crate) stencil_depth_fail_op: i32,
+    pub(crate) stencil_pass_op: i32,
+    pub(crate) stencil_func: i32,
 }
 
 /// Reads `D3D11_DEPTH_STENCILOP_DESC` from the 16 bytes C lays it out in.
@@ -1003,14 +1003,14 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_depth_stencilop_d
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11DepthStencilDescLayout {
-    depth_enable: i32,
-    depth_write_mask: i32,
-    depth_func: i32,
-    stencil_enable: i32,
-    stencil_read_mask: u8,
-    stencil_write_mask: u8,
-    front_face: WindowsWin32GraphicsDirect3d11D3d11DepthStencilopDescLayout,
-    back_face: WindowsWin32GraphicsDirect3d11D3d11DepthStencilopDescLayout,
+    pub(crate) depth_enable: i32,
+    pub(crate) depth_write_mask: i32,
+    pub(crate) depth_func: i32,
+    pub(crate) stencil_enable: i32,
+    pub(crate) stencil_read_mask: u8,
+    pub(crate) stencil_write_mask: u8,
+    pub(crate) front_face: WindowsWin32GraphicsDirect3d11D3d11DepthStencilopDescLayout,
+    pub(crate) back_face: WindowsWin32GraphicsDirect3d11D3d11DepthStencilopDescLayout,
 }
 
 /// Reads `D3D11_DEPTH_STENCIL_DESC` from the 52 bytes C lays it out in.
@@ -1165,7 +1165,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_depth_stencil_des
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex1dDsvLayout {
-    mip_slice: u32,
+    pub(crate) mip_slice: u32,
 }
 
 /// Reads `D3D11_TEX1D_DSV` from the 4 bytes C lays it out in.
@@ -1197,9 +1197,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_1d_dsv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayDsvLayout {
-    mip_slice: u32,
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX1D_ARRAY_DSV` from the 12 bytes C lays it out in.
@@ -1267,7 +1267,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_1d_array_dsv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dDsvLayout {
-    mip_slice: u32,
+    pub(crate) mip_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_DSV` from the 4 bytes C lays it out in.
@@ -1299,9 +1299,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_dsv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayDsvLayout {
-    mip_slice: u32,
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX2D_ARRAY_DSV` from the 12 bytes C lays it out in.
@@ -1369,7 +1369,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_array_dsv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dmsDsvLayout {
-    unused_field_nothing_to_define: u32,
+    pub(crate) unused_field_nothing_to_define: u32,
 }
 
 /// Reads `D3D11_TEX2DMS_DSV` from the 4 bytes C lays it out in.
@@ -1407,8 +1407,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2dms_dsv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayDsvLayout {
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX2DMS_ARRAY_DSV` from the 8 bytes C lays it out in.
@@ -1461,12 +1461,12 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2dms_array_ds
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11DepthStencilViewDescAnonymousLayout {
-    texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dDsvLayout,
-    texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayDsvLayout,
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dDsvLayout,
-    texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayDsvLayout,
-    texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsDsvLayout,
-    texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayDsvLayout,
+    pub(crate) texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dDsvLayout,
+    pub(crate) texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayDsvLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dDsvLayout,
+    pub(crate) texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayDsvLayout,
+    pub(crate) texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsDsvLayout,
+    pub(crate) texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayDsvLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 12 bytes C lays it out in.
@@ -1640,10 +1640,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_depth_stencil_view_desc_
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11DepthStencilViewDescLayout {
-    format: i32,
-    view_dimension: i32,
-    flags: u32,
-    anonymous: WindowsWin32GraphicsDirect3d11DepthStencilViewDescAnonymousLayout,
+    pub(crate) format: i32,
+    pub(crate) view_dimension: i32,
+    pub(crate) flags: u32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11DepthStencilViewDescAnonymousLayout,
 }
 
 /// Reads `D3D11_DEPTH_STENCIL_VIEW_DESC` from the 24 bytes C lays it out in.
@@ -1730,18 +1730,27 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_depth_stencil_vie
     );
 }
 
+/// `D3D11_SUBRESOURCE_DATA` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout {
+    pub(crate) sys_mem: usize,
+    pub(crate) sys_mem_pitch: u32,
+    pub(crate) sys_mem_slice_pitch: u32,
+}
+
 /// `D3D11_TEXTURE1D_DESC` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Texture1dDescLayout {
-    width: u32,
-    mip_levels: u32,
-    array_size: u32,
-    format: i32,
-    usage: i32,
-    bind_flags: u32,
-    cpu_access_flags: u32,
-    misc_flags: u32,
+    pub(crate) width: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) array_size: u32,
+    pub(crate) format: i32,
+    pub(crate) usage: i32,
+    pub(crate) bind_flags: u32,
+    pub(crate) cpu_access_flags: u32,
+    pub(crate) misc_flags: u32,
 }
 
 /// Reads `D3D11_TEXTURE1D_DESC` from the 32 bytes C lays it out in.
@@ -1884,8 +1893,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_texture_1d_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout {
-    count: u32,
-    quality: u32,
+    pub(crate) count: u32,
+    pub(crate) quality: u32,
 }
 
 /// Reads `DXGI_SAMPLE_DESC` from the 8 bytes C lays it out in.
@@ -1926,16 +1935,16 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Texture2dDescLayout {
-    width: u32,
-    height: u32,
-    mip_levels: u32,
-    array_size: u32,
-    format: i32,
-    sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
-    usage: i32,
-    bind_flags: u32,
-    cpu_access_flags: u32,
-    misc_flags: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) array_size: u32,
+    pub(crate) format: i32,
+    pub(crate) sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
+    pub(crate) usage: i32,
+    pub(crate) bind_flags: u32,
+    pub(crate) cpu_access_flags: u32,
+    pub(crate) misc_flags: u32,
 }
 
 /// Reads `D3D11_TEXTURE2D_DESC` from the 44 bytes C lays it out in.
@@ -2114,15 +2123,15 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_texture_2d_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Texture3dDescLayout {
-    width: u32,
-    height: u32,
-    depth: u32,
-    mip_levels: u32,
-    format: i32,
-    usage: i32,
-    bind_flags: u32,
-    cpu_access_flags: u32,
-    misc_flags: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) depth: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) format: i32,
+    pub(crate) usage: i32,
+    pub(crate) bind_flags: u32,
+    pub(crate) cpu_access_flags: u32,
+    pub(crate) misc_flags: u32,
 }
 
 /// Reads `D3D11_TEXTURE3D_DESC` from the 36 bytes C lays it out in.
@@ -2280,8 +2289,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_texture_3d_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11BufferSrvAnonymous1Layout {
-    first_element: u32,
-    element_offset: u32,
+    pub(crate) first_element: u32,
+    pub(crate) element_offset: u32,
 }
 
 /// Reads `_Anonymous1_e__Union` from the 4 bytes C lays it out in.
@@ -2342,8 +2351,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_buffer_srv_anonymous1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11BufferSrvAnonymous2Layout {
-    num_elements: u32,
-    element_width: u32,
+    pub(crate) num_elements: u32,
+    pub(crate) element_width: u32,
 }
 
 /// Reads `_Anonymous2_e__Union` from the 4 bytes C lays it out in.
@@ -2404,8 +2413,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_buffer_srv_anonymous2(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11BufferSrvLayout {
-    anonymous1: WindowsWin32GraphicsDirect3d11BufferSrvAnonymous1Layout,
-    anonymous2: WindowsWin32GraphicsDirect3d11BufferSrvAnonymous2Layout,
+    pub(crate) anonymous1: WindowsWin32GraphicsDirect3d11BufferSrvAnonymous1Layout,
+    pub(crate) anonymous2: WindowsWin32GraphicsDirect3d11BufferSrvAnonymous2Layout,
 }
 
 /// Reads `D3D11_BUFFER_SRV` from the 8 bytes C lays it out in.
@@ -2470,8 +2479,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_buffer_srv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex1dSrvLayout {
-    most_detailed_mip: u32,
-    mip_levels: u32,
+    pub(crate) most_detailed_mip: u32,
+    pub(crate) mip_levels: u32,
 }
 
 /// Reads `D3D11_TEX1D_SRV` from the 8 bytes C lays it out in.
@@ -2524,10 +2533,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_1d_srv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex1dArraySrvLayout {
-    most_detailed_mip: u32,
-    mip_levels: u32,
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) most_detailed_mip: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX1D_ARRAY_SRV` from the 16 bytes C lays it out in.
@@ -2610,8 +2619,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_1d_array_srv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dSrvLayout {
-    most_detailed_mip: u32,
-    mip_levels: u32,
+    pub(crate) most_detailed_mip: u32,
+    pub(crate) mip_levels: u32,
 }
 
 /// Reads `D3D11_TEX2D_SRV` from the 8 bytes C lays it out in.
@@ -2664,10 +2673,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_srv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dArraySrvLayout {
-    most_detailed_mip: u32,
-    mip_levels: u32,
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) most_detailed_mip: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX2D_ARRAY_SRV` from the 16 bytes C lays it out in.
@@ -2750,7 +2759,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_array_srv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dmsSrvLayout {
-    unused_field_nothing_to_define: u32,
+    pub(crate) unused_field_nothing_to_define: u32,
 }
 
 /// Reads `D3D11_TEX2DMS_SRV` from the 4 bytes C lays it out in.
@@ -2788,8 +2797,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2dms_srv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArraySrvLayout {
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX2DMS_ARRAY_SRV` from the 8 bytes C lays it out in.
@@ -2842,8 +2851,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2dms_array_sr
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex3dSrvLayout {
-    most_detailed_mip: u32,
-    mip_levels: u32,
+    pub(crate) most_detailed_mip: u32,
+    pub(crate) mip_levels: u32,
 }
 
 /// Reads `D3D11_TEX3D_SRV` from the 8 bytes C lays it out in.
@@ -2896,8 +2905,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_3d_srv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11TexcubeSrvLayout {
-    most_detailed_mip: u32,
-    mip_levels: u32,
+    pub(crate) most_detailed_mip: u32,
+    pub(crate) mip_levels: u32,
 }
 
 /// Reads `D3D11_TEXCUBE_SRV` from the 8 bytes C lays it out in.
@@ -2950,10 +2959,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_texcube_srv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11TexcubeArraySrvLayout {
-    most_detailed_mip: u32,
-    mip_levels: u32,
-    first_2d_array_face: u32,
-    num_cubes: u32,
+    pub(crate) most_detailed_mip: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) first_2d_array_face: u32,
+    pub(crate) num_cubes: u32,
 }
 
 /// Reads `D3D11_TEXCUBE_ARRAY_SRV` from the 16 bytes C lays it out in.
@@ -3036,9 +3045,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_texcube_array_srv
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11BufferexSrvLayout {
-    first_element: u32,
-    num_elements: u32,
-    flags: u32,
+    pub(crate) first_element: u32,
+    pub(crate) num_elements: u32,
+    pub(crate) flags: u32,
 }
 
 /// Reads `D3D11_BUFFEREX_SRV` from the 12 bytes C lays it out in.
@@ -3100,17 +3109,17 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_bufferex_srv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11ShaderResourceViewDescAnonymousLayout {
-    buffer: WindowsWin32GraphicsDirect3d11D3d11BufferSrvLayout,
-    texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dSrvLayout,
-    texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArraySrvLayout,
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dSrvLayout,
-    texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArraySrvLayout,
-    texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsSrvLayout,
-    texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArraySrvLayout,
-    texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dSrvLayout,
-    texture_cube: WindowsWin32GraphicsDirect3d11D3d11TexcubeSrvLayout,
-    texture_cube_array: WindowsWin32GraphicsDirect3d11D3d11TexcubeArraySrvLayout,
-    buffer_ex: WindowsWin32GraphicsDirect3d11D3d11BufferexSrvLayout,
+    pub(crate) buffer: WindowsWin32GraphicsDirect3d11D3d11BufferSrvLayout,
+    pub(crate) texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dSrvLayout,
+    pub(crate) texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArraySrvLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dSrvLayout,
+    pub(crate) texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArraySrvLayout,
+    pub(crate) texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsSrvLayout,
+    pub(crate) texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArraySrvLayout,
+    pub(crate) texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dSrvLayout,
+    pub(crate) texture_cube: WindowsWin32GraphicsDirect3d11D3d11TexcubeSrvLayout,
+    pub(crate) texture_cube_array: WindowsWin32GraphicsDirect3d11D3d11TexcubeArraySrvLayout,
+    pub(crate) buffer_ex: WindowsWin32GraphicsDirect3d11D3d11BufferexSrvLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 16 bytes C lays it out in.
@@ -3420,9 +3429,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_shader_resource_view_des
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11ShaderResourceViewDescLayout {
-    format: i32,
-    view_dimension: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11ShaderResourceViewDescAnonymousLayout,
+    pub(crate) format: i32,
+    pub(crate) view_dimension: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11ShaderResourceViewDescAnonymousLayout,
 }
 
 /// Reads `D3D11_SHADER_RESOURCE_VIEW_DESC` from the 24 bytes C lays it out in.
@@ -3498,9 +3507,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_shader_resource_v
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11BufferUavLayout {
-    first_element: u32,
-    num_elements: u32,
-    flags: u32,
+    pub(crate) first_element: u32,
+    pub(crate) num_elements: u32,
+    pub(crate) flags: u32,
 }
 
 /// Reads `D3D11_BUFFER_UAV` from the 12 bytes C lays it out in.
@@ -3562,7 +3571,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_buffer_uav(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex1dUavLayout {
-    mip_slice: u32,
+    pub(crate) mip_slice: u32,
 }
 
 /// Reads `D3D11_TEX1D_UAV` from the 4 bytes C lays it out in.
@@ -3594,9 +3603,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_1d_uav(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayUavLayout {
-    mip_slice: u32,
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX1D_ARRAY_UAV` from the 12 bytes C lays it out in.
@@ -3664,7 +3673,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_1d_array_uav(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dUavLayout {
-    mip_slice: u32,
+    pub(crate) mip_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_UAV` from the 4 bytes C lays it out in.
@@ -3696,9 +3705,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_uav(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayUavLayout {
-    mip_slice: u32,
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX2D_ARRAY_UAV` from the 12 bytes C lays it out in.
@@ -3766,9 +3775,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_array_uav(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex3dUavLayout {
-    mip_slice: u32,
-    first_w_slice: u32,
-    w_size: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_w_slice: u32,
+    pub(crate) w_size: u32,
 }
 
 /// Reads `D3D11_TEX3D_UAV` from the 12 bytes C lays it out in.
@@ -3824,12 +3833,12 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_3d_uav(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11UnorderedAccessViewDescAnonymousLayout {
-    buffer: WindowsWin32GraphicsDirect3d11D3d11BufferUavLayout,
-    texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dUavLayout,
-    texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayUavLayout,
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dUavLayout,
-    texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayUavLayout,
-    texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dUavLayout,
+    pub(crate) buffer: WindowsWin32GraphicsDirect3d11D3d11BufferUavLayout,
+    pub(crate) texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dUavLayout,
+    pub(crate) texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayUavLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dUavLayout,
+    pub(crate) texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayUavLayout,
+    pub(crate) texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dUavLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 12 bytes C lays it out in.
@@ -4009,9 +4018,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_unordered_access_view_de
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11UnorderedAccessViewDescLayout {
-    format: i32,
-    view_dimension: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11UnorderedAccessViewDescAnonymousLayout,
+    pub(crate) format: i32,
+    pub(crate) view_dimension: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11UnorderedAccessViewDescAnonymousLayout,
 }
 
 /// Reads `D3D11_UNORDERED_ACCESS_VIEW_DESC` from the 20 bytes C lays it out in.
@@ -4089,8 +4098,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_unordered_access_
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11BufferRtvAnonymous1Layout {
-    first_element: u32,
-    element_offset: u32,
+    pub(crate) first_element: u32,
+    pub(crate) element_offset: u32,
 }
 
 /// Reads `_Anonymous1_e__Union` from the 4 bytes C lays it out in.
@@ -4151,8 +4160,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_buffer_rtv_anonymous1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11BufferRtvAnonymous2Layout {
-    num_elements: u32,
-    element_width: u32,
+    pub(crate) num_elements: u32,
+    pub(crate) element_width: u32,
 }
 
 /// Reads `_Anonymous2_e__Union` from the 4 bytes C lays it out in.
@@ -4213,8 +4222,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_buffer_rtv_anonymous2(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11BufferRtvLayout {
-    anonymous1: WindowsWin32GraphicsDirect3d11BufferRtvAnonymous1Layout,
-    anonymous2: WindowsWin32GraphicsDirect3d11BufferRtvAnonymous2Layout,
+    pub(crate) anonymous1: WindowsWin32GraphicsDirect3d11BufferRtvAnonymous1Layout,
+    pub(crate) anonymous2: WindowsWin32GraphicsDirect3d11BufferRtvAnonymous2Layout,
 }
 
 /// Reads `D3D11_BUFFER_RTV` from the 8 bytes C lays it out in.
@@ -4279,7 +4288,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_buffer_rtv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex1dRtvLayout {
-    mip_slice: u32,
+    pub(crate) mip_slice: u32,
 }
 
 /// Reads `D3D11_TEX1D_RTV` from the 4 bytes C lays it out in.
@@ -4311,9 +4320,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_1d_rtv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayRtvLayout {
-    mip_slice: u32,
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX1D_ARRAY_RTV` from the 12 bytes C lays it out in.
@@ -4381,7 +4390,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_1d_array_rtv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dRtvLayout {
-    mip_slice: u32,
+    pub(crate) mip_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_RTV` from the 4 bytes C lays it out in.
@@ -4413,9 +4422,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_rtv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayRtvLayout {
-    mip_slice: u32,
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX2D_ARRAY_RTV` from the 12 bytes C lays it out in.
@@ -4483,7 +4492,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_array_rtv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dmsRtvLayout {
-    unused_field_nothing_to_define: u32,
+    pub(crate) unused_field_nothing_to_define: u32,
 }
 
 /// Reads `D3D11_TEX2DMS_RTV` from the 4 bytes C lays it out in.
@@ -4521,8 +4530,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2dms_rtv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayRtvLayout {
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX2DMS_ARRAY_RTV` from the 8 bytes C lays it out in.
@@ -4575,9 +4584,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2dms_array_rt
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex3dRtvLayout {
-    mip_slice: u32,
-    first_w_slice: u32,
-    w_size: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_w_slice: u32,
+    pub(crate) w_size: u32,
 }
 
 /// Reads `D3D11_TEX3D_RTV` from the 12 bytes C lays it out in.
@@ -4633,14 +4642,14 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_3d_rtv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11RenderTargetViewDescAnonymousLayout {
-    buffer: WindowsWin32GraphicsDirect3d11D3d11BufferRtvLayout,
-    texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dRtvLayout,
-    texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayRtvLayout,
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dRtvLayout,
-    texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayRtvLayout,
-    texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsRtvLayout,
-    texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayRtvLayout,
-    texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dRtvLayout,
+    pub(crate) buffer: WindowsWin32GraphicsDirect3d11D3d11BufferRtvLayout,
+    pub(crate) texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dRtvLayout,
+    pub(crate) texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayRtvLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dRtvLayout,
+    pub(crate) texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayRtvLayout,
+    pub(crate) texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsRtvLayout,
+    pub(crate) texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayRtvLayout,
+    pub(crate) texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dRtvLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 12 bytes C lays it out in.
@@ -4864,9 +4873,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_render_target_view_desc_
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11RenderTargetViewDescLayout {
-    format: i32,
-    view_dimension: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11RenderTargetViewDescAnonymousLayout,
+    pub(crate) format: i32,
+    pub(crate) view_dimension: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11RenderTargetViewDescAnonymousLayout,
 }
 
 /// Reads `D3D11_RENDER_TARGET_VIEW_DESC` from the 20 bytes C lays it out in.
@@ -4942,13 +4951,13 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_render_target_vie
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11InputElementDescLayout {
-    semantic_name: usize,
-    semantic_index: u32,
-    format: i32,
-    input_slot: u32,
-    aligned_byte_offset: u32,
-    input_slot_class: i32,
-    instance_data_step_rate: u32,
+    pub(crate) semantic_name: usize,
+    pub(crate) semantic_index: u32,
+    pub(crate) format: i32,
+    pub(crate) input_slot: u32,
+    pub(crate) aligned_byte_offset: u32,
+    pub(crate) input_slot_class: i32,
+    pub(crate) instance_data_step_rate: u32,
 }
 
 /// The offsets of `D3D11_INPUT_ELEMENT_DESC`'s texts, in the order of its fields.
@@ -5079,12 +5088,12 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_input_element_des
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11SoDeclarationEntryLayout {
-    stream: u32,
-    semantic_name: usize,
-    semantic_index: u32,
-    start_component: u8,
-    component_count: u8,
-    output_slot: u8,
+    pub(crate) stream: u32,
+    pub(crate) semantic_name: usize,
+    pub(crate) semantic_index: u32,
+    pub(crate) start_component: u8,
+    pub(crate) component_count: u8,
+    pub(crate) output_slot: u8,
 }
 
 /// The offsets of `D3D11_SO_DECLARATION_ENTRY`'s texts, in the order of its fields.
@@ -5203,16 +5212,16 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_so_declaration_en
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11RasterizerDescLayout {
-    fill_mode: i32,
-    cull_mode: i32,
-    front_counter_clockwise: i32,
-    depth_bias: i32,
-    depth_bias_clamp: f32,
-    slope_scaled_depth_bias: f32,
-    depth_clip_enable: i32,
-    scissor_enable: i32,
-    multisample_enable: i32,
-    antialiased_line_enable: i32,
+    pub(crate) fill_mode: i32,
+    pub(crate) cull_mode: i32,
+    pub(crate) front_counter_clockwise: i32,
+    pub(crate) depth_bias: i32,
+    pub(crate) depth_bias_clamp: f32,
+    pub(crate) slope_scaled_depth_bias: f32,
+    pub(crate) depth_clip_enable: i32,
+    pub(crate) scissor_enable: i32,
+    pub(crate) multisample_enable: i32,
+    pub(crate) antialiased_line_enable: i32,
 }
 
 /// Reads `D3D11_RASTERIZER_DESC` from the 40 bytes C lays it out in.
@@ -5385,16 +5394,16 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_rasterizer_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11SamplerDescLayout {
-    filter: i32,
-    address_u: i32,
-    address_v: i32,
-    address_w: i32,
-    mip_lod_bias: f32,
-    max_anisotropy: u32,
-    comparison_func: i32,
-    border_color: [f32; 4],
-    min_lod: f32,
-    max_lod: f32,
+    pub(crate) filter: i32,
+    pub(crate) address_u: i32,
+    pub(crate) address_v: i32,
+    pub(crate) address_w: i32,
+    pub(crate) mip_lod_bias: f32,
+    pub(crate) max_anisotropy: u32,
+    pub(crate) comparison_func: i32,
+    pub(crate) border_color: [f32; 4],
+    pub(crate) min_lod: f32,
+    pub(crate) max_lod: f32,
 }
 
 /// Reads `D3D11_SAMPLER_DESC` from the 52 bytes C lays it out in.
@@ -5565,8 +5574,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_sampler_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11QueryDescLayout {
-    query: i32,
-    misc_flags: u32,
+    pub(crate) query: i32,
+    pub(crate) misc_flags: u32,
 }
 
 /// Reads `D3D11_QUERY_DESC` from the 8 bytes C lays it out in.
@@ -5613,9 +5622,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_query_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11CounterInfoLayout {
-    last_device_dependent_counter: i32,
-    num_simultaneous_counters: u32,
-    num_detectable_parallel_units: u8,
+    pub(crate) last_device_dependent_counter: i32,
+    pub(crate) num_simultaneous_counters: u32,
+    pub(crate) num_detectable_parallel_units: u8,
 }
 
 /// Reads `D3D11_COUNTER_INFO` from the 12 bytes C lays it out in.
@@ -5683,17 +5692,17 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_counter_info(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11RasterizerDesc1Layout {
-    fill_mode: i32,
-    cull_mode: i32,
-    front_counter_clockwise: i32,
-    depth_bias: i32,
-    depth_bias_clamp: f32,
-    slope_scaled_depth_bias: f32,
-    depth_clip_enable: i32,
-    scissor_enable: i32,
-    multisample_enable: i32,
-    antialiased_line_enable: i32,
-    forced_sample_count: u32,
+    pub(crate) fill_mode: i32,
+    pub(crate) cull_mode: i32,
+    pub(crate) front_counter_clockwise: i32,
+    pub(crate) depth_bias: i32,
+    pub(crate) depth_bias_clamp: f32,
+    pub(crate) slope_scaled_depth_bias: f32,
+    pub(crate) depth_clip_enable: i32,
+    pub(crate) scissor_enable: i32,
+    pub(crate) multisample_enable: i32,
+    pub(crate) antialiased_line_enable: i32,
+    pub(crate) forced_sample_count: u32,
 }
 
 /// Reads `D3D11_RASTERIZER_DESC1` from the 44 bytes C lays it out in.
@@ -5881,46 +5890,46 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_rasterizer_desc1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11PackedMipDescLayout {
-    num_standard_mips: u8,
-    num_packed_mips: u8,
-    num_tiles_for_packed_mips: u32,
-    start_tile_index_in_overall_resource: u32,
+    pub(crate) num_standard_mips: u8,
+    pub(crate) num_packed_mips: u8,
+    pub(crate) num_tiles_for_packed_mips: u32,
+    pub(crate) start_tile_index_in_overall_resource: u32,
 }
 
 /// `D3D11_TILE_SHAPE` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11TileShapeLayout {
-    width_in_texels: u32,
-    height_in_texels: u32,
-    depth_in_texels: u32,
+    pub(crate) width_in_texels: u32,
+    pub(crate) height_in_texels: u32,
+    pub(crate) depth_in_texels: u32,
 }
 
 /// `D3D11_SUBRESOURCE_TILING` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11SubresourceTilingLayout {
-    width_in_tiles: u32,
-    height_in_tiles: u16,
-    depth_in_tiles: u16,
-    start_tile_index_in_overall_resource: u32,
+    pub(crate) width_in_tiles: u32,
+    pub(crate) height_in_tiles: u16,
+    pub(crate) depth_in_tiles: u16,
+    pub(crate) start_tile_index_in_overall_resource: u32,
 }
 
 /// `D3D11_TEXTURE2D_DESC1` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Texture2dDesc1Layout {
-    width: u32,
-    height: u32,
-    mip_levels: u32,
-    array_size: u32,
-    format: i32,
-    sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
-    usage: i32,
-    bind_flags: u32,
-    cpu_access_flags: u32,
-    misc_flags: u32,
-    texture_layout: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) array_size: u32,
+    pub(crate) format: i32,
+    pub(crate) sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
+    pub(crate) usage: i32,
+    pub(crate) bind_flags: u32,
+    pub(crate) cpu_access_flags: u32,
+    pub(crate) misc_flags: u32,
+    pub(crate) texture_layout: i32,
 }
 
 /// Reads `D3D11_TEXTURE2D_DESC1` from the 48 bytes C lays it out in.
@@ -6114,16 +6123,16 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_texture_2d_desc1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Texture3dDesc1Layout {
-    width: u32,
-    height: u32,
-    depth: u32,
-    mip_levels: u32,
-    format: i32,
-    usage: i32,
-    bind_flags: u32,
-    cpu_access_flags: u32,
-    misc_flags: u32,
-    texture_layout: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) depth: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) format: i32,
+    pub(crate) usage: i32,
+    pub(crate) bind_flags: u32,
+    pub(crate) cpu_access_flags: u32,
+    pub(crate) misc_flags: u32,
+    pub(crate) texture_layout: i32,
 }
 
 /// Reads `D3D11_TEXTURE3D_DESC1` from the 40 bytes C lays it out in.
@@ -6296,18 +6305,18 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_texture_3d_desc1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11RasterizerDesc2Layout {
-    fill_mode: i32,
-    cull_mode: i32,
-    front_counter_clockwise: i32,
-    depth_bias: i32,
-    depth_bias_clamp: f32,
-    slope_scaled_depth_bias: f32,
-    depth_clip_enable: i32,
-    scissor_enable: i32,
-    multisample_enable: i32,
-    antialiased_line_enable: i32,
-    forced_sample_count: u32,
-    conservative_raster: i32,
+    pub(crate) fill_mode: i32,
+    pub(crate) cull_mode: i32,
+    pub(crate) front_counter_clockwise: i32,
+    pub(crate) depth_bias: i32,
+    pub(crate) depth_bias_clamp: f32,
+    pub(crate) slope_scaled_depth_bias: f32,
+    pub(crate) depth_clip_enable: i32,
+    pub(crate) scissor_enable: i32,
+    pub(crate) multisample_enable: i32,
+    pub(crate) antialiased_line_enable: i32,
+    pub(crate) forced_sample_count: u32,
+    pub(crate) conservative_raster: i32,
 }
 
 /// Reads `D3D11_RASTERIZER_DESC2` from the 48 bytes C lays it out in.
@@ -6510,9 +6519,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_rasterizer_desc2(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dSrv1Layout {
-    most_detailed_mip: u32,
-    mip_levels: u32,
-    plane_slice: u32,
+    pub(crate) most_detailed_mip: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) plane_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_SRV1` from the 12 bytes C lays it out in.
@@ -6580,11 +6589,11 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_srv1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dArraySrv1Layout {
-    most_detailed_mip: u32,
-    mip_levels: u32,
-    first_array_slice: u32,
-    array_size: u32,
-    plane_slice: u32,
+    pub(crate) most_detailed_mip: u32,
+    pub(crate) mip_levels: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
+    pub(crate) plane_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_ARRAY_SRV1` from the 20 bytes C lays it out in.
@@ -6682,17 +6691,17 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_array_srv1
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11ShaderResourceViewDesc1AnonymousLayout {
-    buffer: WindowsWin32GraphicsDirect3d11D3d11BufferSrvLayout,
-    texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dSrvLayout,
-    texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArraySrvLayout,
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dSrv1Layout,
-    texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArraySrv1Layout,
-    texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsSrvLayout,
-    texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArraySrvLayout,
-    texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dSrvLayout,
-    texture_cube: WindowsWin32GraphicsDirect3d11D3d11TexcubeSrvLayout,
-    texture_cube_array: WindowsWin32GraphicsDirect3d11D3d11TexcubeArraySrvLayout,
-    buffer_ex: WindowsWin32GraphicsDirect3d11D3d11BufferexSrvLayout,
+    pub(crate) buffer: WindowsWin32GraphicsDirect3d11D3d11BufferSrvLayout,
+    pub(crate) texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dSrvLayout,
+    pub(crate) texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArraySrvLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dSrv1Layout,
+    pub(crate) texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArraySrv1Layout,
+    pub(crate) texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsSrvLayout,
+    pub(crate) texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArraySrvLayout,
+    pub(crate) texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dSrvLayout,
+    pub(crate) texture_cube: WindowsWin32GraphicsDirect3d11D3d11TexcubeSrvLayout,
+    pub(crate) texture_cube_array: WindowsWin32GraphicsDirect3d11D3d11TexcubeArraySrvLayout,
+    pub(crate) buffer_ex: WindowsWin32GraphicsDirect3d11D3d11BufferexSrvLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 20 bytes C lays it out in.
@@ -7002,9 +7011,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_shader_resource_view_des
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11ShaderResourceViewDesc1Layout {
-    format: i32,
-    view_dimension: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11ShaderResourceViewDesc1AnonymousLayout,
+    pub(crate) format: i32,
+    pub(crate) view_dimension: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11ShaderResourceViewDesc1AnonymousLayout,
 }
 
 /// Reads `D3D11_SHADER_RESOURCE_VIEW_DESC1` from the 28 bytes C lays it out in.
@@ -7082,8 +7091,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_shader_resource_v
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dUav1Layout {
-    mip_slice: u32,
-    plane_slice: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) plane_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_UAV1` from the 8 bytes C lays it out in.
@@ -7136,10 +7145,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_uav1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayUav1Layout {
-    mip_slice: u32,
-    first_array_slice: u32,
-    array_size: u32,
-    plane_slice: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
+    pub(crate) plane_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_ARRAY_UAV1` from the 16 bytes C lays it out in.
@@ -7222,12 +7231,12 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_array_uav1
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11UnorderedAccessViewDesc1AnonymousLayout {
-    buffer: WindowsWin32GraphicsDirect3d11D3d11BufferUavLayout,
-    texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dUavLayout,
-    texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayUavLayout,
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dUav1Layout,
-    texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayUav1Layout,
-    texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dUavLayout,
+    pub(crate) buffer: WindowsWin32GraphicsDirect3d11D3d11BufferUavLayout,
+    pub(crate) texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dUavLayout,
+    pub(crate) texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayUavLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dUav1Layout,
+    pub(crate) texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayUav1Layout,
+    pub(crate) texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dUavLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 16 bytes C lays it out in.
@@ -7407,9 +7416,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_unordered_access_view_de
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11UnorderedAccessViewDesc1Layout {
-    format: i32,
-    view_dimension: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11UnorderedAccessViewDesc1AnonymousLayout,
+    pub(crate) format: i32,
+    pub(crate) view_dimension: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11UnorderedAccessViewDesc1AnonymousLayout,
 }
 
 /// Reads `D3D11_UNORDERED_ACCESS_VIEW_DESC1` from the 24 bytes C lays it out in.
@@ -7487,8 +7496,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_unordered_access_
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dRtv1Layout {
-    mip_slice: u32,
-    plane_slice: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) plane_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_RTV1` from the 8 bytes C lays it out in.
@@ -7541,10 +7550,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_rtv1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayRtv1Layout {
-    mip_slice: u32,
-    first_array_slice: u32,
-    array_size: u32,
-    plane_slice: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
+    pub(crate) plane_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_ARRAY_RTV1` from the 16 bytes C lays it out in.
@@ -7627,14 +7636,14 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_array_rtv1
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11RenderTargetViewDesc1AnonymousLayout {
-    buffer: WindowsWin32GraphicsDirect3d11D3d11BufferRtvLayout,
-    texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dRtvLayout,
-    texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayRtvLayout,
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dRtv1Layout,
-    texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayRtv1Layout,
-    texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsRtvLayout,
-    texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayRtvLayout,
-    texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dRtvLayout,
+    pub(crate) buffer: WindowsWin32GraphicsDirect3d11D3d11BufferRtvLayout,
+    pub(crate) texture_1d: WindowsWin32GraphicsDirect3d11D3d11Tex1dRtvLayout,
+    pub(crate) texture_1d_array: WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayRtvLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dRtv1Layout,
+    pub(crate) texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayRtv1Layout,
+    pub(crate) texture_2dms: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsRtvLayout,
+    pub(crate) texture_2dms_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayRtvLayout,
+    pub(crate) texture_3d: WindowsWin32GraphicsDirect3d11D3d11Tex3dRtvLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 16 bytes C lays it out in.
@@ -7866,9 +7875,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_render_target_view_desc1
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11RenderTargetViewDesc1Layout {
-    format: i32,
-    view_dimension: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11RenderTargetViewDesc1AnonymousLayout,
+    pub(crate) format: i32,
+    pub(crate) view_dimension: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11RenderTargetViewDesc1AnonymousLayout,
 }
 
 /// Reads `D3D11_RENDER_TARGET_VIEW_DESC1` from the 24 bytes C lays it out in.
@@ -7944,9 +7953,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_render_target_vie
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11QueryDesc1Layout {
-    query: i32,
-    misc_flags: u32,
-    context_type: i32,
+    pub(crate) query: i32,
+    pub(crate) misc_flags: u32,
+    pub(crate) context_type: i32,
 }
 
 /// Reads `D3D11_QUERY_DESC1` from the 12 bytes C lays it out in.
@@ -8008,12 +8017,12 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_query_desc1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11BoxLayout {
-    left: u32,
-    top: u32,
-    front: u32,
-    right: u32,
-    bottom: u32,
-    back: u32,
+    pub(crate) left: u32,
+    pub(crate) top: u32,
+    pub(crate) front: u32,
+    pub(crate) right: u32,
+    pub(crate) bottom: u32,
+    pub(crate) back: u32,
 }
 
 /// Reads `D3D11_BOX` from the 24 bytes C lays it out in.
@@ -8090,9 +8099,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_box(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11MappedSubresourceLayout {
-    data: usize,
-    row_pitch: u32,
-    depth_pitch: u32,
+    pub(crate) data: usize,
+    pub(crate) row_pitch: u32,
+    pub(crate) depth_pitch: u32,
 }
 
 /// Reads `D3D11_MAPPED_SUBRESOURCE` from the 16 bytes C lays it out in.
@@ -8160,12 +8169,12 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_mapped_subresourc
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11ViewportLayout {
-    top_left_x: f32,
-    top_left_y: f32,
-    width: f32,
-    height: f32,
-    min_depth: f32,
-    max_depth: f32,
+    pub(crate) top_left_x: f32,
+    pub(crate) top_left_y: f32,
+    pub(crate) width: f32,
+    pub(crate) height: f32,
+    pub(crate) min_depth: f32,
+    pub(crate) max_depth: f32,
 }
 
 /// Reads `D3D11_VIEWPORT` from the 24 bytes C lays it out in.
@@ -8254,10 +8263,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_viewport(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32FoundationRectLayout {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
+    pub(crate) left: i32,
+    pub(crate) top: i32,
+    pub(crate) right: i32,
+    pub(crate) bottom: i32,
 }
 
 /// Reads `RECT` from the 16 bytes C lays it out in.
@@ -8304,10 +8313,10 @@ pub(crate) fn encode_windows_win32_foundation_rect(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11TiledResourceCoordinateLayout {
-    x: u32,
-    y: u32,
-    z: u32,
-    subresource: u32,
+    pub(crate) x: u32,
+    pub(crate) y: u32,
+    pub(crate) z: u32,
+    pub(crate) subresource: u32,
 }
 
 /// Reads `D3D11_TILED_RESOURCE_COORDINATE` from the 16 bytes C lays it out in.
@@ -8391,11 +8400,11 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tiled_resource_co
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11TileRegionSizeLayout {
-    num_tiles: u32,
-    b_use_box: i32,
-    width: u32,
-    height: u16,
-    depth: u16,
+    pub(crate) num_tiles: u32,
+    pub(crate) b_use_box: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u16,
+    pub(crate) depth: u16,
 }
 
 /// Reads `D3D11_TILE_REGION_SIZE` from the 16 bytes C lays it out in.
@@ -8493,7 +8502,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tile_region_size(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VertexShaderTraceDescLayout {
-    invocation: u64,
+    pub(crate) invocation: u64,
 }
 
 /// Reads `D3D11_VERTEX_SHADER_TRACE_DESC` from the 8 bytes C lays it out in.
@@ -8532,7 +8541,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_vertex_shader_tra
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11HullShaderTraceDescLayout {
-    invocation: u64,
+    pub(crate) invocation: u64,
 }
 
 /// Reads `D3D11_HULL_SHADER_TRACE_DESC` from the 8 bytes C lays it out in.
@@ -8571,7 +8580,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_hull_shader_trace
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11DomainShaderTraceDescLayout {
-    invocation: u64,
+    pub(crate) invocation: u64,
 }
 
 /// Reads `D3D11_DOMAIN_SHADER_TRACE_DESC` from the 8 bytes C lays it out in.
@@ -8610,7 +8619,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_domain_shader_tra
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11GeometryShaderTraceDescLayout {
-    invocation: u64,
+    pub(crate) invocation: u64,
 }
 
 /// Reads `D3D11_GEOMETRY_SHADER_TRACE_DESC` from the 8 bytes C lays it out in.
@@ -8649,10 +8658,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_geometry_shader_t
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11PixelShaderTraceDescLayout {
-    invocation: u64,
-    x: i32,
-    y: i32,
-    sample_mask: u64,
+    pub(crate) invocation: u64,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) sample_mask: u64,
 }
 
 /// Reads `D3D11_PIXEL_SHADER_TRACE_DESC` from the 24 bytes C lays it out in.
@@ -8736,9 +8745,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_pixel_shader_trac
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11ComputeShaderTraceDescLayout {
-    invocation: u64,
-    thread_id_in_group: [u32; 3],
-    thread_group_id: [u32; 3],
+    pub(crate) invocation: u64,
+    pub(crate) thread_id_in_group: [u32; 3],
+    pub(crate) thread_group_id: [u32; 3],
 }
 
 /// Reads `D3D11_COMPUTE_SHADER_TRACE_DESC` from the 32 bytes C lays it out in.
@@ -8815,12 +8824,17 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_compute_shader_tr
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11ShaderTraceDescAnonymousLayout {
-    vertex_shader_trace_desc: WindowsWin32GraphicsDirect3d11D3d11VertexShaderTraceDescLayout,
-    hull_shader_trace_desc: WindowsWin32GraphicsDirect3d11D3d11HullShaderTraceDescLayout,
-    domain_shader_trace_desc: WindowsWin32GraphicsDirect3d11D3d11DomainShaderTraceDescLayout,
-    geometry_shader_trace_desc: WindowsWin32GraphicsDirect3d11D3d11GeometryShaderTraceDescLayout,
-    pixel_shader_trace_desc: WindowsWin32GraphicsDirect3d11D3d11PixelShaderTraceDescLayout,
-    compute_shader_trace_desc: WindowsWin32GraphicsDirect3d11D3d11ComputeShaderTraceDescLayout,
+    pub(crate) vertex_shader_trace_desc:
+        WindowsWin32GraphicsDirect3d11D3d11VertexShaderTraceDescLayout,
+    pub(crate) hull_shader_trace_desc: WindowsWin32GraphicsDirect3d11D3d11HullShaderTraceDescLayout,
+    pub(crate) domain_shader_trace_desc:
+        WindowsWin32GraphicsDirect3d11D3d11DomainShaderTraceDescLayout,
+    pub(crate) geometry_shader_trace_desc:
+        WindowsWin32GraphicsDirect3d11D3d11GeometryShaderTraceDescLayout,
+    pub(crate) pixel_shader_trace_desc:
+        WindowsWin32GraphicsDirect3d11D3d11PixelShaderTraceDescLayout,
+    pub(crate) compute_shader_trace_desc:
+        WindowsWin32GraphicsDirect3d11D3d11ComputeShaderTraceDescLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 32 bytes C lays it out in.
@@ -9008,9 +9022,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_shader_trace_desc_anonym
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11ShaderTraceDescLayout {
-    type_: i32,
-    flags: u32,
-    anonymous: WindowsWin32GraphicsDirect3d11ShaderTraceDescAnonymousLayout,
+    pub(crate) type_: i32,
+    pub(crate) flags: u32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11ShaderTraceDescAnonymousLayout,
 }
 
 /// Reads `D3D11_SHADER_TRACE_DESC` from the 40 bytes C lays it out in.
@@ -9084,29 +9098,29 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_shader_trace_desc
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11TraceStatsLayout {
-    trace_desc: WindowsWin32GraphicsDirect3d11D3d11ShaderTraceDescLayout,
-    num_invocations_in_stamp: u8,
-    target_stamp_index: u8,
-    num_trace_steps: u32,
-    input_mask: [u8; 32],
-    output_mask: [u8; 32],
-    num_temps: u16,
-    max_indexable_temp_index: u16,
-    indexable_temp_size: [u16; 4096],
-    immediate_constant_buffer_size: u16,
-    pixel_position: [u32; 8],
-    pixel_coverage_mask: [u64; 4],
-    pixel_discarded_mask: [u64; 4],
-    pixel_coverage_mask_after_shader: [u64; 4],
-    pixel_coverage_mask_after_a2_c_sample_mask: [u64; 4],
-    pixel_coverage_mask_after_a2_c_sample_mask_depth: [u64; 4],
-    pixel_coverage_mask_after_a2_c_sample_mask_depth_stencil: [u64; 4],
-    ps_outputs_depth: i32,
-    ps_outputs_mask: i32,
-    gs_input_primitive: i32,
-    gs_inputs_primitive_id: i32,
-    hs_output_patch_constant_mask: [u8; 32],
-    ds_input_patch_constant_mask: [u8; 32],
+    pub(crate) trace_desc: WindowsWin32GraphicsDirect3d11D3d11ShaderTraceDescLayout,
+    pub(crate) num_invocations_in_stamp: u8,
+    pub(crate) target_stamp_index: u8,
+    pub(crate) num_trace_steps: u32,
+    pub(crate) input_mask: [u8; 32],
+    pub(crate) output_mask: [u8; 32],
+    pub(crate) num_temps: u16,
+    pub(crate) max_indexable_temp_index: u16,
+    pub(crate) indexable_temp_size: [u16; 4096],
+    pub(crate) immediate_constant_buffer_size: u16,
+    pub(crate) pixel_position: [u32; 8],
+    pub(crate) pixel_coverage_mask: [u64; 4],
+    pub(crate) pixel_discarded_mask: [u64; 4],
+    pub(crate) pixel_coverage_mask_after_shader: [u64; 4],
+    pub(crate) pixel_coverage_mask_after_a2_c_sample_mask: [u64; 4],
+    pub(crate) pixel_coverage_mask_after_a2_c_sample_mask_depth: [u64; 4],
+    pub(crate) pixel_coverage_mask_after_a2_c_sample_mask_depth_stencil: [u64; 4],
+    pub(crate) ps_outputs_depth: i32,
+    pub(crate) ps_outputs_mask: i32,
+    pub(crate) gs_input_primitive: i32,
+    pub(crate) gs_inputs_primitive_id: i32,
+    pub(crate) hs_output_patch_constant_mask: [u8; 32],
+    pub(crate) ds_input_patch_constant_mask: [u8; 32],
 }
 
 /// Reads `D3D11_TRACE_STATS` from the 8616 bytes C lays it out in.
@@ -9540,8 +9554,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_trace_stats(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11TraceRegisterAnonymousLayout {
-    index_1d: u16,
-    index_2d: [u16; 2],
+    pub(crate) index_1d: u16,
+    pub(crate) index_2d: [u16; 2],
 }
 
 /// Reads `_Anonymous_e__Union` from the 4 bytes C lays it out in.
@@ -9606,10 +9620,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_trace_register_anonymous
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11TraceRegisterLayout {
-    reg_type: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11TraceRegisterAnonymousLayout,
-    operand_index: u8,
-    flags: u8,
+    pub(crate) reg_type: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11TraceRegisterAnonymousLayout,
+    pub(crate) operand_index: u8,
+    pub(crate) flags: u8,
 }
 
 /// Reads `D3D11_TRACE_REGISTER` from the 12 bytes C lays it out in.
@@ -9698,8 +9712,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_trace_register(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11TraceValueLayout {
-    bits: [u32; 4],
-    valid_mask: u8,
+    pub(crate) bits: [u32; 4],
+    pub(crate) valid_mask: u8,
 }
 
 /// Reads `D3D11_TRACE_VALUE` from the 20 bytes C lays it out in.
@@ -9752,13 +9766,13 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_trace_value(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11TraceStepLayout {
-    id: u32,
-    instruction_active: i32,
-    num_registers_written: u8,
-    num_registers_read: u8,
-    misc_operations: u16,
-    opcode_type: u32,
-    current_global_cycle: u64,
+    pub(crate) id: u32,
+    pub(crate) instruction_active: i32,
+    pub(crate) num_registers_written: u8,
+    pub(crate) num_registers_read: u8,
+    pub(crate) misc_operations: u16,
+    pub(crate) opcode_type: u32,
+    pub(crate) current_global_cycle: u64,
 }
 
 /// Reads `D3D11_TRACE_STEP` from the 24 bytes C lays it out in.
@@ -9880,10 +9894,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_trace_step(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoColorYCbCrALayout {
-    y: f32,
-    cb: f32,
-    cr: f32,
-    a: f32,
+    pub(crate) y: f32,
+    pub(crate) cb: f32,
+    pub(crate) cr: f32,
+    pub(crate) a: f32,
 }
 
 /// Reads `D3D11_VIDEO_COLOR_YCbCrA` from the 16 bytes C lays it out in.
@@ -9954,10 +9968,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_color_y_cb_
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoColorRgbaLayout {
-    r: f32,
-    g: f32,
-    b: f32,
-    a: f32,
+    pub(crate) r: f32,
+    pub(crate) g: f32,
+    pub(crate) b: f32,
+    pub(crate) a: f32,
 }
 
 /// Reads `D3D11_VIDEO_COLOR_RGBA` from the 16 bytes C lays it out in.
@@ -10016,8 +10030,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_color_rgba(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11VideoColorAnonymousLayout {
-    y_cb_cr: WindowsWin32GraphicsDirect3d11D3d11VideoColorYCbCrALayout,
-    rgba: WindowsWin32GraphicsDirect3d11D3d11VideoColorRgbaLayout,
+    pub(crate) y_cb_cr: WindowsWin32GraphicsDirect3d11D3d11VideoColorYCbCrALayout,
+    pub(crate) rgba: WindowsWin32GraphicsDirect3d11D3d11VideoColorRgbaLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 16 bytes C lays it out in.
@@ -10090,7 +10104,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_video_color_anonymous(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoColorLayout {
-    anonymous: WindowsWin32GraphicsDirect3d11VideoColorAnonymousLayout,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11VideoColorAnonymousLayout,
 }
 
 /// Reads `D3D11_VIDEO_COLOR` from the 16 bytes C lays it out in.
@@ -10134,7 +10148,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_color(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoProcessorColorSpaceLayout {
-    _bitfield: u32,
+    pub(crate) _bitfield: u32,
 }
 
 /// Reads `D3D11_VIDEO_PROCESSOR_COLOR_SPACE` from the 4 bytes C lays it out in.
@@ -10173,8 +10187,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_c
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32FoundationSizeLayout {
-    cx: i32,
-    cy: i32,
+    pub(crate) cx: i32,
+    pub(crate) cy: i32,
 }
 
 /// Reads `SIZE` from the 8 bytes C lays it out in.
@@ -10209,8 +10223,8 @@ pub(crate) fn encode_windows_win32_foundation_size(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiRationalLayout {
-    numerator: u32,
-    denominator: u32,
+    pub(crate) numerator: u32,
+    pub(crate) denominator: u32,
 }
 
 /// Reads `DXGI_RATIONAL` from the 8 bytes C lays it out in.
@@ -10257,9 +10271,9 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_rational(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11EncryptedBlockInfoLayout {
-    num_encrypted_bytes_at_beginning: u32,
-    num_bytes_in_skip_pattern: u32,
-    num_bytes_in_encrypt_pattern: u32,
+    pub(crate) num_encrypted_bytes_at_beginning: u32,
+    pub(crate) num_bytes_in_skip_pattern: u32,
+    pub(crate) num_bytes_in_encrypt_pattern: u32,
 }
 
 /// Reads `D3D11_ENCRYPTED_BLOCK_INFO` from the 12 bytes C lays it out in.
@@ -10327,7 +10341,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_encrypted_block_i
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11OmacLayout {
-    omac: [u8; 16],
+    pub(crate) omac: [u8; 16],
 }
 
 /// Reads `D3D11_OMAC` from the 16 bytes C lays it out in.
@@ -10365,11 +10379,11 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_omac(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11AuthenticatedConfigureOutputLayout {
-    omac: WindowsWin32GraphicsDirect3d11D3d11OmacLayout,
-    configure_type: GuidLayout,
-    h_channel: usize,
-    sequence_number: u32,
-    return_code: i32,
+    pub(crate) omac: WindowsWin32GraphicsDirect3d11D3d11OmacLayout,
+    pub(crate) configure_type: GuidLayout,
+    pub(crate) h_channel: usize,
+    pub(crate) sequence_number: u32,
+    pub(crate) return_code: i32,
 }
 
 /// Reads `D3D11_AUTHENTICATED_CONFIGURE_OUTPUT` from the 48 bytes C lays it out in.
@@ -10474,10 +10488,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_authenticated_con
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoSampleDescLayout {
-    width: u32,
-    height: u32,
-    format: i32,
-    color_space: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: i32,
+    pub(crate) color_space: i32,
 }
 
 /// Reads `D3D11_VIDEO_SAMPLE_DESC` from the 16 bytes C lays it out in.
@@ -10560,10 +10574,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_sample_desc
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoProcessorStreamBehaviorHintLayout {
-    enable: i32,
-    width: u32,
-    height: u32,
-    format: i32,
+    pub(crate) enable: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: i32,
 }
 
 /// Reads `D3D11_VIDEO_PROCESSOR_STREAM_BEHAVIOR_HINT` from the 16 bytes C lays it out in.
@@ -10647,10 +10661,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_s
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoDecoderDescLayout {
-    guid: GuidLayout,
-    sample_width: u32,
-    sample_height: u32,
-    output_format: i32,
+    pub(crate) guid: GuidLayout,
+    pub(crate) sample_width: u32,
+    pub(crate) sample_height: u32,
+    pub(crate) output_format: i32,
 }
 
 /// Reads `D3D11_VIDEO_DECODER_DESC` from the 28 bytes C lays it out in.
@@ -10733,23 +10747,23 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_decoder_des
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoDecoderConfigLayout {
-    guid_config_bitstream_encryption: GuidLayout,
-    guid_config_m_bcontrol_encryption: GuidLayout,
-    guid_config_resid_diff_encryption: GuidLayout,
-    config_bitstream_raw: u32,
-    config_m_bcontrol_raster_order: u32,
-    config_resid_diff_host: u32,
-    config_spatial_resid8: u32,
-    config_resid8_subtraction: u32,
-    config_spatial_host8or9_clipping: u32,
-    config_spatial_resid_interleaved: u32,
-    config_intra_resid_unsigned: u32,
-    config_resid_diff_accelerator: u32,
-    config_host_inverse_scan: u32,
-    config_specific_idct: u32,
-    config4_grouped_coefs: u32,
-    config_min_render_target_buff_count: u16,
-    config_decoder_specific: u16,
+    pub(crate) guid_config_bitstream_encryption: GuidLayout,
+    pub(crate) guid_config_m_bcontrol_encryption: GuidLayout,
+    pub(crate) guid_config_resid_diff_encryption: GuidLayout,
+    pub(crate) config_bitstream_raw: u32,
+    pub(crate) config_m_bcontrol_raster_order: u32,
+    pub(crate) config_resid_diff_host: u32,
+    pub(crate) config_spatial_resid8: u32,
+    pub(crate) config_resid8_subtraction: u32,
+    pub(crate) config_spatial_host8or9_clipping: u32,
+    pub(crate) config_spatial_resid_interleaved: u32,
+    pub(crate) config_intra_resid_unsigned: u32,
+    pub(crate) config_resid_diff_accelerator: u32,
+    pub(crate) config_host_inverse_scan: u32,
+    pub(crate) config_specific_idct: u32,
+    pub(crate) config4_grouped_coefs: u32,
+    pub(crate) config_min_render_target_buff_count: u16,
+    pub(crate) config_decoder_specific: u16,
 }
 
 /// Reads `D3D11_VIDEO_DECODER_CONFIG` from the 100 bytes C lays it out in.
@@ -11027,7 +11041,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_decoder_con
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dVdovLayout {
-    array_slice: u32,
+    pub(crate) array_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_VDOV` from the 4 bytes C lays it out in.
@@ -11065,7 +11079,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_vdov(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11VideoDecoderOutputViewDescAnonymousLayout {
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dVdovLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dVdovLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 4 bytes C lays it out in.
@@ -11115,9 +11129,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_video_decoder_output_vie
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoDecoderOutputViewDescLayout {
-    decode_profile: GuidLayout,
-    view_dimension: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11VideoDecoderOutputViewDescAnonymousLayout,
+    pub(crate) decode_profile: GuidLayout,
+    pub(crate) view_dimension: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11VideoDecoderOutputViewDescAnonymousLayout,
 }
 
 /// Reads `D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC` from the 24 bytes C lays it out in.
@@ -11196,8 +11210,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_decoder_out
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dVpivLayout {
-    mip_slice: u32,
-    array_slice: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) array_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_VPIV` from the 8 bytes C lays it out in.
@@ -11250,7 +11264,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_vpiv(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11VideoProcessorInputViewDescAnonymousLayout {
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dVpivLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dVpivLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 8 bytes C lays it out in.
@@ -11301,9 +11315,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_video_processor_input_vi
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoProcessorInputViewDescLayout {
-    four_cc: u32,
-    view_dimension: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11VideoProcessorInputViewDescAnonymousLayout,
+    pub(crate) four_cc: u32,
+    pub(crate) view_dimension: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11VideoProcessorInputViewDescAnonymousLayout,
 }
 
 /// Reads `D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC` from the 16 bytes C lays it out in.
@@ -11383,7 +11397,7 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_i
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dVpovLayout {
-    mip_slice: u32,
+    pub(crate) mip_slice: u32,
 }
 
 /// Reads `D3D11_TEX2D_VPOV` from the 4 bytes C lays it out in.
@@ -11421,9 +11435,9 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_vpov(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayVpovLayout {
-    mip_slice: u32,
-    first_array_slice: u32,
-    array_size: u32,
+    pub(crate) mip_slice: u32,
+    pub(crate) first_array_slice: u32,
+    pub(crate) array_size: u32,
 }
 
 /// Reads `D3D11_TEX2D_ARRAY_VPOV` from the 12 bytes C lays it out in.
@@ -11491,8 +11505,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_tex_2d_array_vpov
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) union WindowsWin32GraphicsDirect3d11VideoProcessorOutputViewDescAnonymousLayout {
-    texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dVpovLayout,
-    texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayVpovLayout,
+    pub(crate) texture_2d: WindowsWin32GraphicsDirect3d11D3d11Tex2dVpovLayout,
+    pub(crate) texture_2d_array: WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayVpovLayout,
 }
 
 /// Reads `_Anonymous_e__Union` from the 12 bytes C lays it out in.
@@ -11570,8 +11584,8 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_video_processor_output_v
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoProcessorOutputViewDescLayout {
-    view_dimension: i32,
-    anonymous: WindowsWin32GraphicsDirect3d11VideoProcessorOutputViewDescAnonymousLayout,
+    pub(crate) view_dimension: i32,
+    pub(crate) anonymous: WindowsWin32GraphicsDirect3d11VideoProcessorOutputViewDescAnonymousLayout,
 }
 
 /// Reads `D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC` from the 16 bytes C lays it out in.
@@ -11636,14 +11650,14 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_o
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoProcessorContentDescLayout {
-    input_frame_format: i32,
-    input_frame_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
-    input_width: u32,
-    input_height: u32,
-    output_frame_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
-    output_width: u32,
-    output_height: u32,
-    usage: i32,
+    pub(crate) input_frame_format: i32,
+    pub(crate) input_frame_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
+    pub(crate) input_width: u32,
+    pub(crate) input_height: u32,
+    pub(crate) output_frame_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
+    pub(crate) output_width: u32,
+    pub(crate) output_height: u32,
+    pub(crate) usage: i32,
 }
 
 /// Reads `D3D11_VIDEO_PROCESSOR_CONTENT_DESC` from the 40 bytes C lays it out in.
@@ -11799,10 +11813,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_c
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoContentProtectionCapsLayout {
-    caps: u32,
-    key_exchange_type_count: u32,
-    block_alignment_size: u32,
-    protected_memory_size: u64,
+    pub(crate) caps: u32,
+    pub(crate) key_exchange_type_count: u32,
+    pub(crate) block_alignment_size: u32,
+    pub(crate) protected_memory_size: u64,
 }
 
 /// Reads `D3D11_VIDEO_CONTENT_PROTECTION_CAPS` from the 24 bytes C lays it out in.
@@ -11886,11 +11900,11 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_content_pro
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoProcessorRateConversionCapsLayout {
-    past_frames: u32,
-    future_frames: u32,
-    processor_caps: u32,
-    i_telecine_caps: u32,
-    custom_rate_count: u32,
+    pub(crate) past_frames: u32,
+    pub(crate) future_frames: u32,
+    pub(crate) processor_caps: u32,
+    pub(crate) i_telecine_caps: u32,
+    pub(crate) custom_rate_count: u32,
 }
 
 /// Reads `D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS` from the 20 bytes C lays it out in.
@@ -11989,15 +12003,15 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_r
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoProcessorCapsLayout {
-    device_caps: u32,
-    feature_caps: u32,
-    filter_caps: u32,
-    input_format_caps: u32,
-    auto_stream_caps: u32,
-    stereo_caps: u32,
-    rate_conversion_caps_count: u32,
-    max_input_streams: u32,
-    max_stream_states: u32,
+    pub(crate) device_caps: u32,
+    pub(crate) feature_caps: u32,
+    pub(crate) filter_caps: u32,
+    pub(crate) input_format_caps: u32,
+    pub(crate) auto_stream_caps: u32,
+    pub(crate) stereo_caps: u32,
+    pub(crate) rate_conversion_caps_count: u32,
+    pub(crate) max_input_streams: u32,
+    pub(crate) max_stream_states: u32,
 }
 
 /// Reads `D3D11_VIDEO_PROCESSOR_CAPS` from the 36 bytes C lays it out in.
@@ -12155,10 +12169,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_c
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoProcessorCustomRateLayout {
-    custom_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
-    output_frames: u32,
-    input_interlaced: i32,
-    input_frames_or_fields: u32,
+    pub(crate) custom_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
+    pub(crate) output_frames: u32,
+    pub(crate) input_interlaced: i32,
+    pub(crate) input_frames_or_fields: u32,
 }
 
 /// Reads `D3D11_VIDEO_PROCESSOR_CUSTOM_RATE` from the 20 bytes C lays it out in.
@@ -12248,10 +12262,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_c
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11VideoProcessorFilterRangeLayout {
-    minimum: i32,
-    maximum: i32,
-    default: i32,
-    multiplier: f32,
+    pub(crate) minimum: i32,
+    pub(crate) maximum: i32,
+    pub(crate) default: i32,
+    pub(crate) multiplier: f32,
 }
 
 /// Reads `D3D11_VIDEO_PROCESSOR_FILTER_RANGE` from the 16 bytes C lays it out in.
@@ -12335,12 +12349,12 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_video_processor_f
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout {
-    width: u32,
-    height: u32,
-    refresh_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
-    format: i32,
-    scanline_ordering: i32,
-    scaling: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) refresh_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
+    pub(crate) format: i32,
+    pub(crate) scanline_ordering: i32,
+    pub(crate) scaling: i32,
 }
 
 /// Reads `DXGI_MODE_DESC` from the 28 bytes C lays it out in.
@@ -12437,14 +12451,14 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout {
-    buffer_desc: WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout,
-    sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
-    buffer_usage: u32,
-    buffer_count: u32,
-    output_window: usize,
-    windowed: i32,
-    swap_effect: i32,
-    flags: u32,
+    pub(crate) buffer_desc: WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout,
+    pub(crate) sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
+    pub(crate) buffer_usage: u32,
+    pub(crate) buffer_count: u32,
+    pub(crate) output_window: usize,
+    pub(crate) windowed: i32,
+    pub(crate) swap_effect: i32,
+    pub(crate) flags: u32,
 }
 
 /// Reads `DXGI_SWAP_CHAIN_DESC` from the 72 bytes C lays it out in.
@@ -12561,10 +12575,10 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout {
-    width: u32,
-    height: u32,
-    format: i32,
-    sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: i32,
+    pub(crate) sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
 }
 
 /// Reads `DXGI_SURFACE_DESC` from the 20 bytes C lays it out in.
@@ -12625,7 +12639,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_surface_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiSharedResourceLayout {
-    handle: usize,
+    pub(crate) handle: usize,
 }
 
 /// Writes `DXGI_SHARED_RESOURCE` as the 8 bytes C lays it out in.
@@ -12640,137 +12654,6 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_shared_resource(
         value.handle.0,
     );
 }
-
-/// Writes down how each structure is laid out.
-macro_rules! layouts {
-    ($($mirror:ident of $structure:ident { $($field:ident at $($path:ident).+,)* })*) => {
-        &[$((stringify!($structure), [size_of::<$mirror>(), align_of::<$mirror>()], &[$((stringify!($field), offset_of!($mirror, $($path).+)),)*]),)*]
-    };
-}
-
-/// How each structure this crate passes is laid out: its documented name, its size and alignment, and where each of its fields lies.
-///
-/// The C between the glues (tests/documented) says how the header lays out each.
-pub const LAYOUTS: &[(&str, [usize; 2], &[(&str, usize)])] = layouts! {
-    WindowsWin32GraphicsDirect3d11D3d11RenderTargetBlendDescLayout of D3D11_RENDER_TARGET_BLEND_DESC { BlendEnable at blend_enable, SrcBlend at src_blend, DestBlend at dest_blend, BlendOp at blend_op, SrcBlendAlpha at src_blend_alpha, DestBlendAlpha at dest_blend_alpha, BlendOpAlpha at blend_op_alpha, RenderTargetWriteMask at render_target_write_mask, }
-    WindowsWin32GraphicsDirect3d11D3d11BlendDescLayout of D3D11_BLEND_DESC { AlphaToCoverageEnable at alpha_to_coverage_enable, IndependentBlendEnable at independent_blend_enable, RenderTarget at render_target, }
-    WindowsWin32GraphicsDirect3d11D3d11RenderTargetBlendDesc1Layout of D3D11_RENDER_TARGET_BLEND_DESC1 { BlendEnable at blend_enable, LogicOpEnable at logic_op_enable, SrcBlend at src_blend, DestBlend at dest_blend, BlendOp at blend_op, SrcBlendAlpha at src_blend_alpha, DestBlendAlpha at dest_blend_alpha, BlendOpAlpha at blend_op_alpha, LogicOp at logic_op, RenderTargetWriteMask at render_target_write_mask, }
-    WindowsWin32GraphicsDirect3d11D3d11BlendDesc1Layout of D3D11_BLEND_DESC1 { AlphaToCoverageEnable at alpha_to_coverage_enable, IndependentBlendEnable at independent_blend_enable, RenderTarget at render_target, }
-    WindowsWin32GraphicsDirect3d11D3d11BufferDescLayout of D3D11_BUFFER_DESC { ByteWidth at byte_width, Usage at usage, BindFlags at bind_flags, CPUAccessFlags at cpu_access_flags, MiscFlags at misc_flags, StructureByteStride at structure_byte_stride, }
-    WindowsWin32GraphicsDirect3d11D3d11ClassInstanceDescLayout of D3D11_CLASS_INSTANCE_DESC { InstanceId at instance_id, InstanceIndex at instance_index, TypeId at type_id, ConstantBuffer at constant_buffer, BaseConstantBufferOffset at base_constant_buffer_offset, BaseTexture at base_texture, BaseSampler at base_sampler, Created at created, }
-    WindowsWin32GraphicsDirect3d11D3d11CounterDescLayout of D3D11_COUNTER_DESC { Counter at counter, MiscFlags at misc_flags, }
-    WindowsWin32GraphicsDirect3d11D3d11DepthStencilopDescLayout of D3D11_DEPTH_STENCILOP_DESC { StencilFailOp at stencil_fail_op, StencilDepthFailOp at stencil_depth_fail_op, StencilPassOp at stencil_pass_op, StencilFunc at stencil_func, }
-    WindowsWin32GraphicsDirect3d11D3d11DepthStencilDescLayout of D3D11_DEPTH_STENCIL_DESC { DepthEnable at depth_enable, DepthWriteMask at depth_write_mask, DepthFunc at depth_func, StencilEnable at stencil_enable, StencilReadMask at stencil_read_mask, StencilWriteMask at stencil_write_mask, FrontFace at front_face, BackFace at back_face, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex1dDsvLayout of D3D11_TEX1D_DSV { MipSlice at mip_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayDsvLayout of D3D11_TEX1D_ARRAY_DSV { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dDsvLayout of D3D11_TEX2D_DSV { MipSlice at mip_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayDsvLayout of D3D11_TEX2D_ARRAY_DSV { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dmsDsvLayout of D3D11_TEX2DMS_DSV { UnusedField_NothingToDefine at unused_field_nothing_to_define, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayDsvLayout of D3D11_TEX2DMS_ARRAY_DSV { FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11DepthStencilViewDescLayout of D3D11_DEPTH_STENCIL_VIEW_DESC { Format at format, ViewDimension at view_dimension, Flags at flags, Texture1D at anonymous.texture_1d, Texture1DArray at anonymous.texture_1d_array, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, Texture2DMS at anonymous.texture_2dms, Texture2DMSArray at anonymous.texture_2dms_array, }
-    WindowsWin32GraphicsDirect3d11D3d11Texture1dDescLayout of D3D11_TEXTURE1D_DESC { Width at width, MipLevels at mip_levels, ArraySize at array_size, Format at format, Usage at usage, BindFlags at bind_flags, CPUAccessFlags at cpu_access_flags, MiscFlags at misc_flags, }
-    WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout of DXGI_SAMPLE_DESC { Count at count, Quality at quality, }
-    WindowsWin32GraphicsDirect3d11D3d11Texture2dDescLayout of D3D11_TEXTURE2D_DESC { Width at width, Height at height, MipLevels at mip_levels, ArraySize at array_size, Format at format, SampleDesc at sample_desc, Usage at usage, BindFlags at bind_flags, CPUAccessFlags at cpu_access_flags, MiscFlags at misc_flags, }
-    WindowsWin32GraphicsDirect3d11D3d11Texture3dDescLayout of D3D11_TEXTURE3D_DESC { Width at width, Height at height, Depth at depth, MipLevels at mip_levels, Format at format, Usage at usage, BindFlags at bind_flags, CPUAccessFlags at cpu_access_flags, MiscFlags at misc_flags, }
-    WindowsWin32GraphicsDirect3d11D3d11BufferSrvLayout of D3D11_BUFFER_SRV { FirstElement at anonymous1.first_element, ElementOffset at anonymous1.element_offset, NumElements at anonymous2.num_elements, ElementWidth at anonymous2.element_width, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex1dSrvLayout of D3D11_TEX1D_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex1dArraySrvLayout of D3D11_TEX1D_ARRAY_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dSrvLayout of D3D11_TEX2D_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dArraySrvLayout of D3D11_TEX2D_ARRAY_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dmsSrvLayout of D3D11_TEX2DMS_SRV { UnusedField_NothingToDefine at unused_field_nothing_to_define, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArraySrvLayout of D3D11_TEX2DMS_ARRAY_SRV { FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex3dSrvLayout of D3D11_TEX3D_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, }
-    WindowsWin32GraphicsDirect3d11D3d11TexcubeSrvLayout of D3D11_TEXCUBE_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, }
-    WindowsWin32GraphicsDirect3d11D3d11TexcubeArraySrvLayout of D3D11_TEXCUBE_ARRAY_SRV { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, First2DArrayFace at first_2d_array_face, NumCubes at num_cubes, }
-    WindowsWin32GraphicsDirect3d11D3d11BufferexSrvLayout of D3D11_BUFFEREX_SRV { FirstElement at first_element, NumElements at num_elements, Flags at flags, }
-    WindowsWin32GraphicsDirect3d11D3d11ShaderResourceViewDescLayout of D3D11_SHADER_RESOURCE_VIEW_DESC { Format at format, ViewDimension at view_dimension, Buffer at anonymous.buffer, Texture1D at anonymous.texture_1d, Texture1DArray at anonymous.texture_1d_array, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, Texture2DMS at anonymous.texture_2dms, Texture2DMSArray at anonymous.texture_2dms_array, Texture3D at anonymous.texture_3d, TextureCube at anonymous.texture_cube, TextureCubeArray at anonymous.texture_cube_array, BufferEx at anonymous.buffer_ex, }
-    WindowsWin32GraphicsDirect3d11D3d11BufferUavLayout of D3D11_BUFFER_UAV { FirstElement at first_element, NumElements at num_elements, Flags at flags, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex1dUavLayout of D3D11_TEX1D_UAV { MipSlice at mip_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayUavLayout of D3D11_TEX1D_ARRAY_UAV { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dUavLayout of D3D11_TEX2D_UAV { MipSlice at mip_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayUavLayout of D3D11_TEX2D_ARRAY_UAV { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex3dUavLayout of D3D11_TEX3D_UAV { MipSlice at mip_slice, FirstWSlice at first_w_slice, WSize at w_size, }
-    WindowsWin32GraphicsDirect3d11D3d11UnorderedAccessViewDescLayout of D3D11_UNORDERED_ACCESS_VIEW_DESC { Format at format, ViewDimension at view_dimension, Buffer at anonymous.buffer, Texture1D at anonymous.texture_1d, Texture1DArray at anonymous.texture_1d_array, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, Texture3D at anonymous.texture_3d, }
-    WindowsWin32GraphicsDirect3d11D3d11BufferRtvLayout of D3D11_BUFFER_RTV { FirstElement at anonymous1.first_element, ElementOffset at anonymous1.element_offset, NumElements at anonymous2.num_elements, ElementWidth at anonymous2.element_width, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex1dRtvLayout of D3D11_TEX1D_RTV { MipSlice at mip_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex1dArrayRtvLayout of D3D11_TEX1D_ARRAY_RTV { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dRtvLayout of D3D11_TEX2D_RTV { MipSlice at mip_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayRtvLayout of D3D11_TEX2D_ARRAY_RTV { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dmsRtvLayout of D3D11_TEX2DMS_RTV { UnusedField_NothingToDefine at unused_field_nothing_to_define, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dmsArrayRtvLayout of D3D11_TEX2DMS_ARRAY_RTV { FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex3dRtvLayout of D3D11_TEX3D_RTV { MipSlice at mip_slice, FirstWSlice at first_w_slice, WSize at w_size, }
-    WindowsWin32GraphicsDirect3d11D3d11RenderTargetViewDescLayout of D3D11_RENDER_TARGET_VIEW_DESC { Format at format, ViewDimension at view_dimension, Buffer at anonymous.buffer, Texture1D at anonymous.texture_1d, Texture1DArray at anonymous.texture_1d_array, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, Texture2DMS at anonymous.texture_2dms, Texture2DMSArray at anonymous.texture_2dms_array, Texture3D at anonymous.texture_3d, }
-    WindowsWin32GraphicsDirect3d11D3d11InputElementDescLayout of D3D11_INPUT_ELEMENT_DESC { SemanticName at semantic_name, SemanticIndex at semantic_index, Format at format, InputSlot at input_slot, AlignedByteOffset at aligned_byte_offset, InputSlotClass at input_slot_class, InstanceDataStepRate at instance_data_step_rate, }
-    WindowsWin32GraphicsDirect3d11D3d11SoDeclarationEntryLayout of D3D11_SO_DECLARATION_ENTRY { Stream at stream, SemanticName at semantic_name, SemanticIndex at semantic_index, StartComponent at start_component, ComponentCount at component_count, OutputSlot at output_slot, }
-    WindowsWin32GraphicsDirect3d11D3d11RasterizerDescLayout of D3D11_RASTERIZER_DESC { FillMode at fill_mode, CullMode at cull_mode, FrontCounterClockwise at front_counter_clockwise, DepthBias at depth_bias, DepthBiasClamp at depth_bias_clamp, SlopeScaledDepthBias at slope_scaled_depth_bias, DepthClipEnable at depth_clip_enable, ScissorEnable at scissor_enable, MultisampleEnable at multisample_enable, AntialiasedLineEnable at antialiased_line_enable, }
-    WindowsWin32GraphicsDirect3d11D3d11SamplerDescLayout of D3D11_SAMPLER_DESC { Filter at filter, AddressU at address_u, AddressV at address_v, AddressW at address_w, MipLODBias at mip_lod_bias, MaxAnisotropy at max_anisotropy, ComparisonFunc at comparison_func, BorderColor at border_color, MinLOD at min_lod, MaxLOD at max_lod, }
-    WindowsWin32GraphicsDirect3d11D3d11QueryDescLayout of D3D11_QUERY_DESC { Query at query, MiscFlags at misc_flags, }
-    WindowsWin32GraphicsDirect3d11D3d11CounterInfoLayout of D3D11_COUNTER_INFO { LastDeviceDependentCounter at last_device_dependent_counter, NumSimultaneousCounters at num_simultaneous_counters, NumDetectableParallelUnits at num_detectable_parallel_units, }
-    WindowsWin32GraphicsDirect3d11D3d11RasterizerDesc1Layout of D3D11_RASTERIZER_DESC1 { FillMode at fill_mode, CullMode at cull_mode, FrontCounterClockwise at front_counter_clockwise, DepthBias at depth_bias, DepthBiasClamp at depth_bias_clamp, SlopeScaledDepthBias at slope_scaled_depth_bias, DepthClipEnable at depth_clip_enable, ScissorEnable at scissor_enable, MultisampleEnable at multisample_enable, AntialiasedLineEnable at antialiased_line_enable, ForcedSampleCount at forced_sample_count, }
-    WindowsWin32GraphicsDirect3d11D3d11PackedMipDescLayout of D3D11_PACKED_MIP_DESC { NumStandardMips at num_standard_mips, NumPackedMips at num_packed_mips, NumTilesForPackedMips at num_tiles_for_packed_mips, StartTileIndexInOverallResource at start_tile_index_in_overall_resource, }
-    WindowsWin32GraphicsDirect3d11D3d11TileShapeLayout of D3D11_TILE_SHAPE { WidthInTexels at width_in_texels, HeightInTexels at height_in_texels, DepthInTexels at depth_in_texels, }
-    WindowsWin32GraphicsDirect3d11D3d11SubresourceTilingLayout of D3D11_SUBRESOURCE_TILING { WidthInTiles at width_in_tiles, HeightInTiles at height_in_tiles, DepthInTiles at depth_in_tiles, StartTileIndexInOverallResource at start_tile_index_in_overall_resource, }
-    WindowsWin32GraphicsDirect3d11D3d11Texture2dDesc1Layout of D3D11_TEXTURE2D_DESC1 { Width at width, Height at height, MipLevels at mip_levels, ArraySize at array_size, Format at format, SampleDesc at sample_desc, Usage at usage, BindFlags at bind_flags, CPUAccessFlags at cpu_access_flags, MiscFlags at misc_flags, TextureLayout at texture_layout, }
-    WindowsWin32GraphicsDirect3d11D3d11Texture3dDesc1Layout of D3D11_TEXTURE3D_DESC1 { Width at width, Height at height, Depth at depth, MipLevels at mip_levels, Format at format, Usage at usage, BindFlags at bind_flags, CPUAccessFlags at cpu_access_flags, MiscFlags at misc_flags, TextureLayout at texture_layout, }
-    WindowsWin32GraphicsDirect3d11D3d11RasterizerDesc2Layout of D3D11_RASTERIZER_DESC2 { FillMode at fill_mode, CullMode at cull_mode, FrontCounterClockwise at front_counter_clockwise, DepthBias at depth_bias, DepthBiasClamp at depth_bias_clamp, SlopeScaledDepthBias at slope_scaled_depth_bias, DepthClipEnable at depth_clip_enable, ScissorEnable at scissor_enable, MultisampleEnable at multisample_enable, AntialiasedLineEnable at antialiased_line_enable, ForcedSampleCount at forced_sample_count, ConservativeRaster at conservative_raster, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dSrv1Layout of D3D11_TEX2D_SRV1 { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, PlaneSlice at plane_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dArraySrv1Layout of D3D11_TEX2D_ARRAY_SRV1 { MostDetailedMip at most_detailed_mip, MipLevels at mip_levels, FirstArraySlice at first_array_slice, ArraySize at array_size, PlaneSlice at plane_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11ShaderResourceViewDesc1Layout of D3D11_SHADER_RESOURCE_VIEW_DESC1 { Format at format, ViewDimension at view_dimension, Buffer at anonymous.buffer, Texture1D at anonymous.texture_1d, Texture1DArray at anonymous.texture_1d_array, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, Texture2DMS at anonymous.texture_2dms, Texture2DMSArray at anonymous.texture_2dms_array, Texture3D at anonymous.texture_3d, TextureCube at anonymous.texture_cube, TextureCubeArray at anonymous.texture_cube_array, BufferEx at anonymous.buffer_ex, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dUav1Layout of D3D11_TEX2D_UAV1 { MipSlice at mip_slice, PlaneSlice at plane_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayUav1Layout of D3D11_TEX2D_ARRAY_UAV1 { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, PlaneSlice at plane_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11UnorderedAccessViewDesc1Layout of D3D11_UNORDERED_ACCESS_VIEW_DESC1 { Format at format, ViewDimension at view_dimension, Buffer at anonymous.buffer, Texture1D at anonymous.texture_1d, Texture1DArray at anonymous.texture_1d_array, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, Texture3D at anonymous.texture_3d, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dRtv1Layout of D3D11_TEX2D_RTV1 { MipSlice at mip_slice, PlaneSlice at plane_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayRtv1Layout of D3D11_TEX2D_ARRAY_RTV1 { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, PlaneSlice at plane_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11RenderTargetViewDesc1Layout of D3D11_RENDER_TARGET_VIEW_DESC1 { Format at format, ViewDimension at view_dimension, Buffer at anonymous.buffer, Texture1D at anonymous.texture_1d, Texture1DArray at anonymous.texture_1d_array, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, Texture2DMS at anonymous.texture_2dms, Texture2DMSArray at anonymous.texture_2dms_array, Texture3D at anonymous.texture_3d, }
-    WindowsWin32GraphicsDirect3d11D3d11QueryDesc1Layout of D3D11_QUERY_DESC1 { Query at query, MiscFlags at misc_flags, ContextType at context_type, }
-    WindowsWin32GraphicsDirect3d11D3d11BoxLayout of D3D11_BOX { left at left, top at top, front at front, right at right, bottom at bottom, back at back, }
-    WindowsWin32GraphicsDirect3d11D3d11MappedSubresourceLayout of D3D11_MAPPED_SUBRESOURCE { pData at data, RowPitch at row_pitch, DepthPitch at depth_pitch, }
-    WindowsWin32GraphicsDirect3d11D3d11ViewportLayout of D3D11_VIEWPORT { TopLeftX at top_left_x, TopLeftY at top_left_y, Width at width, Height at height, MinDepth at min_depth, MaxDepth at max_depth, }
-    WindowsWin32FoundationRectLayout of RECT { left at left, top at top, right at right, bottom at bottom, }
-    WindowsWin32GraphicsDirect3d11D3d11TiledResourceCoordinateLayout of D3D11_TILED_RESOURCE_COORDINATE { X at x, Y at y, Z at z, Subresource at subresource, }
-    WindowsWin32GraphicsDirect3d11D3d11TileRegionSizeLayout of D3D11_TILE_REGION_SIZE { NumTiles at num_tiles, bUseBox at b_use_box, Width at width, Height at height, Depth at depth, }
-    WindowsWin32GraphicsDirect3d11D3d11VertexShaderTraceDescLayout of D3D11_VERTEX_SHADER_TRACE_DESC { Invocation at invocation, }
-    WindowsWin32GraphicsDirect3d11D3d11HullShaderTraceDescLayout of D3D11_HULL_SHADER_TRACE_DESC { Invocation at invocation, }
-    WindowsWin32GraphicsDirect3d11D3d11DomainShaderTraceDescLayout of D3D11_DOMAIN_SHADER_TRACE_DESC { Invocation at invocation, }
-    WindowsWin32GraphicsDirect3d11D3d11GeometryShaderTraceDescLayout of D3D11_GEOMETRY_SHADER_TRACE_DESC { Invocation at invocation, }
-    WindowsWin32GraphicsDirect3d11D3d11PixelShaderTraceDescLayout of D3D11_PIXEL_SHADER_TRACE_DESC { Invocation at invocation, X at x, Y at y, SampleMask at sample_mask, }
-    WindowsWin32GraphicsDirect3d11D3d11ComputeShaderTraceDescLayout of D3D11_COMPUTE_SHADER_TRACE_DESC { Invocation at invocation, ThreadIDInGroup at thread_id_in_group, ThreadGroupID at thread_group_id, }
-    WindowsWin32GraphicsDirect3d11D3d11ShaderTraceDescLayout of D3D11_SHADER_TRACE_DESC { Type at type_, Flags at flags, VertexShaderTraceDesc at anonymous.vertex_shader_trace_desc, HullShaderTraceDesc at anonymous.hull_shader_trace_desc, DomainShaderTraceDesc at anonymous.domain_shader_trace_desc, GeometryShaderTraceDesc at anonymous.geometry_shader_trace_desc, PixelShaderTraceDesc at anonymous.pixel_shader_trace_desc, ComputeShaderTraceDesc at anonymous.compute_shader_trace_desc, }
-    WindowsWin32GraphicsDirect3d11D3d11TraceStatsLayout of D3D11_TRACE_STATS { TraceDesc at trace_desc, NumInvocationsInStamp at num_invocations_in_stamp, TargetStampIndex at target_stamp_index, NumTraceSteps at num_trace_steps, InputMask at input_mask, OutputMask at output_mask, NumTemps at num_temps, MaxIndexableTempIndex at max_indexable_temp_index, IndexableTempSize at indexable_temp_size, ImmediateConstantBufferSize at immediate_constant_buffer_size, PixelPosition at pixel_position, PixelCoverageMask at pixel_coverage_mask, PixelDiscardedMask at pixel_discarded_mask, PixelCoverageMaskAfterShader at pixel_coverage_mask_after_shader, PixelCoverageMaskAfterA2CSampleMask at pixel_coverage_mask_after_a2_c_sample_mask, PixelCoverageMaskAfterA2CSampleMaskDepth at pixel_coverage_mask_after_a2_c_sample_mask_depth, PixelCoverageMaskAfterA2CSampleMaskDepthStencil at pixel_coverage_mask_after_a2_c_sample_mask_depth_stencil, PSOutputsDepth at ps_outputs_depth, PSOutputsMask at ps_outputs_mask, GSInputPrimitive at gs_input_primitive, GSInputsPrimitiveID at gs_inputs_primitive_id, HSOutputPatchConstantMask at hs_output_patch_constant_mask, DSInputPatchConstantMask at ds_input_patch_constant_mask, }
-    WindowsWin32GraphicsDirect3d11D3d11TraceRegisterLayout of D3D11_TRACE_REGISTER { RegType at reg_type, Index1D at anonymous.index_1d, Index2D at anonymous.index_2d, OperandIndex at operand_index, Flags at flags, }
-    WindowsWin32GraphicsDirect3d11D3d11TraceValueLayout of D3D11_TRACE_VALUE { Bits at bits, ValidMask at valid_mask, }
-    WindowsWin32GraphicsDirect3d11D3d11TraceStepLayout of D3D11_TRACE_STEP { ID at id, InstructionActive at instruction_active, NumRegistersWritten at num_registers_written, NumRegistersRead at num_registers_read, MiscOperations at misc_operations, OpcodeType at opcode_type, CurrentGlobalCycle at current_global_cycle, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoColorYCbCrALayout of D3D11_VIDEO_COLOR_YCbCrA { Y at y, Cb at cb, Cr at cr, A at a, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoColorRgbaLayout of D3D11_VIDEO_COLOR_RGBA { R at r, G at g, B at b, A at a, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoColorLayout of D3D11_VIDEO_COLOR { YCbCr at anonymous.y_cb_cr, RGBA at anonymous.rgba, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoProcessorColorSpaceLayout of D3D11_VIDEO_PROCESSOR_COLOR_SPACE { }
-    WindowsWin32FoundationSizeLayout of SIZE { cx at cx, cy at cy, }
-    WindowsWin32GraphicsDxgiCommonDxgiRationalLayout of DXGI_RATIONAL { Numerator at numerator, Denominator at denominator, }
-    WindowsWin32GraphicsDirect3d11D3d11EncryptedBlockInfoLayout of D3D11_ENCRYPTED_BLOCK_INFO { NumEncryptedBytesAtBeginning at num_encrypted_bytes_at_beginning, NumBytesInSkipPattern at num_bytes_in_skip_pattern, NumBytesInEncryptPattern at num_bytes_in_encrypt_pattern, }
-    WindowsWin32GraphicsDirect3d11D3d11OmacLayout of D3D11_OMAC { Omac at omac, }
-    WindowsWin32GraphicsDirect3d11D3d11AuthenticatedConfigureOutputLayout of D3D11_AUTHENTICATED_CONFIGURE_OUTPUT { omac at omac, ConfigureType at configure_type, hChannel at h_channel, SequenceNumber at sequence_number, ReturnCode at return_code, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoSampleDescLayout of D3D11_VIDEO_SAMPLE_DESC { Width at width, Height at height, Format at format, ColorSpace at color_space, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoProcessorStreamBehaviorHintLayout of D3D11_VIDEO_PROCESSOR_STREAM_BEHAVIOR_HINT { Enable at enable, Width at width, Height at height, Format at format, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoDecoderDescLayout of D3D11_VIDEO_DECODER_DESC { Guid at guid, SampleWidth at sample_width, SampleHeight at sample_height, OutputFormat at output_format, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoDecoderConfigLayout of D3D11_VIDEO_DECODER_CONFIG { guidConfigBitstreamEncryption at guid_config_bitstream_encryption, guidConfigMBcontrolEncryption at guid_config_m_bcontrol_encryption, guidConfigResidDiffEncryption at guid_config_resid_diff_encryption, ConfigBitstreamRaw at config_bitstream_raw, ConfigMBcontrolRasterOrder at config_m_bcontrol_raster_order, ConfigResidDiffHost at config_resid_diff_host, ConfigSpatialResid8 at config_spatial_resid8, ConfigResid8Subtraction at config_resid8_subtraction, ConfigSpatialHost8or9Clipping at config_spatial_host8or9_clipping, ConfigSpatialResidInterleaved at config_spatial_resid_interleaved, ConfigIntraResidUnsigned at config_intra_resid_unsigned, ConfigResidDiffAccelerator at config_resid_diff_accelerator, ConfigHostInverseScan at config_host_inverse_scan, ConfigSpecificIDCT at config_specific_idct, Config4GroupedCoefs at config4_grouped_coefs, ConfigMinRenderTargetBuffCount at config_min_render_target_buff_count, ConfigDecoderSpecific at config_decoder_specific, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dVdovLayout of D3D11_TEX2D_VDOV { ArraySlice at array_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoDecoderOutputViewDescLayout of D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC { DecodeProfile at decode_profile, ViewDimension at view_dimension, Texture2D at anonymous.texture_2d, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dVpivLayout of D3D11_TEX2D_VPIV { MipSlice at mip_slice, ArraySlice at array_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoProcessorInputViewDescLayout of D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC { FourCC at four_cc, ViewDimension at view_dimension, Texture2D at anonymous.texture_2d, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dVpovLayout of D3D11_TEX2D_VPOV { MipSlice at mip_slice, }
-    WindowsWin32GraphicsDirect3d11D3d11Tex2dArrayVpovLayout of D3D11_TEX2D_ARRAY_VPOV { MipSlice at mip_slice, FirstArraySlice at first_array_slice, ArraySize at array_size, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoProcessorOutputViewDescLayout of D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC { ViewDimension at view_dimension, Texture2D at anonymous.texture_2d, Texture2DArray at anonymous.texture_2d_array, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoProcessorContentDescLayout of D3D11_VIDEO_PROCESSOR_CONTENT_DESC { InputFrameFormat at input_frame_format, InputFrameRate at input_frame_rate, InputWidth at input_width, InputHeight at input_height, OutputFrameRate at output_frame_rate, OutputWidth at output_width, OutputHeight at output_height, Usage at usage, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoContentProtectionCapsLayout of D3D11_VIDEO_CONTENT_PROTECTION_CAPS { Caps at caps, KeyExchangeTypeCount at key_exchange_type_count, BlockAlignmentSize at block_alignment_size, ProtectedMemorySize at protected_memory_size, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoProcessorRateConversionCapsLayout of D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS { PastFrames at past_frames, FutureFrames at future_frames, ProcessorCaps at processor_caps, ITelecineCaps at i_telecine_caps, CustomRateCount at custom_rate_count, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoProcessorCapsLayout of D3D11_VIDEO_PROCESSOR_CAPS { DeviceCaps at device_caps, FeatureCaps at feature_caps, FilterCaps at filter_caps, InputFormatCaps at input_format_caps, AutoStreamCaps at auto_stream_caps, StereoCaps at stereo_caps, RateConversionCapsCount at rate_conversion_caps_count, MaxInputStreams at max_input_streams, MaxStreamStates at max_stream_states, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoProcessorCustomRateLayout of D3D11_VIDEO_PROCESSOR_CUSTOM_RATE { CustomRate at custom_rate, OutputFrames at output_frames, InputInterlaced at input_interlaced, InputFramesOrFields at input_frames_or_fields, }
-    WindowsWin32GraphicsDirect3d11D3d11VideoProcessorFilterRangeLayout of D3D11_VIDEO_PROCESSOR_FILTER_RANGE { Minimum at minimum, Maximum at maximum, Default at default, Multiplier at multiplier, }
-    WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout of DXGI_MODE_DESC { Width at width, Height at height, RefreshRate at refresh_rate, Format at format, ScanlineOrdering at scanline_ordering, Scaling at scaling, }
-    WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout of DXGI_SWAP_CHAIN_DESC { BufferDesc at buffer_desc, SampleDesc at sample_desc, BufferUsage at buffer_usage, BufferCount at buffer_count, OutputWindow at output_window, Windowed at windowed, SwapEffect at swap_effect, Flags at flags, }
-    WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout of DXGI_SURFACE_DESC { Width at width, Height at height, Format at format, SampleDesc at sample_desc, }
-    WindowsWin32GraphicsDxgiDxgiSharedResourceLayout of DXGI_SHARED_RESOURCE { Handle at handle, }
-};
 
 /// `D3D11_RENDER_TARGET_BLEND_DESC`: every byte of its layout is written, whatever the buffer held.
 #[cfg(test)]

@@ -18,6 +18,7 @@ pub struct AutoBreadcrumbNode<'a, A: crate::Direct3D12> {
     pub next: Vec<crate::structures::AutoBreadcrumbNode<'a, A>>,
 }
 
+/// The header's `D3D12_AUTO_BREADCRUMB_NODE1`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub struct AutoBreadcrumbNode1<'a, A: crate::Direct3D12> {
     pub command_list_debug_name_a: Vec<u8>,
     pub command_list_debug_name_w: Vec<u16>,
@@ -78,6 +79,7 @@ pub struct Box {
     pub back: u32,
 }
 
+/// The header's `D3D12_BROADCASTING_LAUNCH_OVERRIDES`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BroadcastingLaunchOverrides {
     pub local_root_arguments_table_index: Vec<u32>,
@@ -181,6 +183,7 @@ pub struct ClearValueAnonymous {
     pub depth_stencil: crate::structures::DepthStencilValue,
 }
 
+/// The header's `D3D12_COALESCING_LAUNCH_OVERRIDES`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CoalescingLaunchOverrides {
     pub local_root_arguments_table_index: Vec<u32>,
@@ -208,6 +211,7 @@ pub struct CommandSignatureDesc {
     pub node_mask: u32,
 }
 
+/// The header's `D3D12_COMMON_COMPUTE_NODE_OVERRIDES`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommonComputeNodeOverrides {
     pub local_root_arguments_table_index: Vec<u32>,
@@ -270,6 +274,7 @@ pub struct DepthStencilopDesc {
     pub stencil_func: crate::enumerations::ComparisonFunc,
 }
 
+/// The header's `D3D12_DEPTH_STENCILOP_DESC1`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DepthStencilopDesc1 {
     pub stencil_fail_op: crate::enumerations::StencilOp,
@@ -307,6 +312,7 @@ pub struct DepthStencilDesc1 {
     pub depth_bounds_test_enable: bool,
 }
 
+/// The header's `D3D12_DEPTH_STENCIL_DESC2`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DepthStencilDesc2 {
     pub depth_enable: bool,
@@ -318,6 +324,7 @@ pub struct DepthStencilDesc2 {
     pub depth_bounds_test_enable: bool,
 }
 
+/// The header's `D3D12_DEPTH_STENCIL_FORMAT`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DepthStencilFormat {
     pub depth_stencil_format: directx_graphics_infrastructure::enumerations::Format,
@@ -380,6 +387,7 @@ pub struct DescriptorRange1 {
     pub offset_in_descriptors_from_table_start: u32,
 }
 
+/// The header's `D3D12_DEVICE_CONFIGURATION_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeviceConfigurationDesc {
     pub flags: crate::enumerations::DeviceFlags,
@@ -401,12 +409,14 @@ pub struct DeviceRemovedExtendedData1<'a, A: crate::Direct3D12> {
     pub page_fault_output: crate::structures::DredPageFaultOutput,
 }
 
+/// The header's `D3D12_DEVICE_REMOVED_EXTENDED_DATA2`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub struct DeviceRemovedExtendedData2<'a, A: crate::Direct3D12> {
     pub device_removed_reason: component_object_model::structures::HResult,
     pub auto_breadcrumbs_output: crate::structures::DredAutoBreadcrumbsOutput1<'a, A>,
     pub page_fault_output: crate::structures::DredPageFaultOutput1<'a, A>,
 }
 
+/// The header's `D3D12_DEVICE_REMOVED_EXTENDED_DATA3`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub struct DeviceRemovedExtendedData3<'a, A: crate::Direct3D12> {
     pub device_removed_reason: component_object_model::structures::HResult,
     pub auto_breadcrumbs_output: crate::structures::DredAutoBreadcrumbsOutput1<'a, A>,
@@ -431,6 +441,7 @@ pub struct DispatchArguments {
     pub thread_group_count_z: u32,
 }
 
+/// The header's `D3D12_DISPATCH_GRAPH_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DispatchGraphDesc {
     pub mode: crate::enumerations::DispatchMode,
@@ -446,6 +457,7 @@ pub struct DispatchGraphDescAnonymous {
     pub multi_node_gpu_input: u64,
 }
 
+/// The header's `D3D12_DISPATCH_MESH_ARGUMENTS`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DispatchMeshArguments {
     pub thread_group_count_x: u32,
@@ -493,6 +505,7 @@ pub struct DredAllocationNode {
     pub next: Vec<crate::structures::DredAllocationNode>,
 }
 
+/// The header's `D3D12_DRED_ALLOCATION_NODE1`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub struct DredAllocationNode1<'a, A: crate::Direct3D12> {
     pub object_name_a: Vec<u8>,
     pub object_name_w: Vec<u16>,
@@ -506,10 +519,12 @@ pub struct DredAutoBreadcrumbsOutput<'a, A: crate::Direct3D12> {
     pub head_auto_breadcrumb_node: Vec<crate::structures::AutoBreadcrumbNode<'a, A>>,
 }
 
+/// The header's `D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub struct DredAutoBreadcrumbsOutput1<'a, A: crate::Direct3D12> {
     pub head_auto_breadcrumb_node: Vec<crate::structures::AutoBreadcrumbNode1<'a, A>>,
 }
 
+/// The header's `D3D12_DRED_BREADCRUMB_CONTEXT`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DredBreadcrumbContext {
     pub breadcrumb_index: u32,
@@ -524,12 +539,14 @@ pub struct DredPageFaultOutput {
     pub head_recent_freed_allocation_node: Vec<crate::structures::DredAllocationNode>,
 }
 
+/// The header's `D3D12_DRED_PAGE_FAULT_OUTPUT1`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub struct DredPageFaultOutput1<'a, A: crate::Direct3D12> {
     pub page_fault_va: u64,
     pub head_existing_allocation_node: Vec<crate::structures::DredAllocationNode1<'a, A>>,
     pub head_recent_freed_allocation_node: Vec<crate::structures::DredAllocationNode1<'a, A>>,
 }
 
+/// The header's `D3D12_DRED_PAGE_FAULT_OUTPUT2`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub struct DredPageFaultOutput2<'a, A: crate::Direct3D12> {
     pub page_fault_va: u64,
     pub head_existing_allocation_node: Vec<crate::structures::DredAllocationNode1<'a, A>>,
@@ -667,6 +684,7 @@ pub struct FeatureDataD3D12Options13 {
     pub alpha_blend_factor_supported: bool,
 }
 
+/// The header's `D3D12_FEATURE_DATA_D3D12_OPTIONS14`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataD3D12Options14 {
     pub advanced_texture_ops_supported: bool,
@@ -674,29 +692,34 @@ pub struct FeatureDataD3D12Options14 {
     pub independent_front_and_back_stencil_ref_mask_supported: bool,
 }
 
+/// The header's `D3D12_FEATURE_DATA_D3D12_OPTIONS15`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataD3D12Options15 {
     pub triangle_fan_supported: bool,
     pub dynamic_index_buffer_strip_cut_supported: bool,
 }
 
+/// The header's `D3D12_FEATURE_DATA_D3D12_OPTIONS16`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataD3D12Options16 {
     pub dynamic_depth_bias_supported: bool,
     pub gpu_upload_heap_supported: bool,
 }
 
+/// The header's `D3D12_FEATURE_DATA_D3D12_OPTIONS17`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataD3D12Options17 {
     pub non_normalized_coordinate_samplers_supported: bool,
     pub manual_write_tracking_resource_supported: bool,
 }
 
+/// The header's `D3D12_FEATURE_DATA_D3D12_OPTIONS18`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataD3D12Options18 {
     pub render_passes_valid: bool,
 }
 
+/// The header's `D3D12_FEATURE_DATA_D3D12_OPTIONS19`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataD3D12Options19 {
     pub mismatching_output_dimensions_supported: bool,
@@ -718,12 +741,14 @@ pub struct FeatureDataD3D12Options2 {
     pub programmable_sample_positions_tier: crate::enumerations::ProgrammableSamplePositionsTier,
 }
 
+/// The header's `D3D12_FEATURE_DATA_D3D12_OPTIONS20`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataD3D12Options20 {
     pub compute_only_write_watch_supported: bool,
     pub recreate_at_tier: crate::enumerations::RecreateAtTier,
 }
 
+/// The header's `D3D12_FEATURE_DATA_D3D12_OPTIONS21`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataD3D12Options21 {
     pub work_graphs_tier: crate::enumerations::WorkGraphsTier,
@@ -835,6 +860,7 @@ pub struct FeatureDataGpuVirtualAddressSupport {
     pub max_gpu_virtual_address_bits_per_process: u32,
 }
 
+/// The header's `D3D12_FEATURE_DATA_HARDWARE_COPY`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataHardwareCopy {
     pub supported: bool,
@@ -849,6 +875,7 @@ pub struct FeatureDataMultisampleQualityLevels {
     pub num_quality_levels: u32,
 }
 
+/// The header's `D3D12_FEATURE_DATA_PLACED_RESOURCE_SUPPORT_INFO`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataPlacedResourceSupportInfo {
     pub format: directx_graphics_infrastructure::enumerations::Format,
@@ -857,6 +884,7 @@ pub struct FeatureDataPlacedResourceSupportInfo {
     pub supported: bool,
 }
 
+/// The header's `D3D12_FEATURE_DATA_PREDICATION`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataPredication {
     pub supported: bool,
@@ -958,6 +986,7 @@ pub struct FunctionDesc {
     pub has10_level9_pixel_shader: bool,
 }
 
+/// The header's `D3D12_GENERIC_PROGRAM_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct GenericProgramDesc {
     pub program_name: Vec<u16>,
@@ -1064,6 +1093,7 @@ pub struct HitGroupDesc {
     pub intersection_shader_import: Vec<u16>,
 }
 
+/// The header's `D3D12_IB_STRIP_CUT_VALUE`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IbStripCutValue {
     pub index_buffer_strip_cut_value: crate::enumerations::IndexBufferStripCutValue,
@@ -1230,6 +1260,7 @@ pub struct MipRegion {
     pub depth: u32,
 }
 
+/// The header's `D3D12_MULTI_NODE_CPU_INPUT`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MultiNodeCpuInput {
     pub num_node_inputs: u32,
@@ -1237,12 +1268,14 @@ pub struct MultiNodeCpuInput {
     pub node_input_stride_in_bytes: u64,
 }
 
+/// The header's `D3D12_MULTI_NODE_GPU_INPUT`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MultiNodeGpuInput {
     pub num_node_inputs: u32,
     pub node_inputs: crate::structures::GpuVirtualAddressAndStride,
 }
 
+/// The header's `D3D12_NODE`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub node_type: crate::enumerations::NodeType,
@@ -1255,6 +1288,7 @@ pub struct NodeAnonymous {
     pub shader: crate::structures::ShaderNode,
 }
 
+/// The header's `D3D12_NODE_CPU_INPUT`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeCpuInput {
     pub entrypoint_index: u32,
@@ -1263,6 +1297,7 @@ pub struct NodeCpuInput {
     pub record_stride_in_bytes: u64,
 }
 
+/// The header's `D3D12_NODE_GPU_INPUT`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NodeGpuInput {
     pub entrypoint_index: u32,
@@ -1270,6 +1305,7 @@ pub struct NodeGpuInput {
     pub records: crate::structures::GpuVirtualAddressAndStride,
 }
 
+/// The header's `D3D12_NODE_ID`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeId {
     pub name: Vec<u16>,
@@ -1282,6 +1318,7 @@ pub struct NodeMask {
     pub node_mask: u32,
 }
 
+/// The header's `D3D12_NODE_OUTPUT_OVERRIDES`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodeOutputOverrides {
     pub output_index: u32,
@@ -1331,11 +1368,13 @@ pub struct PlacedSubresourceFootprint {
     pub footprint: crate::structures::SubresourceFootprint,
 }
 
+/// The header's `D3D12_PRIMITIVE_TOPOLOGY_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PrimitiveTopologyDesc {
     pub primitive_topology: crate::enumerations::PrimitiveTopologyType,
 }
 
+/// The header's `D3D12_PROGRAM_IDENTIFIER`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProgramIdentifier {
     pub opaque_data: [u64; crate::constants::D3D12_PROGRAM_IDENTIFIER_OPAQUEDATA_LENGTH],
@@ -1372,6 +1411,7 @@ pub struct QueryDataPipelineStatistics {
     pub cs_invocations: u64,
 }
 
+/// The header's `D3D12_QUERY_DATA_PIPELINE_STATISTICS1`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QueryDataPipelineStatistics1 {
     pub ia_vertices: u64,
@@ -1435,6 +1475,7 @@ pub struct RasterizerDesc {
     pub conservative_raster: crate::enumerations::ConservativeRasterizationMode,
 }
 
+/// The header's `D3D12_RASTERIZER_DESC1`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RasterizerDesc1 {
     pub fill_mode: crate::enumerations::FillMode,
@@ -1450,6 +1491,7 @@ pub struct RasterizerDesc1 {
     pub conservative_raster: crate::enumerations::ConservativeRasterizationMode,
 }
 
+/// The header's `D3D12_RASTERIZER_DESC2`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RasterizerDesc2 {
     pub fill_mode: crate::enumerations::FillMode,
@@ -1604,6 +1646,7 @@ pub struct RenderPassBeginningAccessClearParameters {
     pub clear_value: crate::structures::ClearValue,
 }
 
+/// The header's `D3D12_RENDER_PASS_BEGINNING_ACCESS_PRESERVE_LOCAL_PARAMETERS`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RenderPassBeginningAccessPreserveLocalParameters {
     pub additional_width: u32,
@@ -1631,6 +1674,7 @@ pub struct RenderPassEndingAccessAnonymous<'a, A: crate::Direct3D12> {
     pub preserve_local: crate::structures::RenderPassEndingAccessPreserveLocalParameters,
 }
 
+/// The header's `D3D12_RENDER_PASS_ENDING_ACCESS_PRESERVE_LOCAL_PARAMETERS`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RenderPassEndingAccessPreserveLocalParameters {
     pub additional_width: u32,
@@ -1865,6 +1909,7 @@ pub struct RootSignatureDesc1 {
     pub flags: crate::enumerations::RootSignatureFlags,
 }
 
+/// The header's `D3D12_ROOT_SIGNATURE_DESC2`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RootSignatureDesc2 {
     pub num_parameters: u32,
@@ -1897,6 +1942,7 @@ pub struct SamplerDesc {
     pub max_lod: f32,
 }
 
+/// The header's `D3D12_SAMPLER_DESC2`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SamplerDesc2 {
     pub filter: crate::enumerations::Filter,
@@ -1921,6 +1967,7 @@ pub struct SamplerDesc2Anonymous {
         [u32; crate::constants::D3D12_SAMPLER_DESC2_ANONYMOUS_E_UNION_UINTBORDERCOLOR_LENGTH],
 }
 
+/// The header's `D3D12_SAMPLE_MASK`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SampleMask {
     pub sample_mask: u32,
@@ -1949,11 +1996,13 @@ pub struct SerializedRaytracingAccelerationStructureHeader {
     pub num_bottom_level_acceleration_structure_pointers_after_header: u64,
 }
 
+/// The header's `D3D12_SET_GENERIC_PIPELINE_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SetGenericPipelineDesc {
     pub program_identifier: crate::structures::ProgramIdentifier,
 }
 
+/// The header's `D3D12_SET_PROGRAM_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SetProgramDesc {
     pub type_: crate::enumerations::ProgramType,
@@ -1968,11 +2017,13 @@ pub struct SetProgramDescAnonymous {
     pub work_graph: crate::structures::SetWorkGraphDesc,
 }
 
+/// The header's `D3D12_SET_RAYTRACING_PIPELINE_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SetRaytracingPipelineDesc {
     pub program_identifier: crate::structures::ProgramIdentifier,
 }
 
+/// The header's `D3D12_SET_WORK_GRAPH_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SetWorkGraphDesc {
     pub program_identifier: crate::structures::ProgramIdentifier,
@@ -2067,6 +2118,7 @@ pub struct ShaderInputBindDesc {
     pub u_id: u32,
 }
 
+/// The header's `D3D12_SHADER_NODE`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShaderNode {
     pub shader: Vec<u16>,
@@ -2199,6 +2251,7 @@ pub struct StaticSamplerDesc {
     pub shader_visibility: crate::enumerations::ShaderVisibility,
 }
 
+/// The header's `D3D12_STATIC_SAMPLER_DESC1`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StaticSamplerDesc1 {
     pub filter: crate::enumerations::Filter,
@@ -2366,6 +2419,7 @@ pub struct Tex2DmsArraySrv {
     pub array_size: u32,
 }
 
+/// The header's `D3D12_TEX2DMS_ARRAY_UAV`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tex2DmsArrayUav {
     pub first_array_slice: u32,
@@ -2390,6 +2444,7 @@ pub struct Tex2DmsSrv {
     pub unused_field_nothing_to_define: u32,
 }
 
+/// The header's `D3D12_TEX2DMS_UAV`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tex2DmsUav {
     pub unused_field_nothing_to_define: u32,
@@ -2530,6 +2585,7 @@ pub struct TextureCopyLocationAnonymous {
     pub subresource_index: u32,
 }
 
+/// The header's `D3D12_THREAD_LAUNCH_OVERRIDES`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThreadLaunchOverrides {
     pub local_root_arguments_table_index: Vec<u32>,
@@ -2652,6 +2708,7 @@ pub struct ViewInstancingDesc {
     pub flags: crate::enumerations::ViewInstancingFlags,
 }
 
+/// The header's `D3D12_WORK_GRAPH_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkGraphDesc {
     pub program_name: Vec<u16>,
@@ -2662,6 +2719,7 @@ pub struct WorkGraphDesc {
     pub explicitly_defined_nodes: Vec<crate::structures::Node>,
 }
 
+/// The header's `D3D12_WORK_GRAPH_MEMORY_REQUIREMENTS`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WorkGraphMemoryRequirements {
     pub min_size_in_bytes: u64,

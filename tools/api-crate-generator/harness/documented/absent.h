@@ -165,7 +165,76 @@ typedef struct ID3D11VideoContext3Vtbl {
 } ID3D11VideoContext3Vtbl;
 DEFINE_GUID(IID_ID3D11VideoContext3, 0xa9e2faa0, 0xcb39, 0x418f, 0xa0, 0xb7, 0xd8, 0xaa, 0xd4, 0xde, 0x67, 0x2e);
 
-/* The structures of an array whose length the crates name, and that no method passes. */
+/* The structures no method passes. */
+typedef struct D3DVECTOR { FLOAT x, y, z; } D3DVECTOR;
+typedef struct D3D11_AES_CTR_IV {
+    UINT64 IV;
+    UINT64 Count;
+} D3D11_AES_CTR_IV;
+typedef struct D3D11_FEATURE_DATA_DISPLAYABLE {
+    BOOL DisplayableTexture;
+    D3D11_SHARED_RESOURCE_TIER SharedResourceTier;
+} D3D11_FEATURE_DATA_DISPLAYABLE;
+typedef struct D3D11_FEATURE_DATA_VIDEO_DECODER_HISTOGRAM {
+    D3D11_VIDEO_DECODER_DESC DecoderDesc;
+    D3D11_VIDEO_DECODER_HISTOGRAM_COMPONENT_FLAGS Components;
+    UINT BinCount;
+    UINT CounterBitDepth;
+} D3D11_FEATURE_DATA_VIDEO_DECODER_HISTOGRAM;
+typedef struct D3D11_FUNCTION_DESC {
+    UINT Version;
+    LPCSTR Creator;
+    UINT Flags;
+    UINT ConstantBuffers;
+    UINT BoundResources;
+    UINT InstructionCount;
+    UINT TempRegisterCount;
+    UINT TempArrayCount;
+    UINT DefCount;
+    UINT DclCount;
+    UINT TextureNormalInstructions;
+    UINT TextureLoadInstructions;
+    UINT TextureCompInstructions;
+    UINT TextureBiasInstructions;
+    UINT TextureGradientInstructions;
+    UINT FloatInstructionCount;
+    UINT IntInstructionCount;
+    UINT UintInstructionCount;
+    UINT StaticFlowControlCount;
+    UINT DynamicFlowControlCount;
+    UINT MacroInstructionCount;
+    UINT ArrayInstructionCount;
+    UINT MovInstructionCount;
+    UINT MovcInstructionCount;
+    UINT ConversionInstructionCount;
+    UINT BitwiseInstructionCount;
+    D3D_FEATURE_LEVEL MinFeatureLevel;
+    UINT64 RequiredFeatureFlags;
+    LPCSTR Name;
+    INT FunctionParameterCount;
+    BOOL HasReturn;
+    BOOL Has10Level9VertexShader;
+    BOOL Has10Level9PixelShader;
+} D3D11_FUNCTION_DESC;
+typedef struct D3D11_LIBRARY_DESC {
+    LPCSTR Creator;
+    UINT Flags;
+    UINT FunctionCount;
+} D3D11_LIBRARY_DESC;
+typedef struct D3D11_PARAMETER_DESC {
+    LPCSTR Name;
+    LPCSTR SemanticName;
+    D3D_SHADER_VARIABLE_TYPE Type;
+    D3D_SHADER_VARIABLE_CLASS Class;
+    UINT Rows;
+    UINT Columns;
+    D3D_INTERPOLATION_MODE InterpolationMode;
+    D3D_PARAMETER_FLAGS Flags;
+    UINT FirstInRegister;
+    UINT FirstInComponent;
+    UINT FirstOutRegister;
+    UINT FirstOutComponent;
+} D3D11_PARAMETER_DESC;
 typedef struct _D3DMATRIX {
     union {
         struct { FLOAT _11, _12, _13, _14, _21, _22, _23, _24, _31, _32, _33, _34, _41, _42, _43, _44; };
@@ -183,22 +252,5 @@ typedef struct DXGI_JPEG_AC_HUFFMAN_TABLE {
 typedef struct DXGI_JPEG_QUANTIZATION_TABLE { BYTE Elements[64]; } DXGI_JPEG_QUANTIZATION_TABLE;
 /* (Declared for C++ alone, without a typedef.) */
 typedef struct D3D12_RT_FORMAT_ARRAY D3D12_RT_FORMAT_ARRAY;
-typedef struct D3D12_PROGRAM_IDENTIFIER { UINT64 OpaqueData[4]; } D3D12_PROGRAM_IDENTIFIER;
-typedef struct D3D12_SAMPLER_DESC2 {
-    D3D12_FILTER Filter;
-    D3D12_TEXTURE_ADDRESS_MODE AddressU;
-    D3D12_TEXTURE_ADDRESS_MODE AddressV;
-    D3D12_TEXTURE_ADDRESS_MODE AddressW;
-    FLOAT MipLODBias;
-    UINT MaxAnisotropy;
-    D3D12_COMPARISON_FUNC ComparisonFunc;
-    union {
-        FLOAT FloatBorderColor[4];
-        UINT UintBorderColor[4];
-    };
-    FLOAT MinLOD;
-    FLOAT MaxLOD;
-    D3D12_SAMPLER_FLAGS Flags;
-} D3D12_SAMPLER_DESC2;
 
 #endif

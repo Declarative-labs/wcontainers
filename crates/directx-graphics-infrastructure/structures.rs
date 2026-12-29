@@ -114,6 +114,7 @@ pub struct HdrMetadataHdr10 {
     pub max_frame_average_light_level: u16,
 }
 
+/// The header's `DXGI_HDR_METADATA_HDR10PLUS`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HdrMetadataHdr10plus {
     pub data: [u8; crate::constants::DXGI_HDR_METADATA_HDR10PLUS_DATA_LENGTH],
@@ -332,6 +333,7 @@ pub struct SwapChainFullscreenDesc {
     pub windowed: bool,
 }
 
+/// The header's `DXGI_GAMMA_CONTROL`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GammaControl {
     pub scale: crate::structures::Rgb,
@@ -340,6 +342,7 @@ pub struct GammaControl {
         [crate::structures::Rgb; crate::constants::DXGI_GAMMA_CONTROL_GAMMACURVE_LENGTH],
 }
 
+/// The header's `DXGI_GAMMA_CONTROL_CAPABILITIES`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GammaControlCapabilities {
     pub scale_and_offset_supported: bool,
@@ -370,6 +373,7 @@ pub struct JpegQuantizationTable {
     pub elements: [u8; crate::constants::DXGI_JPEG_QUANTIZATION_TABLE_ELEMENTS_LENGTH],
 }
 
+/// The header's `DXGI_MODE_DESC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModeDesc {
     pub width: u32,
@@ -387,6 +391,7 @@ pub struct Rational {
     pub denominator: u32,
 }
 
+/// The header's `DXGI_RGB`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rgb {
     pub red: f32,

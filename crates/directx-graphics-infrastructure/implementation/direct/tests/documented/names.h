@@ -208,6 +208,95 @@
     field(DXGI_FRAME_STATISTICS_MEDIA, SyncQPCTime) field(DXGI_FRAME_STATISTICS_MEDIA, SyncGPUTime) \
     field(DXGI_FRAME_STATISTICS_MEDIA, CompositionMode) field(DXGI_FRAME_STATISTICS_MEDIA, ApprovedPresentDuration) \
 
+#define FIELDS_DIRECTX_GRAPHICS_INFRASTRUCTURE(row) \
+    row(DXGI_ADAPTER_DESC, Description, uint16_t [128]) row(DXGI_ADAPTER_DESC, VendorId, uint32_t) row(DXGI_ADAPTER_DESC, DeviceId, uint32_t) \
+    row(DXGI_ADAPTER_DESC, SubSysId, uint32_t) row(DXGI_ADAPTER_DESC, Revision, uint32_t) row(DXGI_ADAPTER_DESC, DedicatedVideoMemory, uintptr_t) \
+    row(DXGI_ADAPTER_DESC, DedicatedSystemMemory, uintptr_t) row(DXGI_ADAPTER_DESC, SharedSystemMemory, uintptr_t) \
+    row(DXGI_ADAPTER_DESC, AdapterLuid, LUID) row(DXGI_ADAPTER_DESC1, Description, uint16_t [128]) row(DXGI_ADAPTER_DESC1, VendorId, uint32_t) \
+    row(DXGI_ADAPTER_DESC1, DeviceId, uint32_t) row(DXGI_ADAPTER_DESC1, SubSysId, uint32_t) row(DXGI_ADAPTER_DESC1, Revision, uint32_t) \
+    row(DXGI_ADAPTER_DESC1, DedicatedVideoMemory, uintptr_t) row(DXGI_ADAPTER_DESC1, DedicatedSystemMemory, uintptr_t) \
+    row(DXGI_ADAPTER_DESC1, SharedSystemMemory, uintptr_t) row(DXGI_ADAPTER_DESC1, AdapterLuid, LUID) row(DXGI_ADAPTER_DESC1, Flags, uint32_t) \
+    row(DXGI_ADAPTER_DESC2, Description, uint16_t [128]) row(DXGI_ADAPTER_DESC2, VendorId, uint32_t) row(DXGI_ADAPTER_DESC2, DeviceId, uint32_t) \
+    row(DXGI_ADAPTER_DESC2, SubSysId, uint32_t) row(DXGI_ADAPTER_DESC2, Revision, uint32_t) row(DXGI_ADAPTER_DESC2, DedicatedVideoMemory, uintptr_t) \
+    row(DXGI_ADAPTER_DESC2, DedicatedSystemMemory, uintptr_t) row(DXGI_ADAPTER_DESC2, SharedSystemMemory, uintptr_t) \
+    row(DXGI_ADAPTER_DESC2, AdapterLuid, LUID) row(DXGI_ADAPTER_DESC2, Flags, uint32_t) \
+    row(DXGI_ADAPTER_DESC2, GraphicsPreemptionGranularity, DXGI_GRAPHICS_PREEMPTION_GRANULARITY) \
+    row(DXGI_ADAPTER_DESC2, ComputePreemptionGranularity, DXGI_COMPUTE_PREEMPTION_GRANULARITY) row(DXGI_ADAPTER_DESC3, Description, uint16_t [128]) \
+    row(DXGI_ADAPTER_DESC3, VendorId, uint32_t) row(DXGI_ADAPTER_DESC3, DeviceId, uint32_t) row(DXGI_ADAPTER_DESC3, SubSysId, uint32_t) \
+    row(DXGI_ADAPTER_DESC3, Revision, uint32_t) row(DXGI_ADAPTER_DESC3, DedicatedVideoMemory, uintptr_t) \
+    row(DXGI_ADAPTER_DESC3, DedicatedSystemMemory, uintptr_t) row(DXGI_ADAPTER_DESC3, SharedSystemMemory, uintptr_t) \
+    row(DXGI_ADAPTER_DESC3, AdapterLuid, LUID) row(DXGI_ADAPTER_DESC3, Flags, DXGI_ADAPTER_FLAG3) \
+    row(DXGI_ADAPTER_DESC3, GraphicsPreemptionGranularity, DXGI_GRAPHICS_PREEMPTION_GRANULARITY) \
+    row(DXGI_ADAPTER_DESC3, ComputePreemptionGranularity, DXGI_COMPUTE_PREEMPTION_GRANULARITY) row(DXGI_DECODE_SWAP_CHAIN_DESC, Flags, uint32_t) \
+    row(DXGI_DISPLAY_COLOR_SPACE, PrimaryCoordinates, float [16]) row(DXGI_DISPLAY_COLOR_SPACE, WhitePoints, float [32]) \
+    row(DXGI_FRAME_STATISTICS, PresentCount, uint32_t) row(DXGI_FRAME_STATISTICS, PresentRefreshCount, uint32_t) \
+    row(DXGI_FRAME_STATISTICS, SyncRefreshCount, uint32_t) row(DXGI_FRAME_STATISTICS, SyncQPCTime, int64_t) \
+    row(DXGI_FRAME_STATISTICS, SyncGPUTime, int64_t) row(DXGI_FRAME_STATISTICS_MEDIA, PresentCount, uint32_t) \
+    row(DXGI_FRAME_STATISTICS_MEDIA, PresentRefreshCount, uint32_t) row(DXGI_FRAME_STATISTICS_MEDIA, SyncRefreshCount, uint32_t) \
+    row(DXGI_FRAME_STATISTICS_MEDIA, SyncQPCTime, int64_t) row(DXGI_FRAME_STATISTICS_MEDIA, SyncGPUTime, int64_t) \
+    row(DXGI_FRAME_STATISTICS_MEDIA, CompositionMode, DXGI_FRAME_PRESENTATION_MODE) \
+    row(DXGI_FRAME_STATISTICS_MEDIA, ApprovedPresentDuration, uint32_t) row(DXGI_HDR_METADATA_HDR10, RedPrimary, uint16_t [2]) \
+    row(DXGI_HDR_METADATA_HDR10, GreenPrimary, uint16_t [2]) row(DXGI_HDR_METADATA_HDR10, BluePrimary, uint16_t [2]) \
+    row(DXGI_HDR_METADATA_HDR10, WhitePoint, uint16_t [2]) row(DXGI_HDR_METADATA_HDR10, MaxMasteringLuminance, uint32_t) \
+    row(DXGI_HDR_METADATA_HDR10, MinMasteringLuminance, uint32_t) row(DXGI_HDR_METADATA_HDR10, MaxContentLightLevel, uint16_t) \
+    row(DXGI_HDR_METADATA_HDR10, MaxFrameAverageLightLevel, uint16_t) row(DXGI_HDR_METADATA_HDR10PLUS, Data, uint8_t [72]) \
+    row(DXGI_INFO_QUEUE_FILTER, AllowList, DXGI_INFO_QUEUE_FILTER_DESC) row(DXGI_INFO_QUEUE_FILTER, DenyList, DXGI_INFO_QUEUE_FILTER_DESC) \
+    row(DXGI_INFO_QUEUE_FILTER_DESC, NumCategories, uint32_t) row(DXGI_INFO_QUEUE_FILTER_DESC, pCategoryList, DXGI_INFO_QUEUE_MESSAGE_CATEGORY *) \
+    row(DXGI_INFO_QUEUE_FILTER_DESC, NumSeverities, uint32_t) row(DXGI_INFO_QUEUE_FILTER_DESC, pSeverityList, DXGI_INFO_QUEUE_MESSAGE_SEVERITY *) \
+    row(DXGI_INFO_QUEUE_FILTER_DESC, NumIDs, uint32_t) row(DXGI_INFO_QUEUE_FILTER_DESC, pIDList, int32_t *) \
+    row(DXGI_INFO_QUEUE_MESSAGE, Producer, GUID) row(DXGI_INFO_QUEUE_MESSAGE, Category, DXGI_INFO_QUEUE_MESSAGE_CATEGORY) \
+    row(DXGI_INFO_QUEUE_MESSAGE, Severity, DXGI_INFO_QUEUE_MESSAGE_SEVERITY) row(DXGI_INFO_QUEUE_MESSAGE, ID, int32_t) \
+    row(DXGI_INFO_QUEUE_MESSAGE, pDescription, uint8_t *) row(DXGI_INFO_QUEUE_MESSAGE, DescriptionByteLength, uintptr_t) \
+    row(DXGI_MAPPED_RECT, Pitch, int32_t) row(DXGI_MAPPED_RECT, pBits, uint8_t *) row(DXGI_MATRIX_3X2_F, _11, float) \
+    row(DXGI_MATRIX_3X2_F, _12, float) row(DXGI_MATRIX_3X2_F, _21, float) row(DXGI_MATRIX_3X2_F, _22, float) row(DXGI_MATRIX_3X2_F, _31, float) \
+    row(DXGI_MATRIX_3X2_F, _32, float) row(DXGI_MODE_DESC1, Width, uint32_t) row(DXGI_MODE_DESC1, Height, uint32_t) \
+    row(DXGI_MODE_DESC1, RefreshRate, DXGI_RATIONAL) row(DXGI_MODE_DESC1, Format, DXGI_FORMAT) \
+    row(DXGI_MODE_DESC1, ScanlineOrdering, DXGI_MODE_SCANLINE_ORDER) row(DXGI_MODE_DESC1, Scaling, DXGI_MODE_SCALING) \
+    row(DXGI_MODE_DESC1, Stereo, BOOL) row(DXGI_OUTDUPL_DESC, ModeDesc, DXGI_MODE_DESC) row(DXGI_OUTDUPL_DESC, Rotation, DXGI_MODE_ROTATION) \
+    row(DXGI_OUTDUPL_DESC, DesktopImageInSystemMemory, BOOL) row(DXGI_OUTDUPL_FRAME_INFO, LastPresentTime, int64_t) \
+    row(DXGI_OUTDUPL_FRAME_INFO, LastMouseUpdateTime, int64_t) row(DXGI_OUTDUPL_FRAME_INFO, AccumulatedFrames, uint32_t) \
+    row(DXGI_OUTDUPL_FRAME_INFO, RectsCoalesced, BOOL) row(DXGI_OUTDUPL_FRAME_INFO, ProtectedContentMaskedOut, BOOL) \
+    row(DXGI_OUTDUPL_FRAME_INFO, PointerPosition, DXGI_OUTDUPL_POINTER_POSITION) row(DXGI_OUTDUPL_FRAME_INFO, TotalMetadataBufferSize, uint32_t) \
+    row(DXGI_OUTDUPL_FRAME_INFO, PointerShapeBufferSize, uint32_t) row(DXGI_OUTDUPL_MOVE_RECT, SourcePoint, POINT) \
+    row(DXGI_OUTDUPL_MOVE_RECT, DestinationRect, RECT) row(DXGI_OUTDUPL_POINTER_POSITION, Position, POINT) \
+    row(DXGI_OUTDUPL_POINTER_POSITION, Visible, BOOL) row(DXGI_OUTDUPL_POINTER_SHAPE_INFO, Type, uint32_t) \
+    row(DXGI_OUTDUPL_POINTER_SHAPE_INFO, Width, uint32_t) row(DXGI_OUTDUPL_POINTER_SHAPE_INFO, Height, uint32_t) \
+    row(DXGI_OUTDUPL_POINTER_SHAPE_INFO, Pitch, uint32_t) row(DXGI_OUTDUPL_POINTER_SHAPE_INFO, HotSpot, POINT) \
+    row(DXGI_OUTPUT_DESC, DeviceName, uint16_t [32]) row(DXGI_OUTPUT_DESC, DesktopCoordinates, RECT) row(DXGI_OUTPUT_DESC, AttachedToDesktop, BOOL) \
+    row(DXGI_OUTPUT_DESC, Rotation, DXGI_MODE_ROTATION) row(DXGI_OUTPUT_DESC, Monitor, HMONITOR) row(DXGI_OUTPUT_DESC1, DeviceName, uint16_t [32]) \
+    row(DXGI_OUTPUT_DESC1, DesktopCoordinates, RECT) row(DXGI_OUTPUT_DESC1, AttachedToDesktop, BOOL) \
+    row(DXGI_OUTPUT_DESC1, Rotation, DXGI_MODE_ROTATION) row(DXGI_OUTPUT_DESC1, Monitor, HMONITOR) row(DXGI_OUTPUT_DESC1, BitsPerColor, uint32_t) \
+    row(DXGI_OUTPUT_DESC1, ColorSpace, DXGI_COLOR_SPACE_TYPE) row(DXGI_OUTPUT_DESC1, RedPrimary, float [2]) \
+    row(DXGI_OUTPUT_DESC1, GreenPrimary, float [2]) row(DXGI_OUTPUT_DESC1, BluePrimary, float [2]) row(DXGI_OUTPUT_DESC1, WhitePoint, float [2]) \
+    row(DXGI_OUTPUT_DESC1, MinLuminance, float) row(DXGI_OUTPUT_DESC1, MaxLuminance, float) row(DXGI_OUTPUT_DESC1, MaxFullFrameLuminance, float) \
+    row(DXGI_PRESENT_PARAMETERS, DirtyRectsCount, uint32_t) row(DXGI_PRESENT_PARAMETERS, pDirtyRects, RECT *) \
+    row(DXGI_PRESENT_PARAMETERS, pScrollRect, RECT *) row(DXGI_PRESENT_PARAMETERS, pScrollOffset, POINT *) \
+    row(DXGI_QUERY_VIDEO_MEMORY_INFO, Budget, uint64_t) row(DXGI_QUERY_VIDEO_MEMORY_INFO, CurrentUsage, uint64_t) \
+    row(DXGI_QUERY_VIDEO_MEMORY_INFO, AvailableForReservation, uint64_t) row(DXGI_QUERY_VIDEO_MEMORY_INFO, CurrentReservation, uint64_t) \
+    row(DXGI_RGBA, r, float) row(DXGI_RGBA, g, float) row(DXGI_RGBA, b, float) row(DXGI_RGBA, a, float) row(DXGI_SHARED_RESOURCE, Handle, HANDLE) \
+    row(DXGI_SURFACE_DESC, Width, uint32_t) row(DXGI_SURFACE_DESC, Height, uint32_t) row(DXGI_SURFACE_DESC, Format, DXGI_FORMAT) \
+    row(DXGI_SURFACE_DESC, SampleDesc, DXGI_SAMPLE_DESC) row(DXGI_SWAP_CHAIN_DESC, BufferDesc, DXGI_MODE_DESC) \
+    row(DXGI_SWAP_CHAIN_DESC, SampleDesc, DXGI_SAMPLE_DESC) row(DXGI_SWAP_CHAIN_DESC, BufferUsage, DXGI_USAGE) \
+    row(DXGI_SWAP_CHAIN_DESC, BufferCount, uint32_t) row(DXGI_SWAP_CHAIN_DESC, OutputWindow, HWND) row(DXGI_SWAP_CHAIN_DESC, Windowed, BOOL) \
+    row(DXGI_SWAP_CHAIN_DESC, SwapEffect, DXGI_SWAP_EFFECT) row(DXGI_SWAP_CHAIN_DESC, Flags, uint32_t) row(DXGI_SWAP_CHAIN_DESC1, Width, uint32_t) \
+    row(DXGI_SWAP_CHAIN_DESC1, Height, uint32_t) row(DXGI_SWAP_CHAIN_DESC1, Format, DXGI_FORMAT) row(DXGI_SWAP_CHAIN_DESC1, Stereo, BOOL) \
+    row(DXGI_SWAP_CHAIN_DESC1, SampleDesc, DXGI_SAMPLE_DESC) row(DXGI_SWAP_CHAIN_DESC1, BufferUsage, DXGI_USAGE) \
+    row(DXGI_SWAP_CHAIN_DESC1, BufferCount, uint32_t) row(DXGI_SWAP_CHAIN_DESC1, Scaling, DXGI_SCALING) \
+    row(DXGI_SWAP_CHAIN_DESC1, SwapEffect, DXGI_SWAP_EFFECT) row(DXGI_SWAP_CHAIN_DESC1, AlphaMode, DXGI_ALPHA_MODE) \
+    row(DXGI_SWAP_CHAIN_DESC1, Flags, uint32_t) row(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, RefreshRate, DXGI_RATIONAL) \
+    row(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, ScanlineOrdering, DXGI_MODE_SCANLINE_ORDER) row(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Scaling, DXGI_MODE_SCALING) \
+    row(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Windowed, BOOL) row(DXGI_GAMMA_CONTROL, Scale, DXGI_RGB) row(DXGI_GAMMA_CONTROL, Offset, DXGI_RGB) \
+    row(DXGI_GAMMA_CONTROL, GammaCurve, DXGI_RGB [1025]) row(DXGI_GAMMA_CONTROL_CAPABILITIES, ScaleAndOffsetSupported, BOOL) \
+    row(DXGI_GAMMA_CONTROL_CAPABILITIES, MaxConvertedValue, float) row(DXGI_GAMMA_CONTROL_CAPABILITIES, MinConvertedValue, float) \
+    row(DXGI_GAMMA_CONTROL_CAPABILITIES, NumGammaControlPoints, uint32_t) row(DXGI_GAMMA_CONTROL_CAPABILITIES, ControlPointPositions, float [1025]) \
+    row(DXGI_JPEG_AC_HUFFMAN_TABLE, CodeCounts, uint8_t [16]) row(DXGI_JPEG_AC_HUFFMAN_TABLE, CodeValues, uint8_t [162]) \
+    row(DXGI_JPEG_DC_HUFFMAN_TABLE, CodeCounts, uint8_t [12]) row(DXGI_JPEG_DC_HUFFMAN_TABLE, CodeValues, uint8_t [12]) \
+    row(DXGI_JPEG_QUANTIZATION_TABLE, Elements, uint8_t [64]) row(DXGI_MODE_DESC, Width, uint32_t) row(DXGI_MODE_DESC, Height, uint32_t) \
+    row(DXGI_MODE_DESC, RefreshRate, DXGI_RATIONAL) row(DXGI_MODE_DESC, Format, DXGI_FORMAT) \
+    row(DXGI_MODE_DESC, ScanlineOrdering, DXGI_MODE_SCANLINE_ORDER) row(DXGI_MODE_DESC, Scaling, DXGI_MODE_SCALING) \
+    row(DXGI_RATIONAL, Numerator, uint32_t) row(DXGI_RATIONAL, Denominator, uint32_t) row(DXGI_RGB, Red, float) row(DXGI_RGB, Green, float) \
+    row(DXGI_RGB, Blue, float) row(DXGI_SAMPLE_DESC, Count, uint32_t) row(DXGI_SAMPLE_DESC, Quality, uint32_t) \
+
 #define LENGTHS_DIRECTX_GRAPHICS_INFRASTRUCTURE(row) \
     row("DXGI_ADAPTER_DESC1::Description", DXGI_ADAPTER_DESC1, Description, uint16_t) \
     row("DXGI_ADAPTER_DESC2::Description", DXGI_ADAPTER_DESC2, Description, uint16_t) \

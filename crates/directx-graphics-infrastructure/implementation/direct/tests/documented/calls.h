@@ -418,7 +418,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDebug_ReportLiveObjects(void *This
     int32_t answer = ((const IDXGIDebugVtbl *)of_the_glue(This))->ReportLiveObjects(This, apiid, flags);
     handing_out("IDXGIDebug::ReportLiveObjects");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -431,7 +433,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_PresentBuffer(void
     int32_t answer = ((const IDXGIDecodeSwapChainVtbl *)of_the_glue(This))->PresentBuffer(This, BufferToPresent, SyncInterval, Flags);
     handing_out("IDXGIDecodeSwapChain::PresentBuffer");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -442,7 +446,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_SetSourceRect(void
     int32_t answer = ((const IDXGIDecodeSwapChainVtbl *)of_the_glue(This))->SetSourceRect(This, pRect);
     handing_out("IDXGIDecodeSwapChain::SetSourceRect");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -453,7 +459,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_SetTargetRect(void
     int32_t answer = ((const IDXGIDecodeSwapChainVtbl *)of_the_glue(This))->SetTargetRect(This, pRect);
     handing_out("IDXGIDecodeSwapChain::SetTargetRect");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -465,17 +473,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_SetDestSize(void *
     int32_t answer = ((const IDXGIDecodeSwapChainVtbl *)of_the_glue(This))->SetDestSize(This, Width, Height);
     handing_out("IDXGIDecodeSwapChain::SetDestSize");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_GetSourceRect(void *This, void * pRect) {
     giving("IDXGIDecodeSwapChain::GetSourceRect");
     VALUE("This", note_object(This));
+    ROOM("pRect", pRect, 1);
     int32_t answer = ((const IDXGIDecodeSwapChainVtbl *)of_the_glue(This))->GetSourceRect(This, pRect);
     handing_out("IDXGIDecodeSwapChain::GetSourceRect");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pRect", pRect, read_RECT(&((const RECT *)pRect)[0]));
     return answer;
 }
@@ -483,10 +496,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_GetSourceRect(void
 static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_GetTargetRect(void *This, void * pRect) {
     giving("IDXGIDecodeSwapChain::GetTargetRect");
     VALUE("This", note_object(This));
+    ROOM("pRect", pRect, 1);
     int32_t answer = ((const IDXGIDecodeSwapChainVtbl *)of_the_glue(This))->GetTargetRect(This, pRect);
     handing_out("IDXGIDecodeSwapChain::GetTargetRect");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pRect", pRect, read_RECT(&((const RECT *)pRect)[0]));
     return answer;
 }
@@ -494,10 +510,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_GetTargetRect(void
 static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_GetDestSize(void *This, void * pWidth, void * pHeight) {
     giving("IDXGIDecodeSwapChain::GetDestSize");
     VALUE("This", note_object(This));
+    ROOM("pWidth", pWidth, 1);
+    ROOM("pHeight", pHeight, 1);
     int32_t answer = ((const IDXGIDecodeSwapChainVtbl *)of_the_glue(This))->GetDestSize(This, pWidth, pHeight);
     handing_out("IDXGIDecodeSwapChain::GetDestSize");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pWidth", pWidth, note_unsigned(((const uint32_t *)pWidth)[0]));
     ONE("pHeight", pHeight, note_unsigned(((const uint32_t *)pHeight)[0]));
     return answer;
@@ -510,7 +530,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDecodeSwapChain_SetColorSpace(void
     int32_t answer = ((const IDXGIDecodeSwapChainVtbl *)of_the_glue(This))->SetColorSpace(This, ColorSpace);
     handing_out("IDXGIDecodeSwapChain::SetColorSpace");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -547,10 +569,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactoryMedia_CreateSwapChainForCom
     VALUE("hSurface", note_unsigned((uintptr_t)hSurface));
     ONE("pDesc", pDesc, read_DXGI_SWAP_CHAIN_DESC1(&((const DXGI_SWAP_CHAIN_DESC1 *)pDesc)[0]));
     VALUE("pRestrictToOutput", note_object(pRestrictToOutput));
+    ROOM("ppSwapChain", ppSwapChain, 1);
     int32_t answer = ((const IDXGIFactoryMediaVtbl *)of_the_glue(This))->CreateSwapChainForCompositionSurfaceHandle(This, pDevice, hSurface, pDesc, pRestrictToOutput, ppSwapChain);
     handing_out("IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
+        return answer;
+    }
     ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
     ADOPT(ppSwapChain, 1, &IID_IDXGISwapChain1);
     return answer;
@@ -564,10 +590,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactoryMedia_CreateDecodeSwapChain
     ONE("pDesc", pDesc, read_DXGI_DECODE_SWAP_CHAIN_DESC(&((const DXGI_DECODE_SWAP_CHAIN_DESC *)pDesc)[0]));
     VALUE("pYuvDecodeBuffers", note_object(pYuvDecodeBuffers));
     VALUE("pRestrictToOutput", note_object(pRestrictToOutput));
+    ROOM("ppSwapChain", ppSwapChain, 1);
     int32_t answer = ((const IDXGIFactoryMediaVtbl *)of_the_glue(This))->CreateDecodeSwapChainForCompositionSurfaceHandle(This, pDevice, hSurface, pDesc, pYuvDecodeBuffers, pRestrictToOutput, ppSwapChain);
     handing_out("IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
+        return answer;
+    }
     ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
     ADOPT(ppSwapChain, 1, &IID_IDXGIDecodeSwapChain);
     return answer;
@@ -581,7 +611,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_SetMessageCountLimit(voi
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->SetMessageCountLimit(This, Producer, MessageCountLimit);
     handing_out("IDXGIInfoQueue::SetMessageCountLimit");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -603,7 +635,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_GetMessage(void *This, G
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->GetMessage(This, Producer, MessageIndex, pMessage, pMessageByteLength);
     handing_out("IDXGIInfoQueue::GetMessage");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pMessage", pMessage, COUNT_AT(pMessageByteLength), note_unsigned(((const uint8_t *)pMessage)[at]));
     ONE("pMessageByteLength", pMessageByteLength, note_unsigned(((const uintptr_t *)pMessageByteLength)[0]));
     return answer;
@@ -677,7 +711,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_AddStorageFilterEntries(
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->AddStorageFilterEntries(This, Producer, pFilter);
     handing_out("IDXGIInfoQueue::AddStorageFilterEntries");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -690,7 +726,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_GetStorageFilter(void *T
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->GetStorageFilter(This, Producer, pFilter, pFilterByteLength);
     handing_out("IDXGIInfoQueue::GetStorageFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), note_unsigned(((const uint8_t *)pFilter)[at]));
     ONE("pFilterByteLength", pFilterByteLength, note_unsigned(((const uintptr_t *)pFilterByteLength)[0]));
     return answer;
@@ -711,7 +749,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_PushEmptyStorageFilter(v
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->PushEmptyStorageFilter(This, Producer);
     handing_out("IDXGIInfoQueue::PushEmptyStorageFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -722,7 +762,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_PushDenyAllStorageFilter
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->PushDenyAllStorageFilter(This, Producer);
     handing_out("IDXGIInfoQueue::PushDenyAllStorageFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -733,7 +775,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_PushCopyOfStorageFilter(
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->PushCopyOfStorageFilter(This, Producer);
     handing_out("IDXGIInfoQueue::PushCopyOfStorageFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -745,7 +789,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_PushStorageFilter(void *
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->PushStorageFilter(This, Producer, pFilter);
     handing_out("IDXGIInfoQueue::PushStorageFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -775,7 +821,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_AddRetrievalFilterEntrie
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->AddRetrievalFilterEntries(This, Producer, pFilter);
     handing_out("IDXGIInfoQueue::AddRetrievalFilterEntries");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -788,7 +836,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_GetRetrievalFilter(void 
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->GetRetrievalFilter(This, Producer, pFilter, pFilterByteLength);
     handing_out("IDXGIInfoQueue::GetRetrievalFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), note_unsigned(((const uint8_t *)pFilter)[at]));
     ONE("pFilterByteLength", pFilterByteLength, note_unsigned(((const uintptr_t *)pFilterByteLength)[0]));
     return answer;
@@ -809,7 +859,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_PushEmptyRetrievalFilter
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->PushEmptyRetrievalFilter(This, Producer);
     handing_out("IDXGIInfoQueue::PushEmptyRetrievalFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -820,7 +872,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_PushDenyAllRetrievalFilt
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->PushDenyAllRetrievalFilter(This, Producer);
     handing_out("IDXGIInfoQueue::PushDenyAllRetrievalFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -831,7 +885,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_PushCopyOfRetrievalFilte
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->PushCopyOfRetrievalFilter(This, Producer);
     handing_out("IDXGIInfoQueue::PushCopyOfRetrievalFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -843,7 +899,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_PushRetrievalFilter(void
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->PushRetrievalFilter(This, Producer, pFilter);
     handing_out("IDXGIInfoQueue::PushRetrievalFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -876,7 +934,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_AddMessage(void *This, G
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->AddMessage(This, Producer, Category, Severity, ID, pDescription);
     handing_out("IDXGIInfoQueue::AddMessage");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -888,7 +948,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_AddApplicationMessage(vo
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->AddApplicationMessage(This, Severity, pDescription);
     handing_out("IDXGIInfoQueue::AddApplicationMessage");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -901,7 +963,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_SetBreakOnCategory(void 
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->SetBreakOnCategory(This, Producer, Category, bEnable);
     handing_out("IDXGIInfoQueue::SetBreakOnCategory");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -914,7 +978,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_SetBreakOnSeverity(void 
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->SetBreakOnSeverity(This, Producer, Severity, bEnable);
     handing_out("IDXGIInfoQueue::SetBreakOnSeverity");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -927,7 +993,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_SetBreakOnID(void *This,
     int32_t answer = ((const IDXGIInfoQueueVtbl *)of_the_glue(This))->SetBreakOnID(This, Producer, ID, bEnable);
     handing_out("IDXGIInfoQueue::SetBreakOnID");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -992,7 +1060,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIObject_SetPrivateData(void *This, 
     int32_t answer = ((const IDXGIObjectVtbl *)of_the_glue(This))->SetPrivateData(This, Name, DataSize, pData);
     handing_out("IDXGIObject::SetPrivateData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1004,7 +1074,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIObject_SetPrivateDataInterface(voi
     int32_t answer = ((const IDXGIObjectVtbl *)of_the_glue(This))->SetPrivateDataInterface(This, Name, pUnknown);
     handing_out("IDXGIObject::SetPrivateDataInterface");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1017,7 +1089,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIObject_GetPrivateData(void *This, 
     int32_t answer = ((const IDXGIObjectVtbl *)of_the_glue(This))->GetPrivateData(This, Name, pDataSize, pData);
     handing_out("IDXGIObject::GetPrivateData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDataSize", pDataSize, note_unsigned(((const uint32_t *)pDataSize)[0]));
     EACH("pData", pData, COUNT_AT(pDataSize), note_unsigned(((const uint8_t *)pData)[at]));
     return answer;
@@ -1027,10 +1101,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIObject_GetParent(void *This, void 
     giving("IDXGIObject::GetParent");
     VALUE("This", note_object(This));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppParent", ppParent, 1);
     int32_t answer = ((const IDXGIObjectVtbl *)of_the_glue(This))->GetParent(This, riid, ppParent);
     handing_out("IDXGIObject::GetParent");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppParent", ppParent, note_object(((void *const *)ppParent)[0]));
+        return answer;
+    }
     ONE("ppParent", ppParent, note_object(((void *const *)ppParent)[0]));
     ADOPT(ppParent, 1, riid);
     return answer;
@@ -1039,10 +1117,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIObject_GetParent(void *This, void 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChainMedia_GetFrameStatisticsMedia(void *This, void * pStats) {
     giving("IDXGISwapChainMedia::GetFrameStatisticsMedia");
     VALUE("This", note_object(This));
+    ROOM("pStats", pStats, 1);
     int32_t answer = ((const IDXGISwapChainMediaVtbl *)of_the_glue(This))->GetFrameStatisticsMedia(This, pStats);
     handing_out("IDXGISwapChainMedia::GetFrameStatisticsMedia");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pStats", pStats, read_DXGI_FRAME_STATISTICS_MEDIA(&((const DXGI_FRAME_STATISTICS_MEDIA *)pStats)[0]));
     return answer;
 }
@@ -1054,7 +1135,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChainMedia_SetPresentDuration(
     int32_t answer = ((const IDXGISwapChainMediaVtbl *)of_the_glue(This))->SetPresentDuration(This, Duration);
     handing_out("IDXGISwapChainMedia::SetPresentDuration");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1062,10 +1145,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChainMedia_CheckPresentDuratio
     giving("IDXGISwapChainMedia::CheckPresentDurationSupport");
     VALUE("This", note_object(This));
     VALUE("DesiredPresentDuration", note_unsigned(DesiredPresentDuration));
+    ROOM("pClosestSmallerPresentDuration", pClosestSmallerPresentDuration, 1);
+    ROOM("pClosestLargerPresentDuration", pClosestLargerPresentDuration, 1);
     int32_t answer = ((const IDXGISwapChainMediaVtbl *)of_the_glue(This))->CheckPresentDurationSupport(This, DesiredPresentDuration, pClosestSmallerPresentDuration, pClosestLargerPresentDuration);
     handing_out("IDXGISwapChainMedia::CheckPresentDurationSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pClosestSmallerPresentDuration", pClosestSmallerPresentDuration, note_unsigned(((const uint32_t *)pClosestSmallerPresentDuration)[0]));
     ONE("pClosestLargerPresentDuration", pClosestLargerPresentDuration, note_unsigned(((const uint32_t *)pClosestLargerPresentDuration)[0]));
     return answer;
@@ -1089,10 +1176,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIAdapter_EnumOutputs(void *This, ui
     giving("IDXGIAdapter::EnumOutputs");
     VALUE("This", note_object(This));
     VALUE("Output", note_unsigned(Output));
+    ROOM("ppOutput", ppOutput, 1);
     int32_t answer = ((const IDXGIAdapterVtbl *)of_the_glue(This))->EnumOutputs(This, Output, ppOutput);
     handing_out("IDXGIAdapter::EnumOutputs");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppOutput", ppOutput, note_object(((void *const *)ppOutput)[0]));
+        return answer;
+    }
     ONE("ppOutput", ppOutput, note_object(((void *const *)ppOutput)[0]));
     ADOPT(ppOutput, 1, &IID_IDXGIOutput);
     return answer;
@@ -1101,10 +1192,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIAdapter_EnumOutputs(void *This, ui
 static int32_t STDMETHODCALLTYPE between_IDXGIAdapter_GetDesc(void *This, void * pDesc) {
     giving("IDXGIAdapter::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGIAdapterVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("IDXGIAdapter::GetDesc");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_ADAPTER_DESC(&((const DXGI_ADAPTER_DESC *)pDesc)[0]));
     return answer;
 }
@@ -1113,10 +1207,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIAdapter_CheckInterfaceSupport(void
     giving("IDXGIAdapter::CheckInterfaceSupport");
     VALUE("This", note_object(This));
     ONE("InterfaceName", InterfaceName, note_id(&((const GUID *)InterfaceName)[0]));
+    ROOM("pUMDVersion", pUMDVersion, 1);
     int32_t answer = ((const IDXGIAdapterVtbl *)of_the_glue(This))->CheckInterfaceSupport(This, InterfaceName, pUMDVersion);
     handing_out("IDXGIAdapter::CheckInterfaceSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pUMDVersion", pUMDVersion, note_signed(((const int64_t *)pUMDVersion)[0]));
     return answer;
 }
@@ -1147,10 +1244,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDebug1_IsLeakTrackingEnabledForThr
 static int32_t STDMETHODCALLTYPE between_IDXGIDevice_GetAdapter(void *This, void * pAdapter) {
     giving("IDXGIDevice::GetAdapter");
     VALUE("This", note_object(This));
+    ROOM("pAdapter", pAdapter, 1);
     int32_t answer = ((const IDXGIDeviceVtbl *)of_the_glue(This))->GetAdapter(This, pAdapter);
     handing_out("IDXGIDevice::GetAdapter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("pAdapter", pAdapter, note_object(((void *const *)pAdapter)[0]));
+        return answer;
+    }
     ONE("pAdapter", pAdapter, note_object(((void *const *)pAdapter)[0]));
     ADOPT(pAdapter, 1, &IID_IDXGIAdapter);
     return answer;
@@ -1167,7 +1268,10 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDevice_CreateSurface(void *This, v
     int32_t answer = ((const IDXGIDeviceVtbl *)of_the_glue(This))->CreateSurface(This, pDesc, NumSurfaces, Usage, pSharedResource, ppSurface);
     handing_out("IDXGIDevice::CreateSurface");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        EACH("ppSurface", ppSurface, NumSurfaces, note_object(((void *const *)ppSurface)[at]));
+        return answer;
+    }
     EACH("ppSurface", ppSurface, NumSurfaces, note_object(((void *const *)ppSurface)[at]));
     ADOPT(ppSurface, NumSurfaces, &IID_IDXGISurface);
     return answer;
@@ -1182,7 +1286,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDevice_QueryResourceResidency(void
     int32_t answer = ((const IDXGIDeviceVtbl *)of_the_glue(This))->QueryResourceResidency(This, ppResources, pResidencyStatus, NumResources);
     handing_out("IDXGIDevice::QueryResourceResidency");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pResidencyStatus", pResidencyStatus, NumResources, note_signed(((const int32_t *)pResidencyStatus)[at]));
     return answer;
 }
@@ -1194,17 +1300,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDevice_SetGPUThreadPriority(void *
     int32_t answer = ((const IDXGIDeviceVtbl *)of_the_glue(This))->SetGPUThreadPriority(This, Priority);
     handing_out("IDXGIDevice::SetGPUThreadPriority");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGIDevice_GetGPUThreadPriority(void *This, void * pPriority) {
     giving("IDXGIDevice::GetGPUThreadPriority");
     VALUE("This", note_object(This));
+    ROOM("pPriority", pPriority, 1);
     int32_t answer = ((const IDXGIDeviceVtbl *)of_the_glue(This))->GetGPUThreadPriority(This, pPriority);
     handing_out("IDXGIDevice::GetGPUThreadPriority");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pPriority", pPriority, note_signed(((const int32_t *)pPriority)[0]));
     return answer;
 }
@@ -1213,10 +1324,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDeviceSubObject_GetDevice(void *Th
     giving("IDXGIDeviceSubObject::GetDevice");
     VALUE("This", note_object(This));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppDevice", ppDevice, 1);
     int32_t answer = ((const IDXGIDeviceSubObjectVtbl *)of_the_glue(This))->GetDevice(This, riid, ppDevice);
     handing_out("IDXGIDeviceSubObject::GetDevice");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDevice", ppDevice, note_object(((void *const *)ppDevice)[0]));
+        return answer;
+    }
     ONE("ppDevice", ppDevice, note_object(((void *const *)ppDevice)[0]));
     ADOPT(ppDevice, 1, riid);
     return answer;
@@ -1226,10 +1341,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory_EnumAdapters(void *This, u
     giving("IDXGIFactory::EnumAdapters");
     VALUE("This", note_object(This));
     VALUE("Adapter", note_unsigned(Adapter));
+    ROOM("ppAdapter", ppAdapter, 1);
     int32_t answer = ((const IDXGIFactoryVtbl *)of_the_glue(This))->EnumAdapters(This, Adapter, ppAdapter);
     handing_out("IDXGIFactory::EnumAdapters");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppAdapter", ppAdapter, note_object(((void *const *)ppAdapter)[0]));
+        return answer;
+    }
     ONE("ppAdapter", ppAdapter, note_object(((void *const *)ppAdapter)[0]));
     ADOPT(ppAdapter, 1, &IID_IDXGIAdapter);
     return answer;
@@ -1243,17 +1362,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory_MakeWindowAssociation(void
     int32_t answer = ((const IDXGIFactoryVtbl *)of_the_glue(This))->MakeWindowAssociation(This, WindowHandle, Flags);
     handing_out("IDXGIFactory::MakeWindowAssociation");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGIFactory_GetWindowAssociation(void *This, void * pWindowHandle) {
     giving("IDXGIFactory::GetWindowAssociation");
     VALUE("This", note_object(This));
+    ROOM("pWindowHandle", pWindowHandle, 1);
     int32_t answer = ((const IDXGIFactoryVtbl *)of_the_glue(This))->GetWindowAssociation(This, pWindowHandle);
     handing_out("IDXGIFactory::GetWindowAssociation");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pWindowHandle", pWindowHandle, note_unsigned((uintptr_t)((void *const *)pWindowHandle)[0]));
     return answer;
 }
@@ -1263,10 +1387,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory_CreateSwapChain(void *This
     VALUE("This", note_object(This));
     VALUE("pDevice", note_object(pDevice));
     ONE("pDesc", pDesc, read_DXGI_SWAP_CHAIN_DESC(&((const DXGI_SWAP_CHAIN_DESC *)pDesc)[0]));
+    ROOM("ppSwapChain", ppSwapChain, 1);
     int32_t answer = ((const IDXGIFactoryVtbl *)of_the_glue(This))->CreateSwapChain(This, pDevice, pDesc, ppSwapChain);
     handing_out("IDXGIFactory::CreateSwapChain");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
+        return answer;
+    }
     ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
     ADOPT(ppSwapChain, 1, &IID_IDXGISwapChain);
     return answer;
@@ -1276,10 +1404,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory_CreateSoftwareAdapter(void
     giving("IDXGIFactory::CreateSoftwareAdapter");
     VALUE("This", note_object(This));
     VALUE("Module", note_unsigned((uintptr_t)Module));
+    ROOM("ppAdapter", ppAdapter, 1);
     int32_t answer = ((const IDXGIFactoryVtbl *)of_the_glue(This))->CreateSoftwareAdapter(This, Module, ppAdapter);
     handing_out("IDXGIFactory::CreateSoftwareAdapter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppAdapter", ppAdapter, note_object(((void *const *)ppAdapter)[0]));
+        return answer;
+    }
     ONE("ppAdapter", ppAdapter, note_object(((void *const *)ppAdapter)[0]));
     ADOPT(ppAdapter, 1, &IID_IDXGIAdapter);
     return answer;
@@ -1288,10 +1420,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory_CreateSoftwareAdapter(void
 static int32_t STDMETHODCALLTYPE between_IDXGIOutput_GetDesc(void *This, void * pDesc) {
     giving("IDXGIOutput::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("IDXGIOutput::GetDesc");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_OUTPUT_DESC(&((const DXGI_OUTPUT_DESC *)pDesc)[0]));
     return answer;
 }
@@ -1306,7 +1441,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput_GetDisplayModeList(void *Th
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->GetDisplayModeList(This, EnumFormat, Flags, pNumModes, pDesc);
     handing_out("IDXGIOutput::GetDisplayModeList");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pNumModes", pNumModes, note_unsigned(((const uint32_t *)pNumModes)[0]));
     EACH("pDesc", pDesc, COUNT_AT(pNumModes), read_DXGI_MODE_DESC(&((const DXGI_MODE_DESC *)pDesc)[at]));
     return answer;
@@ -1316,11 +1453,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput_FindClosestMatchingMode(voi
     giving("IDXGIOutput::FindClosestMatchingMode");
     VALUE("This", note_object(This));
     ONE("pModeToMatch", pModeToMatch, read_DXGI_MODE_DESC(&((const DXGI_MODE_DESC *)pModeToMatch)[0]));
+    ROOM("pClosestMatch", pClosestMatch, 1);
     VALUE("pConcernedDevice", note_object(pConcernedDevice));
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->FindClosestMatchingMode(This, pModeToMatch, pClosestMatch, pConcernedDevice);
     handing_out("IDXGIOutput::FindClosestMatchingMode");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pClosestMatch", pClosestMatch, read_DXGI_MODE_DESC(&((const DXGI_MODE_DESC *)pClosestMatch)[0]));
     return answer;
 }
@@ -1331,7 +1471,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput_WaitForVBlank(void *This) {
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->WaitForVBlank(This);
     handing_out("IDXGIOutput::WaitForVBlank");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1343,7 +1485,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput_TakeOwnership(void *This, v
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->TakeOwnership(This, pDevice, Exclusive);
     handing_out("IDXGIOutput::TakeOwnership");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1357,10 +1501,13 @@ static void STDMETHODCALLTYPE between_IDXGIOutput_ReleaseOwnership(void *This) {
 static int32_t STDMETHODCALLTYPE between_IDXGIOutput_GetGammaControlCapabilities(void *This, void * pGammaCaps) {
     giving("IDXGIOutput::GetGammaControlCapabilities");
     VALUE("This", note_object(This));
+    ROOM("pGammaCaps", pGammaCaps, 1);
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->GetGammaControlCapabilities(This, pGammaCaps);
     handing_out("IDXGIOutput::GetGammaControlCapabilities");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pGammaCaps", pGammaCaps, read_DXGI_GAMMA_CONTROL_CAPABILITIES(&((const DXGI_GAMMA_CONTROL_CAPABILITIES *)pGammaCaps)[0]));
     return answer;
 }
@@ -1372,17 +1519,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput_SetGammaControl(void *This,
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->SetGammaControl(This, pArray);
     handing_out("IDXGIOutput::SetGammaControl");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGIOutput_GetGammaControl(void *This, void * pArray) {
     giving("IDXGIOutput::GetGammaControl");
     VALUE("This", note_object(This));
+    ROOM("pArray", pArray, 1);
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->GetGammaControl(This, pArray);
     handing_out("IDXGIOutput::GetGammaControl");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pArray", pArray, read_DXGI_GAMMA_CONTROL(&((const DXGI_GAMMA_CONTROL *)pArray)[0]));
     return answer;
 }
@@ -1394,7 +1546,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput_SetDisplaySurface(void *Thi
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->SetDisplaySurface(This, pScanoutSurface);
     handing_out("IDXGIOutput::SetDisplaySurface");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1405,17 +1559,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput_GetDisplaySurfaceData(void 
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->GetDisplaySurfaceData(This, pDestination);
     handing_out("IDXGIOutput::GetDisplaySurfaceData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGIOutput_GetFrameStatistics(void *This, void * pStats) {
     giving("IDXGIOutput::GetFrameStatistics");
     VALUE("This", note_object(This));
+    ROOM("pStats", pStats, 1);
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->GetFrameStatistics(This, pStats);
     handing_out("IDXGIOutput::GetFrameStatistics");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pStats", pStats, read_DXGI_FRAME_STATISTICS(&((const DXGI_FRAME_STATISTICS *)pStats)[0]));
     return answer;
 }
@@ -1423,6 +1582,7 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput_GetFrameStatistics(void *Th
 static void STDMETHODCALLTYPE between_IDXGIOutputDuplication_GetDesc(void *This, void * pDesc) {
     giving("IDXGIOutputDuplication::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const IDXGIOutputDuplicationVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("IDXGIOutputDuplication::GetDesc");
     ONE("pDesc", pDesc, read_DXGI_OUTDUPL_DESC(&((const DXGI_OUTDUPL_DESC *)pDesc)[0]));
@@ -1432,10 +1592,15 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_AcquireNextFrame
     giving("IDXGIOutputDuplication::AcquireNextFrame");
     VALUE("This", note_object(This));
     VALUE("TimeoutInMilliseconds", note_unsigned(TimeoutInMilliseconds));
+    ROOM("pFrameInfo", pFrameInfo, 1);
+    ROOM("ppDesktopResource", ppDesktopResource, 1);
     int32_t answer = ((const IDXGIOutputDuplicationVtbl *)of_the_glue(This))->AcquireNextFrame(This, TimeoutInMilliseconds, pFrameInfo, ppDesktopResource);
     handing_out("IDXGIOutputDuplication::AcquireNextFrame");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDesktopResource", ppDesktopResource, note_object(((void *const *)ppDesktopResource)[0]));
+        return answer;
+    }
     ONE("pFrameInfo", pFrameInfo, read_DXGI_OUTDUPL_FRAME_INFO(&((const DXGI_OUTDUPL_FRAME_INFO *)pFrameInfo)[0]));
     ONE("ppDesktopResource", ppDesktopResource, note_object(((void *const *)ppDesktopResource)[0]));
     ADOPT(ppDesktopResource, 1, &IID_IDXGIResource);
@@ -1447,10 +1612,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_GetFrameDirtyRec
     VALUE("This", note_object(This));
     VALUE("DirtyRectsBufferSize", note_unsigned(DirtyRectsBufferSize));
     ROOM("pDirtyRectsBuffer", pDirtyRectsBuffer, DirtyRectsBufferSize);
+    ROOM("pDirtyRectsBufferSizeRequired", pDirtyRectsBufferSizeRequired, 1);
     int32_t answer = ((const IDXGIOutputDuplicationVtbl *)of_the_glue(This))->GetFrameDirtyRects(This, DirtyRectsBufferSize, pDirtyRectsBuffer, pDirtyRectsBufferSizeRequired);
     handing_out("IDXGIOutputDuplication::GetFrameDirtyRects");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pDirtyRectsBuffer", pDirtyRectsBuffer, DirtyRectsBufferSize, note_unsigned(((const uint8_t *)pDirtyRectsBuffer)[at]));
     ONE("pDirtyRectsBufferSizeRequired", pDirtyRectsBufferSizeRequired, note_unsigned(((const uint32_t *)pDirtyRectsBufferSizeRequired)[0]));
     return answer;
@@ -1461,10 +1629,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_GetFrameMoveRect
     VALUE("This", note_object(This));
     VALUE("MoveRectsBufferSize", note_unsigned(MoveRectsBufferSize));
     ROOM("pMoveRectBuffer", pMoveRectBuffer, MoveRectsBufferSize);
+    ROOM("pMoveRectsBufferSizeRequired", pMoveRectsBufferSizeRequired, 1);
     int32_t answer = ((const IDXGIOutputDuplicationVtbl *)of_the_glue(This))->GetFrameMoveRects(This, MoveRectsBufferSize, pMoveRectBuffer, pMoveRectsBufferSizeRequired);
     handing_out("IDXGIOutputDuplication::GetFrameMoveRects");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pMoveRectBuffer", pMoveRectBuffer, MoveRectsBufferSize, note_unsigned(((const uint8_t *)pMoveRectBuffer)[at]));
     ONE("pMoveRectsBufferSizeRequired", pMoveRectsBufferSizeRequired, note_unsigned(((const uint32_t *)pMoveRectsBufferSizeRequired)[0]));
     return answer;
@@ -1475,10 +1646,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_GetFramePointerS
     VALUE("This", note_object(This));
     VALUE("PointerShapeBufferSize", note_unsigned(PointerShapeBufferSize));
     ROOM("pPointerShapeBuffer", pPointerShapeBuffer, PointerShapeBufferSize);
+    ROOM("pPointerShapeBufferSizeRequired", pPointerShapeBufferSizeRequired, 1);
+    ROOM("pPointerShapeInfo", pPointerShapeInfo, 1);
     int32_t answer = ((const IDXGIOutputDuplicationVtbl *)of_the_glue(This))->GetFramePointerShape(This, PointerShapeBufferSize, pPointerShapeBuffer, pPointerShapeBufferSizeRequired, pPointerShapeInfo);
     handing_out("IDXGIOutputDuplication::GetFramePointerShape");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pPointerShapeBuffer", pPointerShapeBuffer, PointerShapeBufferSize, note_unsigned(((const uint8_t *)pPointerShapeBuffer)[at]));
     ONE("pPointerShapeBufferSizeRequired", pPointerShapeBufferSizeRequired, note_unsigned(((const uint32_t *)pPointerShapeBufferSizeRequired)[0]));
     ONE("pPointerShapeInfo", pPointerShapeInfo, read_DXGI_OUTDUPL_POINTER_SHAPE_INFO(&((const DXGI_OUTDUPL_POINTER_SHAPE_INFO *)pPointerShapeInfo)[0]));
@@ -1488,10 +1663,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_GetFramePointerS
 static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_MapDesktopSurface(void *This, void * pLockedRect) {
     giving("IDXGIOutputDuplication::MapDesktopSurface");
     VALUE("This", note_object(This));
+    ROOM("pLockedRect", pLockedRect, 1);
     int32_t answer = ((const IDXGIOutputDuplicationVtbl *)of_the_glue(This))->MapDesktopSurface(This, pLockedRect);
     handing_out("IDXGIOutputDuplication::MapDesktopSurface");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pLockedRect", pLockedRect, read_DXGI_MAPPED_RECT(&((const DXGI_MAPPED_RECT *)pLockedRect)[0]));
     return answer;
 }
@@ -1502,7 +1680,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_UnMapDesktopSurf
     int32_t answer = ((const IDXGIOutputDuplicationVtbl *)of_the_glue(This))->UnMapDesktopSurface(This);
     handing_out("IDXGIOutputDuplication::UnMapDesktopSurface");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1512,17 +1692,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_ReleaseFrame(voi
     int32_t answer = ((const IDXGIOutputDuplicationVtbl *)of_the_glue(This))->ReleaseFrame(This);
     handing_out("IDXGIOutputDuplication::ReleaseFrame");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGIAdapter1_GetDesc1(void *This, void * pDesc) {
     giving("IDXGIAdapter1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGIAdapter1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc);
     handing_out("IDXGIAdapter1::GetDesc1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_ADAPTER_DESC1(&((const DXGI_ADAPTER_DESC1 *)pDesc)[0]));
     return answer;
 }
@@ -1534,17 +1719,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDevice1_SetMaximumFrameLatency(voi
     int32_t answer = ((const IDXGIDevice1Vtbl *)of_the_glue(This))->SetMaximumFrameLatency(This, MaxLatency);
     handing_out("IDXGIDevice1::SetMaximumFrameLatency");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGIDevice1_GetMaximumFrameLatency(void *This, void * pMaxLatency) {
     giving("IDXGIDevice1::GetMaximumFrameLatency");
     VALUE("This", note_object(This));
+    ROOM("pMaxLatency", pMaxLatency, 1);
     int32_t answer = ((const IDXGIDevice1Vtbl *)of_the_glue(This))->GetMaximumFrameLatency(This, pMaxLatency);
     handing_out("IDXGIDevice1::GetMaximumFrameLatency");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pMaxLatency", pMaxLatency, note_unsigned(((const uint32_t *)pMaxLatency)[0]));
     return answer;
 }
@@ -1553,10 +1743,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory1_EnumAdapters1(void *This,
     giving("IDXGIFactory1::EnumAdapters1");
     VALUE("This", note_object(This));
     VALUE("Adapter", note_unsigned(Adapter));
+    ROOM("ppAdapter", ppAdapter, 1);
     int32_t answer = ((const IDXGIFactory1Vtbl *)of_the_glue(This))->EnumAdapters1(This, Adapter, ppAdapter);
     handing_out("IDXGIFactory1::EnumAdapters1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppAdapter", ppAdapter, note_object(((void *const *)ppAdapter)[0]));
+        return answer;
+    }
     ONE("ppAdapter", ppAdapter, note_object(((void *const *)ppAdapter)[0]));
     ADOPT(ppAdapter, 1, &IID_IDXGIAdapter1);
     return answer;
@@ -1579,7 +1773,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIKeyedMutex_AcquireSync(void *This,
     int32_t answer = ((const IDXGIKeyedMutexVtbl *)of_the_glue(This))->AcquireSync(This, Key, dwMilliseconds);
     handing_out("IDXGIKeyedMutex::AcquireSync");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1590,7 +1786,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIKeyedMutex_ReleaseSync(void *This,
     int32_t answer = ((const IDXGIKeyedMutexVtbl *)of_the_glue(This))->ReleaseSync(This, Key);
     handing_out("IDXGIKeyedMutex::ReleaseSync");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1604,7 +1802,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput1_GetDisplayModeList1(void *
     int32_t answer = ((const IDXGIOutput1Vtbl *)of_the_glue(This))->GetDisplayModeList1(This, EnumFormat, Flags, pNumModes, pDesc);
     handing_out("IDXGIOutput1::GetDisplayModeList1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pNumModes", pNumModes, note_unsigned(((const uint32_t *)pNumModes)[0]));
     EACH("pDesc", pDesc, COUNT_AT(pNumModes), read_DXGI_MODE_DESC1(&((const DXGI_MODE_DESC1 *)pDesc)[at]));
     return answer;
@@ -1614,11 +1814,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput1_FindClosestMatchingMode1(v
     giving("IDXGIOutput1::FindClosestMatchingMode1");
     VALUE("This", note_object(This));
     ONE("pModeToMatch", pModeToMatch, read_DXGI_MODE_DESC1(&((const DXGI_MODE_DESC1 *)pModeToMatch)[0]));
+    ROOM("pClosestMatch", pClosestMatch, 1);
     VALUE("pConcernedDevice", note_object(pConcernedDevice));
     int32_t answer = ((const IDXGIOutput1Vtbl *)of_the_glue(This))->FindClosestMatchingMode1(This, pModeToMatch, pClosestMatch, pConcernedDevice);
     handing_out("IDXGIOutput1::FindClosestMatchingMode1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pClosestMatch", pClosestMatch, read_DXGI_MODE_DESC1(&((const DXGI_MODE_DESC1 *)pClosestMatch)[0]));
     return answer;
 }
@@ -1630,7 +1833,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput1_GetDisplaySurfaceData1(voi
     int32_t answer = ((const IDXGIOutput1Vtbl *)of_the_glue(This))->GetDisplaySurfaceData1(This, pDestination);
     handing_out("IDXGIOutput1::GetDisplaySurfaceData1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1638,10 +1843,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput1_DuplicateOutput(void *This
     giving("IDXGIOutput1::DuplicateOutput");
     VALUE("This", note_object(This));
     VALUE("pDevice", note_object(pDevice));
+    ROOM("ppOutputDuplication", ppOutputDuplication, 1);
     int32_t answer = ((const IDXGIOutput1Vtbl *)of_the_glue(This))->DuplicateOutput(This, pDevice, ppOutputDuplication);
     handing_out("IDXGIOutput1::DuplicateOutput");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppOutputDuplication", ppOutputDuplication, note_object(((void *const *)ppOutputDuplication)[0]));
+        return answer;
+    }
     ONE("ppOutputDuplication", ppOutputDuplication, note_object(((void *const *)ppOutputDuplication)[0]));
     ADOPT(ppOutputDuplication, 1, &IID_IDXGIOutputDuplication);
     return answer;
@@ -1650,10 +1859,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput1_DuplicateOutput(void *This
 static int32_t STDMETHODCALLTYPE between_IDXGIResource_GetSharedHandle(void *This, void * pSharedHandle) {
     giving("IDXGIResource::GetSharedHandle");
     VALUE("This", note_object(This));
+    ROOM("pSharedHandle", pSharedHandle, 1);
     int32_t answer = ((const IDXGIResourceVtbl *)of_the_glue(This))->GetSharedHandle(This, pSharedHandle);
     handing_out("IDXGIResource::GetSharedHandle");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pSharedHandle", pSharedHandle, note_unsigned((uintptr_t)((void *const *)pSharedHandle)[0]));
     return answer;
 }
@@ -1661,10 +1873,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIResource_GetSharedHandle(void *Thi
 static int32_t STDMETHODCALLTYPE between_IDXGIResource_GetUsage(void *This, void * pUsage) {
     giving("IDXGIResource::GetUsage");
     VALUE("This", note_object(This));
+    ROOM("pUsage", pUsage, 1);
     int32_t answer = ((const IDXGIResourceVtbl *)of_the_glue(This))->GetUsage(This, pUsage);
     handing_out("IDXGIResource::GetUsage");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pUsage", pUsage, note_unsigned(((const uint32_t *)pUsage)[0]));
     return answer;
 }
@@ -1676,17 +1891,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGIResource_SetEvictionPriority(void 
     int32_t answer = ((const IDXGIResourceVtbl *)of_the_glue(This))->SetEvictionPriority(This, EvictionPriority);
     handing_out("IDXGIResource::SetEvictionPriority");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGIResource_GetEvictionPriority(void *This, void * pEvictionPriority) {
     giving("IDXGIResource::GetEvictionPriority");
     VALUE("This", note_object(This));
+    ROOM("pEvictionPriority", pEvictionPriority, 1);
     int32_t answer = ((const IDXGIResourceVtbl *)of_the_glue(This))->GetEvictionPriority(This, pEvictionPriority);
     handing_out("IDXGIResource::GetEvictionPriority");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pEvictionPriority", pEvictionPriority, note_unsigned(((const uint32_t *)pEvictionPriority)[0]));
     return answer;
 }
@@ -1694,10 +1914,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIResource_GetEvictionPriority(void 
 static int32_t STDMETHODCALLTYPE between_IDXGISurface_GetDesc(void *This, void * pDesc) {
     giving("IDXGISurface::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGISurfaceVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("IDXGISurface::GetDesc");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_SURFACE_DESC(&((const DXGI_SURFACE_DESC *)pDesc)[0]));
     return answer;
 }
@@ -1705,11 +1928,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGISurface_GetDesc(void *This, void *
 static int32_t STDMETHODCALLTYPE between_IDXGISurface_Map(void *This, void * pLockedRect, uint32_t MapFlags) {
     giving("IDXGISurface::Map");
     VALUE("This", note_object(This));
+    ROOM("pLockedRect", pLockedRect, 1);
     VALUE("MapFlags", note_unsigned(MapFlags));
     int32_t answer = ((const IDXGISurfaceVtbl *)of_the_glue(This))->Map(This, pLockedRect, MapFlags);
     handing_out("IDXGISurface::Map");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pLockedRect", pLockedRect, read_DXGI_MAPPED_RECT(&((const DXGI_MAPPED_RECT *)pLockedRect)[0]));
     return answer;
 }
@@ -1720,7 +1946,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGISurface_Unmap(void *This) {
     int32_t answer = ((const IDXGISurfaceVtbl *)of_the_glue(This))->Unmap(This);
     handing_out("IDXGISurface::Unmap");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1732,7 +1960,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_Present(void *This, uint
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->Present(This, SyncInterval, Flags);
     handing_out("IDXGISwapChain::Present");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1741,10 +1971,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetBuffer(void *This, ui
     VALUE("This", note_object(This));
     VALUE("Buffer", note_unsigned(Buffer));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppSurface", ppSurface, 1);
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->GetBuffer(This, Buffer, riid, ppSurface);
     handing_out("IDXGISwapChain::GetBuffer");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSurface", ppSurface, note_object(((void *const *)ppSurface)[0]));
+        return answer;
+    }
     ONE("ppSurface", ppSurface, note_object(((void *const *)ppSurface)[0]));
     ADOPT(ppSurface, 1, riid);
     return answer;
@@ -1758,17 +1992,24 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_SetFullscreenState(void 
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->SetFullscreenState(This, Fullscreen, pTarget);
     handing_out("IDXGISwapChain::SetFullscreenState");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetFullscreenState(void *This, void * pFullscreen, void * ppTarget) {
     giving("IDXGISwapChain::GetFullscreenState");
     VALUE("This", note_object(This));
+    ROOM("pFullscreen", pFullscreen, 1);
+    ROOM("ppTarget", ppTarget, 1);
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->GetFullscreenState(This, pFullscreen, ppTarget);
     handing_out("IDXGISwapChain::GetFullscreenState");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppTarget", ppTarget, note_object(((void *const *)ppTarget)[0]));
+        return answer;
+    }
     ONE("pFullscreen", pFullscreen, note_signed(((const int32_t *)pFullscreen)[0]));
     ONE("ppTarget", ppTarget, note_object(((void *const *)ppTarget)[0]));
     ADOPT(ppTarget, 1, &IID_IDXGIOutput);
@@ -1778,10 +2019,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetFullscreenState(void 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetDesc(void *This, void * pDesc) {
     giving("IDXGISwapChain::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("IDXGISwapChain::GetDesc");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_SWAP_CHAIN_DESC(&((const DXGI_SWAP_CHAIN_DESC *)pDesc)[0]));
     return answer;
 }
@@ -1797,7 +2041,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_ResizeBuffers(void *This
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->ResizeBuffers(This, BufferCount, Width, Height, NewFormat, SwapChainFlags);
     handing_out("IDXGISwapChain::ResizeBuffers");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1808,17 +2054,23 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_ResizeTarget(void *This,
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->ResizeTarget(This, pNewTargetParameters);
     handing_out("IDXGISwapChain::ResizeTarget");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetContainingOutput(void *This, void * ppOutput) {
     giving("IDXGISwapChain::GetContainingOutput");
     VALUE("This", note_object(This));
+    ROOM("ppOutput", ppOutput, 1);
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->GetContainingOutput(This, ppOutput);
     handing_out("IDXGISwapChain::GetContainingOutput");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppOutput", ppOutput, note_object(((void *const *)ppOutput)[0]));
+        return answer;
+    }
     ONE("ppOutput", ppOutput, note_object(((void *const *)ppOutput)[0]));
     ADOPT(ppOutput, 1, &IID_IDXGIOutput);
     return answer;
@@ -1827,10 +2079,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetContainingOutput(void
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetFrameStatistics(void *This, void * pStats) {
     giving("IDXGISwapChain::GetFrameStatistics");
     VALUE("This", note_object(This));
+    ROOM("pStats", pStats, 1);
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->GetFrameStatistics(This, pStats);
     handing_out("IDXGISwapChain::GetFrameStatistics");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pStats", pStats, read_DXGI_FRAME_STATISTICS(&((const DXGI_FRAME_STATISTICS *)pStats)[0]));
     return answer;
 }
@@ -1838,10 +2093,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetFrameStatistics(void 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetLastPresentCount(void *This, void * pLastPresentCount) {
     giving("IDXGISwapChain::GetLastPresentCount");
     VALUE("This", note_object(This));
+    ROOM("pLastPresentCount", pLastPresentCount, 1);
     int32_t answer = ((const IDXGISwapChainVtbl *)of_the_glue(This))->GetLastPresentCount(This, pLastPresentCount);
     handing_out("IDXGISwapChain::GetLastPresentCount");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pLastPresentCount", pLastPresentCount, note_unsigned(((const uint32_t *)pLastPresentCount)[0]));
     return answer;
 }
@@ -1849,10 +2107,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain_GetLastPresentCount(void
 static int32_t STDMETHODCALLTYPE between_IDXGIAdapter2_GetDesc2(void *This, void * pDesc) {
     giving("IDXGIAdapter2::GetDesc2");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGIAdapter2Vtbl *)of_the_glue(This))->GetDesc2(This, pDesc);
     handing_out("IDXGIAdapter2::GetDesc2");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_ADAPTER_DESC2(&((const DXGI_ADAPTER_DESC2 *)pDesc)[0]));
     return answer;
 }
@@ -1866,7 +2127,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDevice2_OfferResources(void *This,
     int32_t answer = ((const IDXGIDevice2Vtbl *)of_the_glue(This))->OfferResources(This, NumResources, ppResources, Priority);
     handing_out("IDXGIDevice2::OfferResources");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1879,7 +2142,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDevice2_ReclaimResources(void *Thi
     int32_t answer = ((const IDXGIDevice2Vtbl *)of_the_glue(This))->ReclaimResources(This, NumResources, ppResources, pDiscarded);
     handing_out("IDXGIDevice2::ReclaimResources");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pDiscarded", pDiscarded, NumResources, note_signed(((const int32_t *)pDiscarded)[at]));
     return answer;
 }
@@ -1891,7 +2156,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDevice2_EnqueueSetEvent(void *This
     int32_t answer = ((const IDXGIDevice2Vtbl *)of_the_glue(This))->EnqueueSetEvent(This, hEvent);
     handing_out("IDXGIDevice2::EnqueueSetEvent");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1912,10 +2179,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory2_CreateSwapChainForHwnd(vo
     ONE("pDesc", pDesc, read_DXGI_SWAP_CHAIN_DESC1(&((const DXGI_SWAP_CHAIN_DESC1 *)pDesc)[0]));
     ONE("pFullscreenDesc", pFullscreenDesc, read_DXGI_SWAP_CHAIN_FULLSCREEN_DESC(&((const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *)pFullscreenDesc)[0]));
     VALUE("pRestrictToOutput", note_object(pRestrictToOutput));
+    ROOM("ppSwapChain", ppSwapChain, 1);
     int32_t answer = ((const IDXGIFactory2Vtbl *)of_the_glue(This))->CreateSwapChainForHwnd(This, pDevice, hWnd, pDesc, pFullscreenDesc, pRestrictToOutput, ppSwapChain);
     handing_out("IDXGIFactory2::CreateSwapChainForHwnd");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
+        return answer;
+    }
     ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
     ADOPT(ppSwapChain, 1, &IID_IDXGISwapChain1);
     return answer;
@@ -1928,10 +2199,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory2_CreateSwapChainForCoreWin
     VALUE("pWindow", note_object(pWindow));
     ONE("pDesc", pDesc, read_DXGI_SWAP_CHAIN_DESC1(&((const DXGI_SWAP_CHAIN_DESC1 *)pDesc)[0]));
     VALUE("pRestrictToOutput", note_object(pRestrictToOutput));
+    ROOM("ppSwapChain", ppSwapChain, 1);
     int32_t answer = ((const IDXGIFactory2Vtbl *)of_the_glue(This))->CreateSwapChainForCoreWindow(This, pDevice, pWindow, pDesc, pRestrictToOutput, ppSwapChain);
     handing_out("IDXGIFactory2::CreateSwapChainForCoreWindow");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
+        return answer;
+    }
     ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
     ADOPT(ppSwapChain, 1, &IID_IDXGISwapChain1);
     return answer;
@@ -1941,10 +2216,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory2_GetSharedResourceAdapterL
     giving("IDXGIFactory2::GetSharedResourceAdapterLuid");
     VALUE("This", note_object(This));
     VALUE("hResource", note_unsigned((uintptr_t)hResource));
+    ROOM("pLuid", pLuid, 1);
     int32_t answer = ((const IDXGIFactory2Vtbl *)of_the_glue(This))->GetSharedResourceAdapterLuid(This, hResource, pLuid);
     handing_out("IDXGIFactory2::GetSharedResourceAdapterLuid");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pLuid", pLuid, read_LUID(&((const LUID *)pLuid)[0]));
     return answer;
 }
@@ -1954,10 +2232,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory2_RegisterStereoStatusWindo
     VALUE("This", note_object(This));
     VALUE("WindowHandle", note_unsigned((uintptr_t)WindowHandle));
     VALUE("wMsg", note_unsigned(wMsg));
+    ROOM("pdwCookie", pdwCookie, 1);
     int32_t answer = ((const IDXGIFactory2Vtbl *)of_the_glue(This))->RegisterStereoStatusWindow(This, WindowHandle, wMsg, pdwCookie);
     handing_out("IDXGIFactory2::RegisterStereoStatusWindow");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pdwCookie", pdwCookie, note_unsigned(((const uint32_t *)pdwCookie)[0]));
     return answer;
 }
@@ -1966,10 +2247,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory2_RegisterStereoStatusEvent
     giving("IDXGIFactory2::RegisterStereoStatusEvent");
     VALUE("This", note_object(This));
     VALUE("hEvent", note_unsigned((uintptr_t)hEvent));
+    ROOM("pdwCookie", pdwCookie, 1);
     int32_t answer = ((const IDXGIFactory2Vtbl *)of_the_glue(This))->RegisterStereoStatusEvent(This, hEvent, pdwCookie);
     handing_out("IDXGIFactory2::RegisterStereoStatusEvent");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pdwCookie", pdwCookie, note_unsigned(((const uint32_t *)pdwCookie)[0]));
     return answer;
 }
@@ -1987,10 +2271,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory2_RegisterOcclusionStatusWi
     VALUE("This", note_object(This));
     VALUE("WindowHandle", note_unsigned((uintptr_t)WindowHandle));
     VALUE("wMsg", note_unsigned(wMsg));
+    ROOM("pdwCookie", pdwCookie, 1);
     int32_t answer = ((const IDXGIFactory2Vtbl *)of_the_glue(This))->RegisterOcclusionStatusWindow(This, WindowHandle, wMsg, pdwCookie);
     handing_out("IDXGIFactory2::RegisterOcclusionStatusWindow");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pdwCookie", pdwCookie, note_unsigned(((const uint32_t *)pdwCookie)[0]));
     return answer;
 }
@@ -1999,10 +2286,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory2_RegisterOcclusionStatusEv
     giving("IDXGIFactory2::RegisterOcclusionStatusEvent");
     VALUE("This", note_object(This));
     VALUE("hEvent", note_unsigned((uintptr_t)hEvent));
+    ROOM("pdwCookie", pdwCookie, 1);
     int32_t answer = ((const IDXGIFactory2Vtbl *)of_the_glue(This))->RegisterOcclusionStatusEvent(This, hEvent, pdwCookie);
     handing_out("IDXGIFactory2::RegisterOcclusionStatusEvent");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pdwCookie", pdwCookie, note_unsigned(((const uint32_t *)pdwCookie)[0]));
     return answer;
 }
@@ -2021,10 +2311,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory2_CreateSwapChainForComposi
     VALUE("pDevice", note_object(pDevice));
     ONE("pDesc", pDesc, read_DXGI_SWAP_CHAIN_DESC1(&((const DXGI_SWAP_CHAIN_DESC1 *)pDesc)[0]));
     VALUE("pRestrictToOutput", note_object(pRestrictToOutput));
+    ROOM("ppSwapChain", ppSwapChain, 1);
     int32_t answer = ((const IDXGIFactory2Vtbl *)of_the_glue(This))->CreateSwapChainForComposition(This, pDevice, pDesc, pRestrictToOutput, ppSwapChain);
     handing_out("IDXGIFactory2::CreateSwapChainForComposition");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
+        return answer;
+    }
     ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
     ADOPT(ppSwapChain, 1, &IID_IDXGISwapChain1);
     return answer;
@@ -2043,10 +2337,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIResource1_CreateSubresourceSurface
     giving("IDXGIResource1::CreateSubresourceSurface");
     VALUE("This", note_object(This));
     VALUE("index", note_unsigned(index));
+    ROOM("ppSurface", ppSurface, 1);
     int32_t answer = ((const IDXGIResource1Vtbl *)of_the_glue(This))->CreateSubresourceSurface(This, index, ppSurface);
     handing_out("IDXGIResource1::CreateSubresourceSurface");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSurface", ppSurface, note_object(((void *const *)ppSurface)[0]));
+        return answer;
+    }
     ONE("ppSurface", ppSurface, note_object(((void *const *)ppSurface)[0]));
     ADOPT(ppSurface, 1, &IID_IDXGISurface2);
     return answer;
@@ -2058,10 +2356,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIResource1_CreateSharedHandle(void 
     ONE("pAttributes", pAttributes, read_SECURITY_ATTRIBUTES(&((const SECURITY_ATTRIBUTES *)pAttributes)[0]));
     VALUE("dwAccess", note_unsigned(dwAccess));
     VALUE("lpName", note_units(lpName));
+    ROOM("pHandle", pHandle, 1);
     int32_t answer = ((const IDXGIResource1Vtbl *)of_the_glue(This))->CreateSharedHandle(This, pAttributes, dwAccess, lpName, pHandle);
     handing_out("IDXGIResource1::CreateSharedHandle");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pHandle", pHandle, note_unsigned((uintptr_t)((void *const *)pHandle)[0]));
     return answer;
 }
@@ -2070,10 +2371,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGISurface1_GetDC(void *This, int32_t
     giving("IDXGISurface1::GetDC");
     VALUE("This", note_object(This));
     VALUE("Discard", note_signed(Discard));
+    ROOM("phdc", phdc, 1);
     int32_t answer = ((const IDXGISurface1Vtbl *)of_the_glue(This))->GetDC(This, Discard, phdc);
     handing_out("IDXGISurface1::GetDC");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("phdc", phdc, note_unsigned((uintptr_t)((void *const *)phdc)[0]));
     return answer;
 }
@@ -2085,17 +2389,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGISurface1_ReleaseDC(void *This, voi
     int32_t answer = ((const IDXGISurface1Vtbl *)of_the_glue(This))->ReleaseDC(This, pDirtyRect);
     handing_out("IDXGISurface1::ReleaseDC");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_GetDesc1(void *This, void * pDesc) {
     giving("IDXGISwapChain1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc);
     handing_out("IDXGISwapChain1::GetDesc1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_SWAP_CHAIN_DESC1(&((const DXGI_SWAP_CHAIN_DESC1 *)pDesc)[0]));
     return answer;
 }
@@ -2103,10 +2412,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_GetDesc1(void *This, vo
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_GetFullscreenDesc(void *This, void * pDesc) {
     giving("IDXGISwapChain1::GetFullscreenDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->GetFullscreenDesc(This, pDesc);
     handing_out("IDXGISwapChain1::GetFullscreenDesc");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_SWAP_CHAIN_FULLSCREEN_DESC(&((const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *)pDesc)[0]));
     return answer;
 }
@@ -2114,10 +2426,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_GetFullscreenDesc(void 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_GetHwnd(void *This, void * pHwnd) {
     giving("IDXGISwapChain1::GetHwnd");
     VALUE("This", note_object(This));
+    ROOM("pHwnd", pHwnd, 1);
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->GetHwnd(This, pHwnd);
     handing_out("IDXGISwapChain1::GetHwnd");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pHwnd", pHwnd, note_unsigned((uintptr_t)((void *const *)pHwnd)[0]));
     return answer;
 }
@@ -2126,10 +2441,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_GetCoreWindow(void *Thi
     giving("IDXGISwapChain1::GetCoreWindow");
     VALUE("This", note_object(This));
     ONE("refiid", refiid, note_id(&((const GUID *)refiid)[0]));
+    ROOM("ppUnk", ppUnk, 1);
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->GetCoreWindow(This, refiid, ppUnk);
     handing_out("IDXGISwapChain1::GetCoreWindow");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppUnk", ppUnk, note_object(((void *const *)ppUnk)[0]));
+        return answer;
+    }
     ONE("ppUnk", ppUnk, note_object(((void *const *)ppUnk)[0]));
     ADOPT(ppUnk, 1, refiid);
     return answer;
@@ -2144,7 +2463,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_Present1(void *This, ui
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->Present1(This, SyncInterval, PresentFlags, pPresentParameters);
     handing_out("IDXGISwapChain1::Present1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2160,10 +2481,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_IsTemporaryMonoSupporte
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_GetRestrictToOutput(void *This, void * ppRestrictToOutput) {
     giving("IDXGISwapChain1::GetRestrictToOutput");
     VALUE("This", note_object(This));
+    ROOM("ppRestrictToOutput", ppRestrictToOutput, 1);
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->GetRestrictToOutput(This, ppRestrictToOutput);
     handing_out("IDXGISwapChain1::GetRestrictToOutput");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppRestrictToOutput", ppRestrictToOutput, note_object(((void *const *)ppRestrictToOutput)[0]));
+        return answer;
+    }
     ONE("ppRestrictToOutput", ppRestrictToOutput, note_object(((void *const *)ppRestrictToOutput)[0]));
     ADOPT(ppRestrictToOutput, 1, &IID_IDXGIOutput);
     return answer;
@@ -2176,17 +2501,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_SetBackgroundColor(void
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->SetBackgroundColor(This, pColor);
     handing_out("IDXGISwapChain1::SetBackgroundColor");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_GetBackgroundColor(void *This, void * pColor) {
     giving("IDXGISwapChain1::GetBackgroundColor");
     VALUE("This", note_object(This));
+    ROOM("pColor", pColor, 1);
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->GetBackgroundColor(This, pColor);
     handing_out("IDXGISwapChain1::GetBackgroundColor");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pColor", pColor, read_DXGI_RGBA(&((const DXGI_RGBA *)pColor)[0]));
     return answer;
 }
@@ -2198,17 +2528,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_SetRotation(void *This,
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->SetRotation(This, Rotation);
     handing_out("IDXGISwapChain1::SetRotation");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain1_GetRotation(void *This, void * pRotation) {
     giving("IDXGISwapChain1::GetRotation");
     VALUE("This", note_object(This));
+    ROOM("pRotation", pRotation, 1);
     int32_t answer = ((const IDXGISwapChain1Vtbl *)of_the_glue(This))->GetRotation(This, pRotation);
     handing_out("IDXGISwapChain1::GetRotation");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pRotation", pRotation, note_signed(((const int32_t *)pRotation)[0]));
     return answer;
 }
@@ -2217,10 +2552,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIAdapter3_RegisterHardwareContentPr
     giving("IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent");
     VALUE("This", note_object(This));
     VALUE("hEvent", note_unsigned((uintptr_t)hEvent));
+    ROOM("pdwCookie", pdwCookie, 1);
     int32_t answer = ((const IDXGIAdapter3Vtbl *)of_the_glue(This))->RegisterHardwareContentProtectionTeardownStatusEvent(This, hEvent, pdwCookie);
     handing_out("IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pdwCookie", pdwCookie, note_unsigned(((const uint32_t *)pdwCookie)[0]));
     return answer;
 }
@@ -2238,10 +2576,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIAdapter3_QueryVideoMemoryInfo(void
     VALUE("This", note_object(This));
     VALUE("NodeIndex", note_unsigned(NodeIndex));
     VALUE("MemorySegmentGroup", note_signed(MemorySegmentGroup));
+    ROOM("pVideoMemoryInfo", pVideoMemoryInfo, 1);
     int32_t answer = ((const IDXGIAdapter3Vtbl *)of_the_glue(This))->QueryVideoMemoryInfo(This, NodeIndex, MemorySegmentGroup, pVideoMemoryInfo);
     handing_out("IDXGIAdapter3::QueryVideoMemoryInfo");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pVideoMemoryInfo", pVideoMemoryInfo, read_DXGI_QUERY_VIDEO_MEMORY_INFO(&((const DXGI_QUERY_VIDEO_MEMORY_INFO *)pVideoMemoryInfo)[0]));
     return answer;
 }
@@ -2255,7 +2596,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIAdapter3_SetVideoMemoryReservation
     int32_t answer = ((const IDXGIAdapter3Vtbl *)of_the_glue(This))->SetVideoMemoryReservation(This, NodeIndex, MemorySegmentGroup, Reservation);
     handing_out("IDXGIAdapter3::SetVideoMemoryReservation");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2263,10 +2606,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIAdapter3_RegisterVideoMemoryBudget
     giving("IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent");
     VALUE("This", note_object(This));
     VALUE("hEvent", note_unsigned((uintptr_t)hEvent));
+    ROOM("pdwCookie", pdwCookie, 1);
     int32_t answer = ((const IDXGIAdapter3Vtbl *)of_the_glue(This))->RegisterVideoMemoryBudgetChangeNotificationEvent(This, hEvent, pdwCookie);
     handing_out("IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pdwCookie", pdwCookie, note_unsigned(((const uint32_t *)pdwCookie)[0]));
     return answer;
 }
@@ -2300,10 +2646,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput3_CheckOverlaySupport(void *
     VALUE("This", note_object(This));
     VALUE("EnumFormat", note_signed(EnumFormat));
     VALUE("pConcernedDevice", note_object(pConcernedDevice));
+    ROOM("pFlags", pFlags, 1);
     int32_t answer = ((const IDXGIOutput3Vtbl *)of_the_glue(This))->CheckOverlaySupport(This, EnumFormat, pConcernedDevice, pFlags);
     handing_out("IDXGIOutput3::CheckOverlaySupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pFlags", pFlags, note_unsigned(((const uint32_t *)pFlags)[0]));
     return answer;
 }
@@ -2312,10 +2661,15 @@ static int32_t STDMETHODCALLTYPE between_IDXGISurface2_GetResource(void *This, v
     giving("IDXGISurface2::GetResource");
     VALUE("This", note_object(This));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppParentResource", ppParentResource, 1);
+    ROOM("pSubresourceIndex", pSubresourceIndex, 1);
     int32_t answer = ((const IDXGISurface2Vtbl *)of_the_glue(This))->GetResource(This, riid, ppParentResource, pSubresourceIndex);
     handing_out("IDXGISurface2::GetResource");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppParentResource", ppParentResource, note_object(((void *const *)ppParentResource)[0]));
+        return answer;
+    }
     ONE("ppParentResource", ppParentResource, note_object(((void *const *)ppParentResource)[0]));
     ADOPT(ppParentResource, 1, riid);
     ONE("pSubresourceIndex", pSubresourceIndex, note_unsigned(((const uint32_t *)pSubresourceIndex)[0]));
@@ -2330,17 +2684,23 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain2_SetSourceSize(void *Thi
     int32_t answer = ((const IDXGISwapChain2Vtbl *)of_the_glue(This))->SetSourceSize(This, Width, Height);
     handing_out("IDXGISwapChain2::SetSourceSize");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain2_GetSourceSize(void *This, void * pWidth, void * pHeight) {
     giving("IDXGISwapChain2::GetSourceSize");
     VALUE("This", note_object(This));
+    ROOM("pWidth", pWidth, 1);
+    ROOM("pHeight", pHeight, 1);
     int32_t answer = ((const IDXGISwapChain2Vtbl *)of_the_glue(This))->GetSourceSize(This, pWidth, pHeight);
     handing_out("IDXGISwapChain2::GetSourceSize");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pWidth", pWidth, note_unsigned(((const uint32_t *)pWidth)[0]));
     ONE("pHeight", pHeight, note_unsigned(((const uint32_t *)pHeight)[0]));
     return answer;
@@ -2353,17 +2713,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain2_SetMaximumFrameLatency(
     int32_t answer = ((const IDXGISwapChain2Vtbl *)of_the_glue(This))->SetMaximumFrameLatency(This, MaxLatency);
     handing_out("IDXGISwapChain2::SetMaximumFrameLatency");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain2_GetMaximumFrameLatency(void *This, void * pMaxLatency) {
     giving("IDXGISwapChain2::GetMaximumFrameLatency");
     VALUE("This", note_object(This));
+    ROOM("pMaxLatency", pMaxLatency, 1);
     int32_t answer = ((const IDXGISwapChain2Vtbl *)of_the_glue(This))->GetMaximumFrameLatency(This, pMaxLatency);
     handing_out("IDXGISwapChain2::GetMaximumFrameLatency");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pMaxLatency", pMaxLatency, note_unsigned(((const uint32_t *)pMaxLatency)[0]));
     return answer;
 }
@@ -2384,17 +2749,22 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain2_SetMatrixTransform(void
     int32_t answer = ((const IDXGISwapChain2Vtbl *)of_the_glue(This))->SetMatrixTransform(This, pMatrix);
     handing_out("IDXGISwapChain2::SetMatrixTransform");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_IDXGISwapChain2_GetMatrixTransform(void *This, void * pMatrix) {
     giving("IDXGISwapChain2::GetMatrixTransform");
     VALUE("This", note_object(This));
+    ROOM("pMatrix", pMatrix, 1);
     int32_t answer = ((const IDXGISwapChain2Vtbl *)of_the_glue(This))->GetMatrixTransform(This, pMatrix);
     handing_out("IDXGISwapChain2::GetMatrixTransform");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pMatrix", pMatrix, read_DXGI_MATRIX_3X2_F(&((const DXGI_MATRIX_3X2_F *)pMatrix)[0]));
     return answer;
 }
@@ -2402,10 +2772,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain2_GetMatrixTransform(void
 static int32_t STDMETHODCALLTYPE between_IDXGIAdapter4_GetDesc3(void *This, void * pDesc) {
     giving("IDXGIAdapter4::GetDesc3");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGIAdapter4Vtbl *)of_the_glue(This))->GetDesc3(This, pDesc);
     handing_out("IDXGIAdapter4::GetDesc3");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_ADAPTER_DESC3(&((const DXGI_ADAPTER_DESC3 *)pDesc)[0]));
     return answer;
 }
@@ -2420,7 +2793,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDevice4_OfferResources1(void *This
     int32_t answer = ((const IDXGIDevice4Vtbl *)of_the_glue(This))->OfferResources1(This, NumResources, ppResources, Priority, Flags);
     handing_out("IDXGIDevice4::OfferResources1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2433,7 +2808,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIDevice4_ReclaimResources1(void *Th
     int32_t answer = ((const IDXGIDevice4Vtbl *)of_the_glue(This))->ReclaimResources1(This, NumResources, ppResources, pResults);
     handing_out("IDXGIDevice4::ReclaimResources1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pResults", pResults, NumResources, note_signed(((const int32_t *)pResults)[at]));
     return answer;
 }
@@ -2443,10 +2820,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory4_EnumAdapterByLuid(void *T
     VALUE("This", note_object(This));
     VALUE("AdapterLuid", read_LUID(&AdapterLuid));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppvAdapter", ppvAdapter, 1);
     int32_t answer = ((const IDXGIFactory4Vtbl *)of_the_glue(This))->EnumAdapterByLuid(This, AdapterLuid, riid, ppvAdapter);
     handing_out("IDXGIFactory4::EnumAdapterByLuid");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppvAdapter", ppvAdapter, note_object(((void *const *)ppvAdapter)[0]));
+        return answer;
+    }
     ONE("ppvAdapter", ppvAdapter, note_object(((void *const *)ppvAdapter)[0]));
     ADOPT(ppvAdapter, 1, riid);
     return answer;
@@ -2456,10 +2837,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory4_EnumWarpAdapter(void *Thi
     giving("IDXGIFactory4::EnumWarpAdapter");
     VALUE("This", note_object(This));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppvAdapter", ppvAdapter, 1);
     int32_t answer = ((const IDXGIFactory4Vtbl *)of_the_glue(This))->EnumWarpAdapter(This, riid, ppvAdapter);
     handing_out("IDXGIFactory4::EnumWarpAdapter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppvAdapter", ppvAdapter, note_object(((void *const *)ppvAdapter)[0]));
+        return answer;
+    }
     ONE("ppvAdapter", ppvAdapter, note_object(((void *const *)ppvAdapter)[0]));
     ADOPT(ppvAdapter, 1, riid);
     return answer;
@@ -2471,10 +2856,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput4_CheckOverlayColorSpaceSupp
     VALUE("Format", note_signed(Format));
     VALUE("ColorSpace", note_signed(ColorSpace));
     VALUE("pConcernedDevice", note_object(pConcernedDevice));
+    ROOM("pFlags", pFlags, 1);
     int32_t answer = ((const IDXGIOutput4Vtbl *)of_the_glue(This))->CheckOverlayColorSpaceSupport(This, Format, ColorSpace, pConcernedDevice, pFlags);
     handing_out("IDXGIOutput4::CheckOverlayColorSpaceSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pFlags", pFlags, note_unsigned(((const uint32_t *)pFlags)[0]));
     return answer;
 }
@@ -2492,10 +2880,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain3_CheckColorSpaceSupport(
     giving("IDXGISwapChain3::CheckColorSpaceSupport");
     VALUE("This", note_object(This));
     VALUE("ColorSpace", note_signed(ColorSpace));
+    ROOM("pColorSpaceSupport", pColorSpaceSupport, 1);
     int32_t answer = ((const IDXGISwapChain3Vtbl *)of_the_glue(This))->CheckColorSpaceSupport(This, ColorSpace, pColorSpaceSupport);
     handing_out("IDXGISwapChain3::CheckColorSpaceSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pColorSpaceSupport", pColorSpaceSupport, note_unsigned(((const uint32_t *)pColorSpaceSupport)[0]));
     return answer;
 }
@@ -2507,7 +2898,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain3_SetColorSpace1(void *Th
     int32_t answer = ((const IDXGISwapChain3Vtbl *)of_the_glue(This))->SetColorSpace1(This, ColorSpace);
     handing_out("IDXGISwapChain3::SetColorSpace1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2524,7 +2917,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain3_ResizeBuffers1(void *Th
     int32_t answer = ((const IDXGISwapChain3Vtbl *)of_the_glue(This))->ResizeBuffers1(This, BufferCount, Width, Height, Format, SwapChainFlags, pCreationNodeMask, ppPresentQueue);
     handing_out("IDXGISwapChain3::ResizeBuffers1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2537,7 +2932,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory5_CheckFeatureSupport(void 
     int32_t answer = ((const IDXGIFactory5Vtbl *)of_the_glue(This))->CheckFeatureSupport(This, Feature, pFeatureSupportData, FeatureSupportDataSize);
     handing_out("IDXGIFactory5::CheckFeatureSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pFeatureSupportData", pFeatureSupportData, FeatureSupportDataSize, note_unsigned(((const uint8_t *)pFeatureSupportData)[at]));
     return answer;
 }
@@ -2549,10 +2946,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput5_DuplicateOutput1(void *Thi
     VALUE("Flags", note_unsigned(Flags));
     VALUE("SupportedFormatsCount", note_unsigned(SupportedFormatsCount));
     EACH("pSupportedFormats", pSupportedFormats, SupportedFormatsCount, note_signed(((const int32_t *)pSupportedFormats)[at]));
+    ROOM("ppOutputDuplication", ppOutputDuplication, 1);
     int32_t answer = ((const IDXGIOutput5Vtbl *)of_the_glue(This))->DuplicateOutput1(This, pDevice, Flags, SupportedFormatsCount, pSupportedFormats, ppOutputDuplication);
     handing_out("IDXGIOutput5::DuplicateOutput1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppOutputDuplication", ppOutputDuplication, note_object(((void *const *)ppOutputDuplication)[0]));
+        return answer;
+    }
     ONE("ppOutputDuplication", ppOutputDuplication, note_object(((void *const *)ppOutputDuplication)[0]));
     ADOPT(ppOutputDuplication, 1, &IID_IDXGIOutputDuplication);
     return answer;
@@ -2567,7 +2968,9 @@ static int32_t STDMETHODCALLTYPE between_IDXGISwapChain4_SetHDRMetaData(void *Th
     int32_t answer = ((const IDXGISwapChain4Vtbl *)of_the_glue(This))->SetHDRMetaData(This, Type, Size, pMetaData);
     handing_out("IDXGISwapChain4::SetHDRMetaData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2577,10 +2980,14 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory6_EnumAdapterByGpuPreferenc
     VALUE("Adapter", note_unsigned(Adapter));
     VALUE("GpuPreference", note_signed(GpuPreference));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppvAdapter", ppvAdapter, 1);
     int32_t answer = ((const IDXGIFactory6Vtbl *)of_the_glue(This))->EnumAdapterByGpuPreference(This, Adapter, GpuPreference, riid, ppvAdapter);
     handing_out("IDXGIFactory6::EnumAdapterByGpuPreference");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppvAdapter", ppvAdapter, note_object(((void *const *)ppvAdapter)[0]));
+        return answer;
+    }
     ONE("ppvAdapter", ppvAdapter, note_object(((void *const *)ppvAdapter)[0]));
     ADOPT(ppvAdapter, 1, riid);
     return answer;
@@ -2589,10 +2996,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory6_EnumAdapterByGpuPreferenc
 static int32_t STDMETHODCALLTYPE between_IDXGIOutput6_GetDesc1(void *This, void * pDesc) {
     giving("IDXGIOutput6::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     int32_t answer = ((const IDXGIOutput6Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc);
     handing_out("IDXGIOutput6::GetDesc1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDesc", pDesc, read_DXGI_OUTPUT_DESC1(&((const DXGI_OUTPUT_DESC1 *)pDesc)[0]));
     return answer;
 }
@@ -2600,10 +3010,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutput6_GetDesc1(void *This, void 
 static int32_t STDMETHODCALLTYPE between_IDXGIOutput6_CheckHardwareCompositionSupport(void *This, void * pFlags) {
     giving("IDXGIOutput6::CheckHardwareCompositionSupport");
     VALUE("This", note_object(This));
+    ROOM("pFlags", pFlags, 1);
     int32_t answer = ((const IDXGIOutput6Vtbl *)of_the_glue(This))->CheckHardwareCompositionSupport(This, pFlags);
     handing_out("IDXGIOutput6::CheckHardwareCompositionSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pFlags", pFlags, note_unsigned(((const uint32_t *)pFlags)[0]));
     return answer;
 }
@@ -2612,10 +3025,13 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory7_RegisterAdaptersChangedEv
     giving("IDXGIFactory7::RegisterAdaptersChangedEvent");
     VALUE("This", note_object(This));
     VALUE("hEvent", note_unsigned((uintptr_t)hEvent));
+    ROOM("pdwCookie", pdwCookie, 1);
     int32_t answer = ((const IDXGIFactory7Vtbl *)of_the_glue(This))->RegisterAdaptersChangedEvent(This, hEvent, pdwCookie);
     handing_out("IDXGIFactory7::RegisterAdaptersChangedEvent");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pdwCookie", pdwCookie, note_unsigned(((const uint32_t *)pdwCookie)[0]));
     return answer;
 }
@@ -2627,17 +3043,23 @@ static int32_t STDMETHODCALLTYPE between_IDXGIFactory7_UnregisterAdaptersChanged
     int32_t answer = ((const IDXGIFactory7Vtbl *)of_the_glue(This))->UnregisterAdaptersChangedEvent(This, dwCookie);
     handing_out("IDXGIFactory7::UnregisterAdaptersChangedEvent");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 int32_t STDMETHODCALLTYPE between_CreateDXGIFactory(void * riid, void * ppFactory) {
     giving("CreateDXGIFactory");
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppFactory", ppFactory, 1);
     int32_t answer = ((__typeof__(&CreateDXGIFactory))exports_directx_graphics_infrastructure[0])(riid, ppFactory);
     handing_out("CreateDXGIFactory");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppFactory", ppFactory, note_object(((void *const *)ppFactory)[0]));
+        return answer;
+    }
     ONE("ppFactory", ppFactory, note_object(((void *const *)ppFactory)[0]));
     ADOPT(ppFactory, 1, riid);
     return answer;
@@ -2646,10 +3068,14 @@ int32_t STDMETHODCALLTYPE between_CreateDXGIFactory(void * riid, void * ppFactor
 int32_t STDMETHODCALLTYPE between_CreateDXGIFactory1(void * riid, void * ppFactory) {
     giving("CreateDXGIFactory1");
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppFactory", ppFactory, 1);
     int32_t answer = ((__typeof__(&CreateDXGIFactory1))exports_directx_graphics_infrastructure[1])(riid, ppFactory);
     handing_out("CreateDXGIFactory1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppFactory", ppFactory, note_object(((void *const *)ppFactory)[0]));
+        return answer;
+    }
     ONE("ppFactory", ppFactory, note_object(((void *const *)ppFactory)[0]));
     ADOPT(ppFactory, 1, riid);
     return answer;
@@ -2659,10 +3085,14 @@ int32_t STDMETHODCALLTYPE between_CreateDXGIFactory2(uint32_t Flags, void * riid
     giving("CreateDXGIFactory2");
     VALUE("Flags", note_unsigned(Flags));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppFactory", ppFactory, 1);
     int32_t answer = ((__typeof__(&CreateDXGIFactory2))exports_directx_graphics_infrastructure[2])(Flags, riid, ppFactory);
     handing_out("CreateDXGIFactory2");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppFactory", ppFactory, note_object(((void *const *)ppFactory)[0]));
+        return answer;
+    }
     ONE("ppFactory", ppFactory, note_object(((void *const *)ppFactory)[0]));
     ADOPT(ppFactory, 1, riid);
     return answer;
@@ -2673,7 +3103,9 @@ int32_t STDMETHODCALLTYPE between_DXGIDeclareAdapterRemovalSupport(void) {
     int32_t answer = ((__typeof__(&DXGIDeclareAdapterRemovalSupport))exports_directx_graphics_infrastructure[3])();
     handing_out("DXGIDeclareAdapterRemovalSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2682,7 +3114,9 @@ int32_t STDMETHODCALLTYPE between_DXGIDisableVBlankVirtualization(void) {
     int32_t answer = ((__typeof__(&DXGIDisableVBlankVirtualization))exports_directx_graphics_infrastructure[4])();
     handing_out("DXGIDisableVBlankVirtualization");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2690,10 +3124,14 @@ int32_t STDMETHODCALLTYPE between_DXGIGetDebugInterface1(uint32_t Flags, void * 
     giving("DXGIGetDebugInterface1");
     VALUE("Flags", note_unsigned(Flags));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("pDebug", pDebug, 1);
     int32_t answer = ((__typeof__(&DXGIGetDebugInterface1))exports_directx_graphics_infrastructure[5])(Flags, riid, pDebug);
     handing_out("DXGIGetDebugInterface1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("pDebug", pDebug, note_object(((void *const *)pDebug)[0]));
+        return answer;
+    }
     ONE("pDebug", pDebug, note_object(((void *const *)pDebug)[0]));
     ADOPT(pDebug, 1, riid);
     return answer;

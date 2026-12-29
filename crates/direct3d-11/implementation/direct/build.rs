@@ -33,6 +33,12 @@ const DOCUMENTED: [&str; 2] = [
 #[cfg(feature = "c-caller")]
 const DOCUMENTED_INCLUDES: &str =
     "../../../component-object-model/implementation/direct/tests/documented";
+/// The headers alone, whose text the test reads (`HEADERS_TEXT`, in the folder of what is built).
+#[cfg(feature = "c-caller")]
+const DECLARED: &str =
+    "../../../component-object-model/implementation/direct/tests/documented/declared.c";
+#[cfg(feature = "c-caller")]
+const HEADERS_TEXT: &str = "headers.txt";
 
 /// The headers the Windows headers include that none of the names used here are in.
 #[cfg(feature = "c-caller")]
@@ -109,13 +115,33 @@ fn c_tests() {
         println!("cargo::error={}: {error}", empty.display());
         return;
     }
-    build()
+    let against_the_headers = || {
+        let mut build = build();
+        build
+            .flag("-std=gnu11")
+            .include(DOCUMENTED_INCLUDES)
+            .include(&empty)
+            .flag("-idirafter")
+            .flag(&headers);
+        build
+    };
+    // (`-dD` keeps each constant's line, and `-P` says nothing of where a line is from.)
+    let text = against_the_headers()
+        .flag("-dD")
+        .flag("-P")
+        .file(DECLARED)
+        .try_expand()
+        .map_err(|error| error.to_string());
+    let kept = text.and_then(|text| {
+        std::fs::write(std::path::Path::new(&out).join(HEADERS_TEXT), text)
+            .map_err(|error| error.to_string())
+    });
+    if let Err(error) = kept {
+        println!("cargo::error={DECLARED}: {error}");
+        return;
+    }
+    against_the_headers()
         .files(DOCUMENTED)
-        .flag("-std=gnu11")
-        .include(DOCUMENTED_INCLUDES)
-        .include(&empty)
-        .flag("-idirafter")
-        .flag(&headers)
         .compile("direct_documented_tests");
     archives.push("direct_documented_tests");
     for archive in archives {

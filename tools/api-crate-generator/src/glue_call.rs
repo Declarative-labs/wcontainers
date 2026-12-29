@@ -770,7 +770,7 @@ impl Writer<'_, '_> {
                         args.push(format!("{name}_buffer.as_mut_ptr()"));
                     }
                 }
-                Part::InitialData { desc, shape, per_subresource, size, bytes_at, pitch_at, slice_at, path, fields: [bytes_field, pitch_field, slice_field] } => {
+                Part::InitialData { desc, shape, per_subresource, mirror, path, fields: [bytes_field, pitch_field, slice_field] } => {
                     let desc_name = &glued.parts[*desc].0;
                     let suffix = shape.suffix();
                     if *per_subresource {
@@ -784,9 +784,9 @@ impl Writer<'_, '_> {
                     let _ = writeln!(body, "            // The system reads the length the shape's rule gives (an exception line of src/api.rs): no fewer bytes are passed.");
                     let _ = writeln!(body, "            let Some(needed) = crate::lengths::initial_length_{suffix}({desc_name}, index, record.{pitch_field}, record.{slice_field}) else {{ {fail} }};");
                     let _ = writeln!(body, "            if record.{bytes_field}.len() < needed {{ {fail} }}");
-                    let _ = writeln!(body, "            let mut bytes = [u8::MIN; {size}];");
-                    let _ = writeln!(body, "            put_usize(&mut bytes, {bytes_at}, record.{bytes_field}.as_ptr().expose_provenance());");
-                    let _ = writeln!(body, "            put_u32(&mut bytes, {pitch_at}, record.{pitch_field});\n            put_u32(&mut bytes, {slice_at}, record.{slice_field});");
+                    let _ = writeln!(body, "            let mut bytes = [u8::MIN; size_of::<{mirror}>()];");
+                    let _ = writeln!(body, "            put_usize(&mut bytes, core::mem::offset_of!({mirror}, {bytes_field}), record.{bytes_field}.as_ptr().expose_provenance());");
+                    let _ = writeln!(body, "            put_u32(&mut bytes, core::mem::offset_of!({mirror}, {pitch_field}), record.{pitch_field});\n            put_u32(&mut bytes, core::mem::offset_of!({mirror}, {slice_field}), record.{slice_field});");
                     let _ = writeln!(body, "            {name}_words.extend(bytes.as_chunks::<{{ size_of::<u64>() }}>().0.iter().map(|word| u64::from_ne_bytes(*word)));\n        }}");
                     args.push(format!("if {name}_list.is_empty() {{ null() }} else {{ {name}_words.as_ptr().cast::<u8>() }}"));
                 }

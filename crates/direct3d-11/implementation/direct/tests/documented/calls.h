@@ -1375,7 +1375,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Debug_SetFeatureMask(void *This, 
     int32_t answer = ((const ID3D11DebugVtbl *)of_the_glue(This))->SetFeatureMask(This, Mask);
     handing_out("ID3D11Debug::SetFeatureMask");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1395,7 +1397,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Debug_SetPresentPerRenderOpDelay(
     int32_t answer = ((const ID3D11DebugVtbl *)of_the_glue(This))->SetPresentPerRenderOpDelay(This, Milliseconds);
     handing_out("ID3D11Debug::SetPresentPerRenderOpDelay");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1415,17 +1419,23 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Debug_SetSwapChain(void *This, vo
     int32_t answer = ((const ID3D11DebugVtbl *)of_the_glue(This))->SetSwapChain(This, pSwapChain);
     handing_out("ID3D11Debug::SetSwapChain");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_ID3D11Debug_GetSwapChain(void *This, void * ppSwapChain) {
     giving("ID3D11Debug::GetSwapChain");
     VALUE("This", note_object(This));
+    ROOM("ppSwapChain", ppSwapChain, 1);
     int32_t answer = ((const ID3D11DebugVtbl *)of_the_glue(This))->GetSwapChain(This, ppSwapChain);
     handing_out("ID3D11Debug::GetSwapChain");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
+        return answer;
+    }
     ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
     ADOPT(ppSwapChain, 1, &IID_IDXGISwapChain);
     return answer;
@@ -1438,7 +1448,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Debug_ValidateContext(void *This,
     int32_t answer = ((const ID3D11DebugVtbl *)of_the_glue(This))->ValidateContext(This, pContext);
     handing_out("ID3D11Debug::ValidateContext");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1449,7 +1461,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Debug_ReportLiveDeviceObjects(voi
     int32_t answer = ((const ID3D11DebugVtbl *)of_the_glue(This))->ReportLiveDeviceObjects(This, Flags);
     handing_out("ID3D11Debug::ReportLiveDeviceObjects");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1460,7 +1474,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Debug_ValidateContextForDispatch(
     int32_t answer = ((const ID3D11DebugVtbl *)of_the_glue(This))->ValidateContextForDispatch(This, pContext);
     handing_out("ID3D11Debug::ValidateContextForDispatch");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1469,10 +1485,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateBuffer(void *This, v
     VALUE("This", note_object(This));
     ONE("pDesc", pDesc, read_D3D11_BUFFER_DESC(&((const D3D11_BUFFER_DESC *)pDesc)[0]));
     ONE("pInitialData", pInitialData, read_D3D11_SUBRESOURCE_DATA(&((const D3D11_SUBRESOURCE_DATA *)pInitialData)[0]));
+    ROOM("ppBuffer", ppBuffer, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateBuffer(This, pDesc, pInitialData, ppBuffer);
     handing_out("ID3D11Device::CreateBuffer");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppBuffer", ppBuffer, note_object(((void *const *)ppBuffer)[0]));
+        return answer;
+    }
     ONE("ppBuffer", ppBuffer, note_object(((void *const *)ppBuffer)[0]));
     ADOPT(ppBuffer, 1, &IID_ID3D11Buffer);
     return answer;
@@ -1483,10 +1503,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateTexture1D(void *This
     VALUE("This", note_object(This));
     ONE("pDesc", pDesc, read_D3D11_TEXTURE1D_DESC(&((const D3D11_TEXTURE1D_DESC *)pDesc)[0]));
     EACH("pInitialData", pInitialData, ((const D3D11_TEXTURE1D_DESC *)pDesc)->MipLevels * ((const D3D11_TEXTURE1D_DESC *)pDesc)->ArraySize, read_D3D11_SUBRESOURCE_DATA(&((const D3D11_SUBRESOURCE_DATA *)pInitialData)[at]));
+    ROOM("ppTexture1D", ppTexture1D, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateTexture1D(This, pDesc, pInitialData, ppTexture1D);
     handing_out("ID3D11Device::CreateTexture1D");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppTexture1D", ppTexture1D, note_object(((void *const *)ppTexture1D)[0]));
+        return answer;
+    }
     ONE("ppTexture1D", ppTexture1D, note_object(((void *const *)ppTexture1D)[0]));
     ADOPT(ppTexture1D, 1, &IID_ID3D11Texture1D);
     return answer;
@@ -1497,10 +1521,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateTexture2D(void *This
     VALUE("This", note_object(This));
     ONE("pDesc", pDesc, read_D3D11_TEXTURE2D_DESC(&((const D3D11_TEXTURE2D_DESC *)pDesc)[0]));
     EACH("pInitialData", pInitialData, ((const D3D11_TEXTURE2D_DESC *)pDesc)->MipLevels * ((const D3D11_TEXTURE2D_DESC *)pDesc)->ArraySize, read_D3D11_SUBRESOURCE_DATA(&((const D3D11_SUBRESOURCE_DATA *)pInitialData)[at]));
+    ROOM("ppTexture2D", ppTexture2D, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateTexture2D(This, pDesc, pInitialData, ppTexture2D);
     handing_out("ID3D11Device::CreateTexture2D");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppTexture2D", ppTexture2D, note_object(((void *const *)ppTexture2D)[0]));
+        return answer;
+    }
     ONE("ppTexture2D", ppTexture2D, note_object(((void *const *)ppTexture2D)[0]));
     ADOPT(ppTexture2D, 1, &IID_ID3D11Texture2D);
     return answer;
@@ -1511,10 +1539,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateTexture3D(void *This
     VALUE("This", note_object(This));
     ONE("pDesc", pDesc, read_D3D11_TEXTURE3D_DESC(&((const D3D11_TEXTURE3D_DESC *)pDesc)[0]));
     EACH("pInitialData", pInitialData, ((const D3D11_TEXTURE3D_DESC *)pDesc)->MipLevels, read_D3D11_SUBRESOURCE_DATA(&((const D3D11_SUBRESOURCE_DATA *)pInitialData)[at]));
+    ROOM("ppTexture3D", ppTexture3D, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateTexture3D(This, pDesc, pInitialData, ppTexture3D);
     handing_out("ID3D11Device::CreateTexture3D");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppTexture3D", ppTexture3D, note_object(((void *const *)ppTexture3D)[0]));
+        return answer;
+    }
     ONE("ppTexture3D", ppTexture3D, note_object(((void *const *)ppTexture3D)[0]));
     ADOPT(ppTexture3D, 1, &IID_ID3D11Texture3D);
     return answer;
@@ -1525,10 +1557,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateShaderResourceView(v
     VALUE("This", note_object(This));
     VALUE("pResource", note_object(pResource));
     ONE("pDesc", pDesc, read_D3D11_SHADER_RESOURCE_VIEW_DESC(&((const D3D11_SHADER_RESOURCE_VIEW_DESC *)pDesc)[0]));
+    ROOM("ppSRView", ppSRView, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateShaderResourceView(This, pResource, pDesc, ppSRView);
     handing_out("ID3D11Device::CreateShaderResourceView");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSRView", ppSRView, note_object(((void *const *)ppSRView)[0]));
+        return answer;
+    }
     ONE("ppSRView", ppSRView, note_object(((void *const *)ppSRView)[0]));
     ADOPT(ppSRView, 1, &IID_ID3D11ShaderResourceView);
     return answer;
@@ -1539,10 +1575,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateUnorderedAccessView(
     VALUE("This", note_object(This));
     VALUE("pResource", note_object(pResource));
     ONE("pDesc", pDesc, read_D3D11_UNORDERED_ACCESS_VIEW_DESC(&((const D3D11_UNORDERED_ACCESS_VIEW_DESC *)pDesc)[0]));
+    ROOM("ppUAView", ppUAView, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateUnorderedAccessView(This, pResource, pDesc, ppUAView);
     handing_out("ID3D11Device::CreateUnorderedAccessView");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppUAView", ppUAView, note_object(((void *const *)ppUAView)[0]));
+        return answer;
+    }
     ONE("ppUAView", ppUAView, note_object(((void *const *)ppUAView)[0]));
     ADOPT(ppUAView, 1, &IID_ID3D11UnorderedAccessView);
     return answer;
@@ -1553,10 +1593,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateRenderTargetView(voi
     VALUE("This", note_object(This));
     VALUE("pResource", note_object(pResource));
     ONE("pDesc", pDesc, read_D3D11_RENDER_TARGET_VIEW_DESC(&((const D3D11_RENDER_TARGET_VIEW_DESC *)pDesc)[0]));
+    ROOM("ppRTView", ppRTView, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateRenderTargetView(This, pResource, pDesc, ppRTView);
     handing_out("ID3D11Device::CreateRenderTargetView");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppRTView", ppRTView, note_object(((void *const *)ppRTView)[0]));
+        return answer;
+    }
     ONE("ppRTView", ppRTView, note_object(((void *const *)ppRTView)[0]));
     ADOPT(ppRTView, 1, &IID_ID3D11RenderTargetView);
     return answer;
@@ -1567,10 +1611,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateDepthStencilView(voi
     VALUE("This", note_object(This));
     VALUE("pResource", note_object(pResource));
     ONE("pDesc", pDesc, read_D3D11_DEPTH_STENCIL_VIEW_DESC(&((const D3D11_DEPTH_STENCIL_VIEW_DESC *)pDesc)[0]));
+    ROOM("ppDepthStencilView", ppDepthStencilView, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateDepthStencilView(This, pResource, pDesc, ppDepthStencilView);
     handing_out("ID3D11Device::CreateDepthStencilView");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDepthStencilView", ppDepthStencilView, note_object(((void *const *)ppDepthStencilView)[0]));
+        return answer;
+    }
     ONE("ppDepthStencilView", ppDepthStencilView, note_object(((void *const *)ppDepthStencilView)[0]));
     ADOPT(ppDepthStencilView, 1, &IID_ID3D11DepthStencilView);
     return answer;
@@ -1583,10 +1631,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateInputLayout(void *Th
     VALUE("NumElements", note_unsigned(NumElements));
     EACH("pShaderBytecodeWithInputSignature", pShaderBytecodeWithInputSignature, BytecodeLength, note_unsigned(((const uint8_t *)pShaderBytecodeWithInputSignature)[at]));
     VALUE("BytecodeLength", note_unsigned(BytecodeLength));
+    ROOM("ppInputLayout", ppInputLayout, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateInputLayout(This, pInputElementDescs, NumElements, pShaderBytecodeWithInputSignature, BytecodeLength, ppInputLayout);
     handing_out("ID3D11Device::CreateInputLayout");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppInputLayout", ppInputLayout, note_object(((void *const *)ppInputLayout)[0]));
+        return answer;
+    }
     ONE("ppInputLayout", ppInputLayout, note_object(((void *const *)ppInputLayout)[0]));
     ADOPT(ppInputLayout, 1, &IID_ID3D11InputLayout);
     return answer;
@@ -1598,10 +1650,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateVertexShader(void *T
     EACH("pShaderBytecode", pShaderBytecode, BytecodeLength, note_unsigned(((const uint8_t *)pShaderBytecode)[at]));
     VALUE("BytecodeLength", note_unsigned(BytecodeLength));
     VALUE("pClassLinkage", note_object(pClassLinkage));
+    ROOM("ppVertexShader", ppVertexShader, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateVertexShader(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppVertexShader);
     handing_out("ID3D11Device::CreateVertexShader");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppVertexShader", ppVertexShader, note_object(((void *const *)ppVertexShader)[0]));
+        return answer;
+    }
     ONE("ppVertexShader", ppVertexShader, note_object(((void *const *)ppVertexShader)[0]));
     ADOPT(ppVertexShader, 1, &IID_ID3D11VertexShader);
     return answer;
@@ -1613,10 +1669,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateGeometryShader(void 
     EACH("pShaderBytecode", pShaderBytecode, BytecodeLength, note_unsigned(((const uint8_t *)pShaderBytecode)[at]));
     VALUE("BytecodeLength", note_unsigned(BytecodeLength));
     VALUE("pClassLinkage", note_object(pClassLinkage));
+    ROOM("ppGeometryShader", ppGeometryShader, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateGeometryShader(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppGeometryShader);
     handing_out("ID3D11Device::CreateGeometryShader");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppGeometryShader", ppGeometryShader, note_object(((void *const *)ppGeometryShader)[0]));
+        return answer;
+    }
     ONE("ppGeometryShader", ppGeometryShader, note_object(((void *const *)ppGeometryShader)[0]));
     ADOPT(ppGeometryShader, 1, &IID_ID3D11GeometryShader);
     return answer;
@@ -1633,10 +1693,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateGeometryShaderWithSt
     VALUE("NumStrides", note_unsigned(NumStrides));
     VALUE("RasterizedStream", note_unsigned(RasterizedStream));
     VALUE("pClassLinkage", note_object(pClassLinkage));
+    ROOM("ppGeometryShader", ppGeometryShader, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateGeometryShaderWithStreamOutput(This, pShaderBytecode, BytecodeLength, pSODeclaration, NumEntries, pBufferStrides, NumStrides, RasterizedStream, pClassLinkage, ppGeometryShader);
     handing_out("ID3D11Device::CreateGeometryShaderWithStreamOutput");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppGeometryShader", ppGeometryShader, note_object(((void *const *)ppGeometryShader)[0]));
+        return answer;
+    }
     ONE("ppGeometryShader", ppGeometryShader, note_object(((void *const *)ppGeometryShader)[0]));
     ADOPT(ppGeometryShader, 1, &IID_ID3D11GeometryShader);
     return answer;
@@ -1648,10 +1712,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreatePixelShader(void *Th
     EACH("pShaderBytecode", pShaderBytecode, BytecodeLength, note_unsigned(((const uint8_t *)pShaderBytecode)[at]));
     VALUE("BytecodeLength", note_unsigned(BytecodeLength));
     VALUE("pClassLinkage", note_object(pClassLinkage));
+    ROOM("ppPixelShader", ppPixelShader, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreatePixelShader(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppPixelShader);
     handing_out("ID3D11Device::CreatePixelShader");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppPixelShader", ppPixelShader, note_object(((void *const *)ppPixelShader)[0]));
+        return answer;
+    }
     ONE("ppPixelShader", ppPixelShader, note_object(((void *const *)ppPixelShader)[0]));
     ADOPT(ppPixelShader, 1, &IID_ID3D11PixelShader);
     return answer;
@@ -1663,10 +1731,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateHullShader(void *Thi
     EACH("pShaderBytecode", pShaderBytecode, BytecodeLength, note_unsigned(((const uint8_t *)pShaderBytecode)[at]));
     VALUE("BytecodeLength", note_unsigned(BytecodeLength));
     VALUE("pClassLinkage", note_object(pClassLinkage));
+    ROOM("ppHullShader", ppHullShader, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateHullShader(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppHullShader);
     handing_out("ID3D11Device::CreateHullShader");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppHullShader", ppHullShader, note_object(((void *const *)ppHullShader)[0]));
+        return answer;
+    }
     ONE("ppHullShader", ppHullShader, note_object(((void *const *)ppHullShader)[0]));
     ADOPT(ppHullShader, 1, &IID_ID3D11HullShader);
     return answer;
@@ -1678,10 +1750,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateDomainShader(void *T
     EACH("pShaderBytecode", pShaderBytecode, BytecodeLength, note_unsigned(((const uint8_t *)pShaderBytecode)[at]));
     VALUE("BytecodeLength", note_unsigned(BytecodeLength));
     VALUE("pClassLinkage", note_object(pClassLinkage));
+    ROOM("ppDomainShader", ppDomainShader, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateDomainShader(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppDomainShader);
     handing_out("ID3D11Device::CreateDomainShader");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDomainShader", ppDomainShader, note_object(((void *const *)ppDomainShader)[0]));
+        return answer;
+    }
     ONE("ppDomainShader", ppDomainShader, note_object(((void *const *)ppDomainShader)[0]));
     ADOPT(ppDomainShader, 1, &IID_ID3D11DomainShader);
     return answer;
@@ -1693,10 +1769,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateComputeShader(void *
     EACH("pShaderBytecode", pShaderBytecode, BytecodeLength, note_unsigned(((const uint8_t *)pShaderBytecode)[at]));
     VALUE("BytecodeLength", note_unsigned(BytecodeLength));
     VALUE("pClassLinkage", note_object(pClassLinkage));
+    ROOM("ppComputeShader", ppComputeShader, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateComputeShader(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppComputeShader);
     handing_out("ID3D11Device::CreateComputeShader");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppComputeShader", ppComputeShader, note_object(((void *const *)ppComputeShader)[0]));
+        return answer;
+    }
     ONE("ppComputeShader", ppComputeShader, note_object(((void *const *)ppComputeShader)[0]));
     ADOPT(ppComputeShader, 1, &IID_ID3D11ComputeShader);
     return answer;
@@ -1705,10 +1785,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateComputeShader(void *
 static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateClassLinkage(void *This, void * ppLinkage) {
     giving("ID3D11Device::CreateClassLinkage");
     VALUE("This", note_object(This));
+    ROOM("ppLinkage", ppLinkage, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateClassLinkage(This, ppLinkage);
     handing_out("ID3D11Device::CreateClassLinkage");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppLinkage", ppLinkage, note_object(((void *const *)ppLinkage)[0]));
+        return answer;
+    }
     ONE("ppLinkage", ppLinkage, note_object(((void *const *)ppLinkage)[0]));
     ADOPT(ppLinkage, 1, &IID_ID3D11ClassLinkage);
     return answer;
@@ -1718,10 +1802,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateBlendState(void *Thi
     giving("ID3D11Device::CreateBlendState");
     VALUE("This", note_object(This));
     ONE("pBlendStateDesc", pBlendStateDesc, read_D3D11_BLEND_DESC(&((const D3D11_BLEND_DESC *)pBlendStateDesc)[0]));
+    ROOM("ppBlendState", ppBlendState, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateBlendState(This, pBlendStateDesc, ppBlendState);
     handing_out("ID3D11Device::CreateBlendState");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppBlendState", ppBlendState, note_object(((void *const *)ppBlendState)[0]));
+        return answer;
+    }
     ONE("ppBlendState", ppBlendState, note_object(((void *const *)ppBlendState)[0]));
     ADOPT(ppBlendState, 1, &IID_ID3D11BlendState);
     return answer;
@@ -1731,10 +1819,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateDepthStencilState(vo
     giving("ID3D11Device::CreateDepthStencilState");
     VALUE("This", note_object(This));
     ONE("pDepthStencilDesc", pDepthStencilDesc, read_D3D11_DEPTH_STENCIL_DESC(&((const D3D11_DEPTH_STENCIL_DESC *)pDepthStencilDesc)[0]));
+    ROOM("ppDepthStencilState", ppDepthStencilState, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateDepthStencilState(This, pDepthStencilDesc, ppDepthStencilState);
     handing_out("ID3D11Device::CreateDepthStencilState");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDepthStencilState", ppDepthStencilState, note_object(((void *const *)ppDepthStencilState)[0]));
+        return answer;
+    }
     ONE("ppDepthStencilState", ppDepthStencilState, note_object(((void *const *)ppDepthStencilState)[0]));
     ADOPT(ppDepthStencilState, 1, &IID_ID3D11DepthStencilState);
     return answer;
@@ -1744,10 +1836,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateRasterizerState(void
     giving("ID3D11Device::CreateRasterizerState");
     VALUE("This", note_object(This));
     ONE("pRasterizerDesc", pRasterizerDesc, read_D3D11_RASTERIZER_DESC(&((const D3D11_RASTERIZER_DESC *)pRasterizerDesc)[0]));
+    ROOM("ppRasterizerState", ppRasterizerState, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateRasterizerState(This, pRasterizerDesc, ppRasterizerState);
     handing_out("ID3D11Device::CreateRasterizerState");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppRasterizerState", ppRasterizerState, note_object(((void *const *)ppRasterizerState)[0]));
+        return answer;
+    }
     ONE("ppRasterizerState", ppRasterizerState, note_object(((void *const *)ppRasterizerState)[0]));
     ADOPT(ppRasterizerState, 1, &IID_ID3D11RasterizerState);
     return answer;
@@ -1757,10 +1853,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateSamplerState(void *T
     giving("ID3D11Device::CreateSamplerState");
     VALUE("This", note_object(This));
     ONE("pSamplerDesc", pSamplerDesc, read_D3D11_SAMPLER_DESC(&((const D3D11_SAMPLER_DESC *)pSamplerDesc)[0]));
+    ROOM("ppSamplerState", ppSamplerState, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateSamplerState(This, pSamplerDesc, ppSamplerState);
     handing_out("ID3D11Device::CreateSamplerState");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSamplerState", ppSamplerState, note_object(((void *const *)ppSamplerState)[0]));
+        return answer;
+    }
     ONE("ppSamplerState", ppSamplerState, note_object(((void *const *)ppSamplerState)[0]));
     ADOPT(ppSamplerState, 1, &IID_ID3D11SamplerState);
     return answer;
@@ -1770,10 +1870,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateQuery(void *This, vo
     giving("ID3D11Device::CreateQuery");
     VALUE("This", note_object(This));
     ONE("pQueryDesc", pQueryDesc, read_D3D11_QUERY_DESC(&((const D3D11_QUERY_DESC *)pQueryDesc)[0]));
+    ROOM("ppQuery", ppQuery, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateQuery(This, pQueryDesc, ppQuery);
     handing_out("ID3D11Device::CreateQuery");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppQuery", ppQuery, note_object(((void *const *)ppQuery)[0]));
+        return answer;
+    }
     ONE("ppQuery", ppQuery, note_object(((void *const *)ppQuery)[0]));
     ADOPT(ppQuery, 1, &IID_ID3D11Query);
     return answer;
@@ -1783,10 +1887,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreatePredicate(void *This
     giving("ID3D11Device::CreatePredicate");
     VALUE("This", note_object(This));
     ONE("pPredicateDesc", pPredicateDesc, read_D3D11_QUERY_DESC(&((const D3D11_QUERY_DESC *)pPredicateDesc)[0]));
+    ROOM("ppPredicate", ppPredicate, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreatePredicate(This, pPredicateDesc, ppPredicate);
     handing_out("ID3D11Device::CreatePredicate");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppPredicate", ppPredicate, note_object(((void *const *)ppPredicate)[0]));
+        return answer;
+    }
     ONE("ppPredicate", ppPredicate, note_object(((void *const *)ppPredicate)[0]));
     ADOPT(ppPredicate, 1, &IID_ID3D11Predicate);
     return answer;
@@ -1796,10 +1904,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateCounter(void *This, 
     giving("ID3D11Device::CreateCounter");
     VALUE("This", note_object(This));
     ONE("pCounterDesc", pCounterDesc, read_D3D11_COUNTER_DESC(&((const D3D11_COUNTER_DESC *)pCounterDesc)[0]));
+    ROOM("ppCounter", ppCounter, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateCounter(This, pCounterDesc, ppCounter);
     handing_out("ID3D11Device::CreateCounter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppCounter", ppCounter, note_object(((void *const *)ppCounter)[0]));
+        return answer;
+    }
     ONE("ppCounter", ppCounter, note_object(((void *const *)ppCounter)[0]));
     ADOPT(ppCounter, 1, &IID_ID3D11Counter);
     return answer;
@@ -1809,10 +1921,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CreateDeferredContext(void
     giving("ID3D11Device::CreateDeferredContext");
     VALUE("This", note_object(This));
     VALUE("ContextFlags", note_unsigned(ContextFlags));
+    ROOM("ppDeferredContext", ppDeferredContext, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateDeferredContext(This, ContextFlags, ppDeferredContext);
     handing_out("ID3D11Device::CreateDeferredContext");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDeferredContext", ppDeferredContext, note_object(((void *const *)ppDeferredContext)[0]));
+        return answer;
+    }
     ONE("ppDeferredContext", ppDeferredContext, note_object(((void *const *)ppDeferredContext)[0]));
     ADOPT(ppDeferredContext, 1, &IID_ID3D11DeviceContext);
     return answer;
@@ -1823,10 +1939,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_OpenSharedResource(void *T
     VALUE("This", note_object(This));
     VALUE("hResource", note_unsigned((uintptr_t)hResource));
     ONE("ReturnedInterface", ReturnedInterface, note_id(&((const GUID *)ReturnedInterface)[0]));
+    ROOM("ppResource", ppResource, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->OpenSharedResource(This, hResource, ReturnedInterface, ppResource);
     handing_out("ID3D11Device::OpenSharedResource");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppResource", ppResource, note_object(((void *const *)ppResource)[0]));
+        return answer;
+    }
     ONE("ppResource", ppResource, note_object(((void *const *)ppResource)[0]));
     ADOPT(ppResource, 1, ReturnedInterface);
     return answer;
@@ -1836,10 +1956,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CheckFormatSupport(void *T
     giving("ID3D11Device::CheckFormatSupport");
     VALUE("This", note_object(This));
     VALUE("Format", note_signed(Format));
+    ROOM("pFormatSupport", pFormatSupport, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CheckFormatSupport(This, Format, pFormatSupport);
     handing_out("ID3D11Device::CheckFormatSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pFormatSupport", pFormatSupport, note_unsigned(((const uint32_t *)pFormatSupport)[0]));
     return answer;
 }
@@ -1849,10 +1972,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CheckMultisampleQualityLev
     VALUE("This", note_object(This));
     VALUE("Format", note_signed(Format));
     VALUE("SampleCount", note_unsigned(SampleCount));
+    ROOM("pNumQualityLevels", pNumQualityLevels, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CheckMultisampleQualityLevels(This, Format, SampleCount, pNumQualityLevels);
     handing_out("ID3D11Device::CheckMultisampleQualityLevels");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pNumQualityLevels", pNumQualityLevels, note_unsigned(((const uint32_t *)pNumQualityLevels)[0]));
     return answer;
 }
@@ -1860,6 +1986,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CheckMultisampleQualityLev
 static void STDMETHODCALLTYPE between_ID3D11Device_CheckCounterInfo(void *This, void * pCounterInfo) {
     giving("ID3D11Device::CheckCounterInfo");
     VALUE("This", note_object(This));
+    ROOM("pCounterInfo", pCounterInfo, 1);
     ((const ID3D11DeviceVtbl *)of_the_glue(This))->CheckCounterInfo(This, pCounterInfo);
     handing_out("ID3D11Device::CheckCounterInfo");
     ONE("pCounterInfo", pCounterInfo, read_D3D11_COUNTER_INFO(&((const D3D11_COUNTER_INFO *)pCounterInfo)[0]));
@@ -1869,20 +1996,27 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CheckCounter(void *This, v
     giving("ID3D11Device::CheckCounter");
     VALUE("This", note_object(This));
     ONE("pDesc", pDesc, read_D3D11_COUNTER_DESC(&((const D3D11_COUNTER_DESC *)pDesc)[0]));
+    ROOM("pType", pType, 1);
+    ROOM("pActiveCounters", pActiveCounters, 1);
+    ROOM("szName", szName, COUNT_AT(pNameLength));
+    ONE("pNameLength", pNameLength, note_unsigned(((const uint32_t *)pNameLength)[0]));
+    ROOM("szUnits", szUnits, COUNT_AT(pUnitsLength));
+    ONE("pUnitsLength", pUnitsLength, note_unsigned(((const uint32_t *)pUnitsLength)[0]));
+    ROOM("szDescription", szDescription, COUNT_AT(pDescriptionLength));
+    ONE("pDescriptionLength", pDescriptionLength, note_unsigned(((const uint32_t *)pDescriptionLength)[0]));
+    int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CheckCounter(This, pDesc, pType, pActiveCounters, szName, pNameLength, szUnits, pUnitsLength, szDescription, pDescriptionLength);
+    handing_out("ID3D11Device::CheckCounter");
+    VALUE("return", note_signed(answer));
+    if (answer < 0) {
+        return answer;
+    }
+    ONE("pType", pType, note_signed(((const int32_t *)pType)[0]));
+    ONE("pActiveCounters", pActiveCounters, note_unsigned(((const uint32_t *)pActiveCounters)[0]));
     VALUE("szName", note_text(szName));
     ONE("pNameLength", pNameLength, note_unsigned(((const uint32_t *)pNameLength)[0]));
     VALUE("szUnits", note_text(szUnits));
     ONE("pUnitsLength", pUnitsLength, note_unsigned(((const uint32_t *)pUnitsLength)[0]));
     VALUE("szDescription", note_text(szDescription));
-    ONE("pDescriptionLength", pDescriptionLength, note_unsigned(((const uint32_t *)pDescriptionLength)[0]));
-    int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CheckCounter(This, pDesc, pType, pActiveCounters, szName, pNameLength, szUnits, pUnitsLength, szDescription, pDescriptionLength);
-    handing_out("ID3D11Device::CheckCounter");
-    VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
-    ONE("pType", pType, note_signed(((const int32_t *)pType)[0]));
-    ONE("pActiveCounters", pActiveCounters, note_unsigned(((const uint32_t *)pActiveCounters)[0]));
-    ONE("pNameLength", pNameLength, note_unsigned(((const uint32_t *)pNameLength)[0]));
-    ONE("pUnitsLength", pUnitsLength, note_unsigned(((const uint32_t *)pUnitsLength)[0]));
     ONE("pDescriptionLength", pDescriptionLength, note_unsigned(((const uint32_t *)pDescriptionLength)[0]));
     return answer;
 }
@@ -1896,7 +2030,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_CheckFeatureSupport(void *
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CheckFeatureSupport(This, Feature, pFeatureSupportData, FeatureSupportDataSize);
     handing_out("ID3D11Device::CheckFeatureSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pFeatureSupportData", pFeatureSupportData, FeatureSupportDataSize, note_unsigned(((const uint8_t *)pFeatureSupportData)[at]));
     return answer;
 }
@@ -1910,7 +2046,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_GetPrivateData(void *This,
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->GetPrivateData(This, guid, pDataSize, pData);
     handing_out("ID3D11Device::GetPrivateData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDataSize", pDataSize, note_unsigned(((const uint32_t *)pDataSize)[0]));
     EACH("pData", pData, COUNT_AT(pDataSize), note_unsigned(((const uint8_t *)pData)[at]));
     return answer;
@@ -1925,7 +2063,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_SetPrivateData(void *This,
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->SetPrivateData(This, guid, DataSize, pData);
     handing_out("ID3D11Device::SetPrivateData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1937,7 +2077,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_SetPrivateDataInterface(vo
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->SetPrivateDataInterface(This, guid, pData);
     handing_out("ID3D11Device::SetPrivateDataInterface");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -1965,13 +2107,16 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_GetDeviceRemovedReason(voi
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->GetDeviceRemovedReason(This);
     handing_out("ID3D11Device::GetDeviceRemovedReason");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static void STDMETHODCALLTYPE between_ID3D11Device_GetImmediateContext(void *This, void * ppImmediateContext) {
     giving("ID3D11Device::GetImmediateContext");
     VALUE("This", note_object(This));
+    ROOM("ppImmediateContext", ppImmediateContext, 1);
     ((const ID3D11DeviceVtbl *)of_the_glue(This))->GetImmediateContext(This, ppImmediateContext);
     handing_out("ID3D11Device::GetImmediateContext");
     ONE("ppImmediateContext", ppImmediateContext, note_object(((void *const *)ppImmediateContext)[0]));
@@ -1985,7 +2130,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device_SetExceptionMode(void *Thi
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->SetExceptionMode(This, RaiseFlags);
     handing_out("ID3D11Device::SetExceptionMode");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2001,6 +2148,7 @@ static uint32_t STDMETHODCALLTYPE between_ID3D11Device_GetExceptionMode(void *Th
 static void STDMETHODCALLTYPE between_ID3D11DeviceChild_GetDevice(void *This, void * ppDevice) {
     giving("ID3D11DeviceChild::GetDevice");
     VALUE("This", note_object(This));
+    ROOM("ppDevice", ppDevice, 1);
     ((const ID3D11DeviceChildVtbl *)of_the_glue(This))->GetDevice(This, ppDevice);
     handing_out("ID3D11DeviceChild::GetDevice");
     ONE("ppDevice", ppDevice, note_object(((void *const *)ppDevice)[0]));
@@ -2016,7 +2164,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceChild_GetPrivateData(void *
     int32_t answer = ((const ID3D11DeviceChildVtbl *)of_the_glue(This))->GetPrivateData(This, guid, pDataSize, pData);
     handing_out("ID3D11DeviceChild::GetPrivateData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDataSize", pDataSize, note_unsigned(((const uint32_t *)pDataSize)[0]));
     EACH("pData", pData, COUNT_AT(pDataSize), note_unsigned(((const uint8_t *)pData)[at]));
     return answer;
@@ -2031,7 +2181,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceChild_SetPrivateData(void *
     int32_t answer = ((const ID3D11DeviceChildVtbl *)of_the_glue(This))->SetPrivateData(This, guid, DataSize, pData);
     handing_out("ID3D11DeviceChild::SetPrivateData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2043,7 +2195,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceChild_SetPrivateDataInterfa
     int32_t answer = ((const ID3D11DeviceChildVtbl *)of_the_glue(This))->SetPrivateDataInterface(This, guid, pData);
     handing_out("ID3D11DeviceChild::SetPrivateDataInterface");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2054,7 +2208,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_SetMessageCountLimit(vo
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->SetMessageCountLimit(This, MessageCountLimit);
     handing_out("ID3D11InfoQueue::SetMessageCountLimit");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2074,7 +2230,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_GetMessage(void *This, 
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->GetMessage(This, MessageIndex, pMessage, pMessageByteLength);
     handing_out("ID3D11InfoQueue::GetMessage");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pMessage", pMessage, COUNT_AT(pMessageByteLength), note_unsigned(((const uint8_t *)pMessage)[at]));
     ONE("pMessageByteLength", pMessageByteLength, note_unsigned(((const uintptr_t *)pMessageByteLength)[0]));
     return answer;
@@ -2141,7 +2299,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_AddStorageFilterEntries
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->AddStorageFilterEntries(This, pFilter);
     handing_out("ID3D11InfoQueue::AddStorageFilterEntries");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2153,7 +2313,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_GetStorageFilter(void *
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->GetStorageFilter(This, pFilter, pFilterByteLength);
     handing_out("ID3D11InfoQueue::GetStorageFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), note_unsigned(((const uint8_t *)pFilter)[at]));
     ONE("pFilterByteLength", pFilterByteLength, note_unsigned(((const uintptr_t *)pFilterByteLength)[0]));
     return answer;
@@ -2172,7 +2334,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_PushEmptyStorageFilter(
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->PushEmptyStorageFilter(This);
     handing_out("ID3D11InfoQueue::PushEmptyStorageFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2182,7 +2346,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_PushCopyOfStorageFilter
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->PushCopyOfStorageFilter(This);
     handing_out("ID3D11InfoQueue::PushCopyOfStorageFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2193,7 +2359,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_PushStorageFilter(void 
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->PushStorageFilter(This, pFilter);
     handing_out("ID3D11InfoQueue::PushStorageFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2220,7 +2388,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_AddRetrievalFilterEntri
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->AddRetrievalFilterEntries(This, pFilter);
     handing_out("ID3D11InfoQueue::AddRetrievalFilterEntries");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2232,7 +2402,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_GetRetrievalFilter(void
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->GetRetrievalFilter(This, pFilter, pFilterByteLength);
     handing_out("ID3D11InfoQueue::GetRetrievalFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), note_unsigned(((const uint8_t *)pFilter)[at]));
     ONE("pFilterByteLength", pFilterByteLength, note_unsigned(((const uintptr_t *)pFilterByteLength)[0]));
     return answer;
@@ -2251,7 +2423,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_PushEmptyRetrievalFilte
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->PushEmptyRetrievalFilter(This);
     handing_out("ID3D11InfoQueue::PushEmptyRetrievalFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2261,7 +2435,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_PushCopyOfRetrievalFilt
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->PushCopyOfRetrievalFilter(This);
     handing_out("ID3D11InfoQueue::PushCopyOfRetrievalFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2272,7 +2448,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_PushRetrievalFilter(voi
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->PushRetrievalFilter(This, pFilter);
     handing_out("ID3D11InfoQueue::PushRetrievalFilter");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2302,7 +2480,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_AddMessage(void *This, 
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->AddMessage(This, Category, Severity, ID, pDescription);
     handing_out("ID3D11InfoQueue::AddMessage");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2314,7 +2494,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_AddApplicationMessage(v
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->AddApplicationMessage(This, Severity, pDescription);
     handing_out("ID3D11InfoQueue::AddApplicationMessage");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2326,7 +2508,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_SetBreakOnCategory(void
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->SetBreakOnCategory(This, Category, bEnable);
     handing_out("ID3D11InfoQueue::SetBreakOnCategory");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2338,7 +2522,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_SetBreakOnSeverity(void
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->SetBreakOnSeverity(This, Severity, bEnable);
     handing_out("ID3D11InfoQueue::SetBreakOnSeverity");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2350,7 +2536,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_SetBreakOnID(void *This
     int32_t answer = ((const ID3D11InfoQueueVtbl *)of_the_glue(This))->SetBreakOnID(This, ID, bEnable);
     handing_out("ID3D11InfoQueue::SetBreakOnID");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2442,7 +2630,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11RefDefaultTrackingOptions_SetTrac
     int32_t answer = ((const ID3D11RefDefaultTrackingOptionsVtbl *)of_the_glue(This))->SetTrackingOptions(This, ResourceTypeFlags, Options);
     handing_out("ID3D11RefDefaultTrackingOptions::SetTrackingOptions");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2453,17 +2643,22 @@ static int32_t STDMETHODCALLTYPE between_ID3D11RefTrackingOptions_SetTrackingOpt
     int32_t answer = ((const ID3D11RefTrackingOptionsVtbl *)of_the_glue(This))->SetTrackingOptions(This, uOptions);
     handing_out("ID3D11RefTrackingOptions::SetTrackingOptions");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static int32_t STDMETHODCALLTYPE between_ID3D11ShaderTrace_TraceReady(void *This, void * pTestCount) {
     giving("ID3D11ShaderTrace::TraceReady");
     VALUE("This", note_object(This));
+    ROOM("pTestCount", pTestCount, 1);
     int32_t answer = ((const ID3D11ShaderTraceVtbl *)of_the_glue(This))->TraceReady(This, pTestCount);
     handing_out("ID3D11ShaderTrace::TraceReady");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pTestCount", pTestCount, note_unsigned(((const uint64_t *)pTestCount)[0]));
     return answer;
 }
@@ -2478,10 +2673,13 @@ static void STDMETHODCALLTYPE between_ID3D11ShaderTrace_ResetTrace(void *This) {
 static int32_t STDMETHODCALLTYPE between_ID3D11ShaderTrace_GetTraceStats(void *This, void * pTraceStats) {
     giving("ID3D11ShaderTrace::GetTraceStats");
     VALUE("This", note_object(This));
+    ROOM("pTraceStats", pTraceStats, 1);
     int32_t answer = ((const ID3D11ShaderTraceVtbl *)of_the_glue(This))->GetTraceStats(This, pTraceStats);
     handing_out("ID3D11ShaderTrace::GetTraceStats");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pTraceStats", pTraceStats, read_D3D11_TRACE_STATS(&((const D3D11_TRACE_STATS *)pTraceStats)[0]));
     return answer;
 }
@@ -2493,7 +2691,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11ShaderTrace_PSSelectStamp(void *T
     int32_t answer = ((const ID3D11ShaderTraceVtbl *)of_the_glue(This))->PSSelectStamp(This, stampIndex);
     handing_out("ID3D11ShaderTrace::PSSelectStamp");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2501,10 +2701,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11ShaderTrace_GetInitialRegisterCon
     giving("ID3D11ShaderTrace::GetInitialRegisterContents");
     VALUE("This", note_object(This));
     ONE("pRegister", pRegister, read_D3D11_TRACE_REGISTER(&((const D3D11_TRACE_REGISTER *)pRegister)[0]));
+    ROOM("pValue", pValue, 1);
     int32_t answer = ((const ID3D11ShaderTraceVtbl *)of_the_glue(This))->GetInitialRegisterContents(This, pRegister, pValue);
     handing_out("ID3D11ShaderTrace::GetInitialRegisterContents");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pValue", pValue, read_D3D11_TRACE_VALUE(&((const D3D11_TRACE_VALUE *)pValue)[0]));
     return answer;
 }
@@ -2513,10 +2716,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11ShaderTrace_GetStep(void *This, u
     giving("ID3D11ShaderTrace::GetStep");
     VALUE("This", note_object(This));
     VALUE("stepIndex", note_unsigned(stepIndex));
+    ROOM("pTraceStep", pTraceStep, 1);
     int32_t answer = ((const ID3D11ShaderTraceVtbl *)of_the_glue(This))->GetStep(This, stepIndex, pTraceStep);
     handing_out("ID3D11ShaderTrace::GetStep");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pTraceStep", pTraceStep, read_D3D11_TRACE_STEP(&((const D3D11_TRACE_STEP *)pTraceStep)[0]));
     return answer;
 }
@@ -2526,10 +2732,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11ShaderTrace_GetWrittenRegister(vo
     VALUE("This", note_object(This));
     VALUE("stepIndex", note_unsigned(stepIndex));
     VALUE("writtenRegisterIndex", note_unsigned(writtenRegisterIndex));
+    ROOM("pRegister", pRegister, 1);
+    ROOM("pValue", pValue, 1);
     int32_t answer = ((const ID3D11ShaderTraceVtbl *)of_the_glue(This))->GetWrittenRegister(This, stepIndex, writtenRegisterIndex, pRegister, pValue);
     handing_out("ID3D11ShaderTrace::GetWrittenRegister");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pRegister", pRegister, read_D3D11_TRACE_REGISTER(&((const D3D11_TRACE_REGISTER *)pRegister)[0]));
     ONE("pValue", pValue, read_D3D11_TRACE_VALUE(&((const D3D11_TRACE_VALUE *)pValue)[0]));
     return answer;
@@ -2540,10 +2750,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11ShaderTrace_GetReadRegister(void 
     VALUE("This", note_object(This));
     VALUE("stepIndex", note_unsigned(stepIndex));
     VALUE("readRegisterIndex", note_unsigned(readRegisterIndex));
+    ROOM("pRegister", pRegister, 1);
+    ROOM("pValue", pValue, 1);
     int32_t answer = ((const ID3D11ShaderTraceVtbl *)of_the_glue(This))->GetReadRegister(This, stepIndex, readRegisterIndex, pRegister, pValue);
     handing_out("ID3D11ShaderTrace::GetReadRegister");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pRegister", pRegister, read_D3D11_TRACE_REGISTER(&((const D3D11_TRACE_REGISTER *)pRegister)[0]));
     ONE("pValue", pValue, read_D3D11_TRACE_VALUE(&((const D3D11_TRACE_VALUE *)pValue)[0]));
     return answer;
@@ -2554,10 +2768,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11ShaderTraceFactory_CreateShaderTr
     VALUE("This", note_object(This));
     VALUE("pShader", note_object(pShader));
     ONE("pTraceDesc", pTraceDesc, read_D3D11_SHADER_TRACE_DESC(&((const D3D11_SHADER_TRACE_DESC *)pTraceDesc)[0]));
+    ROOM("ppShaderTrace", ppShaderTrace, 1);
     int32_t answer = ((const ID3D11ShaderTraceFactoryVtbl *)of_the_glue(This))->CreateShaderTrace(This, pShader, pTraceDesc, ppShaderTrace);
     handing_out("ID3D11ShaderTraceFactory::CreateShaderTrace");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppShaderTrace", ppShaderTrace, note_object(((void *const *)ppShaderTrace)[0]));
+        return answer;
+    }
     ONE("ppShaderTrace", ppShaderTrace, note_object(((void *const *)ppShaderTrace)[0]));
     ADOPT(ppShaderTrace, 1, &IID_ID3D11ShaderTrace);
     return answer;
@@ -2590,7 +2808,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11TracingDevice_SetShaderTrackingOp
     int32_t answer = ((const ID3D11TracingDeviceVtbl *)of_the_glue(This))->SetShaderTrackingOptionsByType(This, ResourceTypeFlags, Options);
     handing_out("ID3D11TracingDevice::SetShaderTrackingOptionsByType");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2602,7 +2822,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11TracingDevice_SetShaderTrackingOp
     int32_t answer = ((const ID3D11TracingDeviceVtbl *)of_the_glue(This))->SetShaderTrackingOptions(This, pShader, Options);
     handing_out("ID3D11TracingDevice::SetShaderTrackingOptions");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2611,10 +2833,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CreateVideoDecoder(vo
     VALUE("This", note_object(This));
     ONE("pVideoDesc", pVideoDesc, read_D3D11_VIDEO_DECODER_DESC(&((const D3D11_VIDEO_DECODER_DESC *)pVideoDesc)[0]));
     ONE("pConfig", pConfig, read_D3D11_VIDEO_DECODER_CONFIG(&((const D3D11_VIDEO_DECODER_CONFIG *)pConfig)[0]));
+    ROOM("ppDecoder", ppDecoder, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CreateVideoDecoder(This, pVideoDesc, pConfig, ppDecoder);
     handing_out("ID3D11VideoDevice::CreateVideoDecoder");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDecoder", ppDecoder, note_object(((void *const *)ppDecoder)[0]));
+        return answer;
+    }
     ONE("ppDecoder", ppDecoder, note_object(((void *const *)ppDecoder)[0]));
     ADOPT(ppDecoder, 1, &IID_ID3D11VideoDecoder);
     return answer;
@@ -2625,10 +2851,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CreateVideoProcessor(
     VALUE("This", note_object(This));
     VALUE("pEnum", note_object(pEnum));
     VALUE("RateConversionIndex", note_unsigned(RateConversionIndex));
+    ROOM("ppVideoProcessor", ppVideoProcessor, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CreateVideoProcessor(This, pEnum, RateConversionIndex, ppVideoProcessor);
     handing_out("ID3D11VideoDevice::CreateVideoProcessor");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppVideoProcessor", ppVideoProcessor, note_object(((void *const *)ppVideoProcessor)[0]));
+        return answer;
+    }
     ONE("ppVideoProcessor", ppVideoProcessor, note_object(((void *const *)ppVideoProcessor)[0]));
     ADOPT(ppVideoProcessor, 1, &IID_ID3D11VideoProcessor);
     return answer;
@@ -2638,10 +2868,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CreateAuthenticatedCh
     giving("ID3D11VideoDevice::CreateAuthenticatedChannel");
     VALUE("This", note_object(This));
     VALUE("ChannelType", note_signed(ChannelType));
+    ROOM("ppAuthenticatedChannel", ppAuthenticatedChannel, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CreateAuthenticatedChannel(This, ChannelType, ppAuthenticatedChannel);
     handing_out("ID3D11VideoDevice::CreateAuthenticatedChannel");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppAuthenticatedChannel", ppAuthenticatedChannel, note_object(((void *const *)ppAuthenticatedChannel)[0]));
+        return answer;
+    }
     ONE("ppAuthenticatedChannel", ppAuthenticatedChannel, note_object(((void *const *)ppAuthenticatedChannel)[0]));
     ADOPT(ppAuthenticatedChannel, 1, &IID_ID3D11AuthenticatedChannel);
     return answer;
@@ -2653,10 +2887,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CreateCryptoSession(v
     ONE("pCryptoType", pCryptoType, note_id(&((const GUID *)pCryptoType)[0]));
     ONE("pDecoderProfile", pDecoderProfile, note_id(&((const GUID *)pDecoderProfile)[0]));
     ONE("pKeyExchangeType", pKeyExchangeType, note_id(&((const GUID *)pKeyExchangeType)[0]));
+    ROOM("ppCryptoSession", ppCryptoSession, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CreateCryptoSession(This, pCryptoType, pDecoderProfile, pKeyExchangeType, ppCryptoSession);
     handing_out("ID3D11VideoDevice::CreateCryptoSession");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppCryptoSession", ppCryptoSession, note_object(((void *const *)ppCryptoSession)[0]));
+        return answer;
+    }
     ONE("ppCryptoSession", ppCryptoSession, note_object(((void *const *)ppCryptoSession)[0]));
     ADOPT(ppCryptoSession, 1, &IID_ID3D11CryptoSession);
     return answer;
@@ -2667,10 +2905,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CreateVideoDecoderOut
     VALUE("This", note_object(This));
     VALUE("pResource", note_object(pResource));
     ONE("pDesc", pDesc, read_D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC(&((const D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC *)pDesc)[0]));
+    ROOM("ppVDOVView", ppVDOVView, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CreateVideoDecoderOutputView(This, pResource, pDesc, ppVDOVView);
     handing_out("ID3D11VideoDevice::CreateVideoDecoderOutputView");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppVDOVView", ppVDOVView, note_object(((void *const *)ppVDOVView)[0]));
+        return answer;
+    }
     ONE("ppVDOVView", ppVDOVView, note_object(((void *const *)ppVDOVView)[0]));
     ADOPT(ppVDOVView, 1, &IID_ID3D11VideoDecoderOutputView);
     return answer;
@@ -2682,10 +2924,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CreateVideoProcessorI
     VALUE("pResource", note_object(pResource));
     VALUE("pEnum", note_object(pEnum));
     ONE("pDesc", pDesc, read_D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC(&((const D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC *)pDesc)[0]));
+    ROOM("ppVPIView", ppVPIView, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CreateVideoProcessorInputView(This, pResource, pEnum, pDesc, ppVPIView);
     handing_out("ID3D11VideoDevice::CreateVideoProcessorInputView");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppVPIView", ppVPIView, note_object(((void *const *)ppVPIView)[0]));
+        return answer;
+    }
     ONE("ppVPIView", ppVPIView, note_object(((void *const *)ppVPIView)[0]));
     ADOPT(ppVPIView, 1, &IID_ID3D11VideoProcessorInputView);
     return answer;
@@ -2697,10 +2943,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CreateVideoProcessorO
     VALUE("pResource", note_object(pResource));
     VALUE("pEnum", note_object(pEnum));
     ONE("pDesc", pDesc, read_D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC(&((const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC *)pDesc)[0]));
+    ROOM("ppVPOView", ppVPOView, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CreateVideoProcessorOutputView(This, pResource, pEnum, pDesc, ppVPOView);
     handing_out("ID3D11VideoDevice::CreateVideoProcessorOutputView");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppVPOView", ppVPOView, note_object(((void *const *)ppVPOView)[0]));
+        return answer;
+    }
     ONE("ppVPOView", ppVPOView, note_object(((void *const *)ppVPOView)[0]));
     ADOPT(ppVPOView, 1, &IID_ID3D11VideoProcessorOutputView);
     return answer;
@@ -2710,10 +2960,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CreateVideoProcessorE
     giving("ID3D11VideoDevice::CreateVideoProcessorEnumerator");
     VALUE("This", note_object(This));
     ONE("pDesc", pDesc, read_D3D11_VIDEO_PROCESSOR_CONTENT_DESC(&((const D3D11_VIDEO_PROCESSOR_CONTENT_DESC *)pDesc)[0]));
+    ROOM("ppEnum", ppEnum, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CreateVideoProcessorEnumerator(This, pDesc, ppEnum);
     handing_out("ID3D11VideoDevice::CreateVideoProcessorEnumerator");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppEnum", ppEnum, note_object(((void *const *)ppEnum)[0]));
+        return answer;
+    }
     ONE("ppEnum", ppEnum, note_object(((void *const *)ppEnum)[0]));
     ADOPT(ppEnum, 1, &IID_ID3D11VideoProcessorEnumerator);
     return answer;
@@ -2732,10 +2986,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_GetVideoDecoderProfil
     giving("ID3D11VideoDevice::GetVideoDecoderProfile");
     VALUE("This", note_object(This));
     VALUE("Index", note_unsigned(Index));
+    ROOM("pDecoderProfile", pDecoderProfile, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->GetVideoDecoderProfile(This, Index, pDecoderProfile);
     handing_out("ID3D11VideoDevice::GetVideoDecoderProfile");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDecoderProfile", pDecoderProfile, note_id(&((const GUID *)pDecoderProfile)[0]));
     return answer;
 }
@@ -2745,10 +3002,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CheckVideoDecoderForm
     VALUE("This", note_object(This));
     ONE("pDecoderProfile", pDecoderProfile, note_id(&((const GUID *)pDecoderProfile)[0]));
     VALUE("Format", note_signed(Format));
+    ROOM("pSupported", pSupported, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CheckVideoDecoderFormat(This, pDecoderProfile, Format, pSupported);
     handing_out("ID3D11VideoDevice::CheckVideoDecoderFormat");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pSupported", pSupported, note_signed(((const int32_t *)pSupported)[0]));
     return answer;
 }
@@ -2757,10 +3017,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_GetVideoDecoderConfig
     giving("ID3D11VideoDevice::GetVideoDecoderConfigCount");
     VALUE("This", note_object(This));
     ONE("pDesc", pDesc, read_D3D11_VIDEO_DECODER_DESC(&((const D3D11_VIDEO_DECODER_DESC *)pDesc)[0]));
+    ROOM("pCount", pCount, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->GetVideoDecoderConfigCount(This, pDesc, pCount);
     handing_out("ID3D11VideoDevice::GetVideoDecoderConfigCount");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pCount", pCount, note_unsigned(((const uint32_t *)pCount)[0]));
     return answer;
 }
@@ -2770,10 +3033,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_GetVideoDecoderConfig
     VALUE("This", note_object(This));
     ONE("pDesc", pDesc, read_D3D11_VIDEO_DECODER_DESC(&((const D3D11_VIDEO_DECODER_DESC *)pDesc)[0]));
     VALUE("Index", note_unsigned(Index));
+    ROOM("pConfig", pConfig, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->GetVideoDecoderConfig(This, pDesc, Index, pConfig);
     handing_out("ID3D11VideoDevice::GetVideoDecoderConfig");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pConfig", pConfig, read_D3D11_VIDEO_DECODER_CONFIG(&((const D3D11_VIDEO_DECODER_CONFIG *)pConfig)[0]));
     return answer;
 }
@@ -2783,10 +3049,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_GetContentProtectionC
     VALUE("This", note_object(This));
     ONE("pCryptoType", pCryptoType, note_id(&((const GUID *)pCryptoType)[0]));
     ONE("pDecoderProfile", pDecoderProfile, note_id(&((const GUID *)pDecoderProfile)[0]));
+    ROOM("pCaps", pCaps, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->GetContentProtectionCaps(This, pCryptoType, pDecoderProfile, pCaps);
     handing_out("ID3D11VideoDevice::GetContentProtectionCaps");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pCaps", pCaps, read_D3D11_VIDEO_CONTENT_PROTECTION_CAPS(&((const D3D11_VIDEO_CONTENT_PROTECTION_CAPS *)pCaps)[0]));
     return answer;
 }
@@ -2797,10 +3066,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CheckCryptoKeyExchang
     ONE("pCryptoType", pCryptoType, note_id(&((const GUID *)pCryptoType)[0]));
     ONE("pDecoderProfile", pDecoderProfile, note_id(&((const GUID *)pDecoderProfile)[0]));
     VALUE("Index", note_unsigned(Index));
+    ROOM("pKeyExchangeType", pKeyExchangeType, 1);
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->CheckCryptoKeyExchange(This, pCryptoType, pDecoderProfile, Index, pKeyExchangeType);
     handing_out("ID3D11VideoDevice::CheckCryptoKeyExchange");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pKeyExchangeType", pKeyExchangeType, note_id(&((const GUID *)pKeyExchangeType)[0]));
     return answer;
 }
@@ -2814,7 +3086,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_SetPrivateData(void *
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->SetPrivateData(This, guid, DataSize, pData);
     handing_out("ID3D11VideoDevice::SetPrivateData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2826,7 +3100,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_SetPrivateDataInterfa
     int32_t answer = ((const ID3D11VideoDeviceVtbl *)of_the_glue(This))->SetPrivateDataInterface(This, guid, pData);
     handing_out("ID3D11VideoDevice::SetPrivateDataInterface");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -2878,10 +3154,13 @@ static uint32_t STDMETHODCALLTYPE between_ID3D11Asynchronous_GetDataSize(void *T
 static int32_t STDMETHODCALLTYPE between_ID3D11AuthenticatedChannel_GetCertificateSize(void *This, void * pCertificateSize) {
     giving("ID3D11AuthenticatedChannel::GetCertificateSize");
     VALUE("This", note_object(This));
+    ROOM("pCertificateSize", pCertificateSize, 1);
     int32_t answer = ((const ID3D11AuthenticatedChannelVtbl *)of_the_glue(This))->GetCertificateSize(This, pCertificateSize);
     handing_out("ID3D11AuthenticatedChannel::GetCertificateSize");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pCertificateSize", pCertificateSize, note_unsigned(((const uint32_t *)pCertificateSize)[0]));
     return answer;
 }
@@ -2894,7 +3173,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11AuthenticatedChannel_GetCertifica
     int32_t answer = ((const ID3D11AuthenticatedChannelVtbl *)of_the_glue(This))->GetCertificate(This, CertificateSize, pCertificate);
     handing_out("ID3D11AuthenticatedChannel::GetCertificate");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pCertificate", pCertificate, CertificateSize, note_unsigned(((const uint8_t *)pCertificate)[at]));
     return answer;
 }
@@ -2902,6 +3183,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11AuthenticatedChannel_GetCertifica
 static void STDMETHODCALLTYPE between_ID3D11AuthenticatedChannel_GetChannelHandle(void *This, void * pChannelHandle) {
     giving("ID3D11AuthenticatedChannel::GetChannelHandle");
     VALUE("This", note_object(This));
+    ROOM("pChannelHandle", pChannelHandle, 1);
     ((const ID3D11AuthenticatedChannelVtbl *)of_the_glue(This))->GetChannelHandle(This, pChannelHandle);
     handing_out("ID3D11AuthenticatedChannel::GetChannelHandle");
     ONE("pChannelHandle", pChannelHandle, note_unsigned((uintptr_t)((void *const *)pChannelHandle)[0]));
@@ -2910,6 +3192,7 @@ static void STDMETHODCALLTYPE between_ID3D11AuthenticatedChannel_GetChannelHandl
 static void STDMETHODCALLTYPE between_ID3D11BlendState_GetDesc(void *This, void * pDesc) {
     giving("ID3D11BlendState::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11BlendStateVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11BlendState::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_BLEND_DESC(&((const D3D11_BLEND_DESC *)pDesc)[0]));
@@ -2918,6 +3201,7 @@ static void STDMETHODCALLTYPE between_ID3D11BlendState_GetDesc(void *This, void 
 static void STDMETHODCALLTYPE between_ID3D11ClassInstance_GetClassLinkage(void *This, void * ppLinkage) {
     giving("ID3D11ClassInstance::GetClassLinkage");
     VALUE("This", note_object(This));
+    ROOM("ppLinkage", ppLinkage, 1);
     ((const ID3D11ClassInstanceVtbl *)of_the_glue(This))->GetClassLinkage(This, ppLinkage);
     handing_out("ID3D11ClassInstance::GetClassLinkage");
     ONE("ppLinkage", ppLinkage, note_object(((void *const *)ppLinkage)[0]));
@@ -2927,6 +3211,7 @@ static void STDMETHODCALLTYPE between_ID3D11ClassInstance_GetClassLinkage(void *
 static void STDMETHODCALLTYPE between_ID3D11ClassInstance_GetDesc(void *This, void * pDesc) {
     giving("ID3D11ClassInstance::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11ClassInstanceVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11ClassInstance::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_CLASS_INSTANCE_DESC(&((const D3D11_CLASS_INSTANCE_DESC *)pDesc)[0]));
@@ -2935,20 +3220,22 @@ static void STDMETHODCALLTYPE between_ID3D11ClassInstance_GetDesc(void *This, vo
 static void STDMETHODCALLTYPE between_ID3D11ClassInstance_GetInstanceName(void *This, void * pInstanceName, void * pBufferLength) {
     giving("ID3D11ClassInstance::GetInstanceName");
     VALUE("This", note_object(This));
-    VALUE("pInstanceName", note_text(pInstanceName));
+    ROOM("pInstanceName", pInstanceName, COUNT_AT(pBufferLength));
     ONE("pBufferLength", pBufferLength, note_unsigned(((const uintptr_t *)pBufferLength)[0]));
     ((const ID3D11ClassInstanceVtbl *)of_the_glue(This))->GetInstanceName(This, pInstanceName, pBufferLength);
     handing_out("ID3D11ClassInstance::GetInstanceName");
+    VALUE("pInstanceName", note_text(pInstanceName));
     ONE("pBufferLength", pBufferLength, note_unsigned(((const uintptr_t *)pBufferLength)[0]));
 }
 
 static void STDMETHODCALLTYPE between_ID3D11ClassInstance_GetTypeName(void *This, void * pTypeName, void * pBufferLength) {
     giving("ID3D11ClassInstance::GetTypeName");
     VALUE("This", note_object(This));
-    VALUE("pTypeName", note_text(pTypeName));
+    ROOM("pTypeName", pTypeName, COUNT_AT(pBufferLength));
     ONE("pBufferLength", pBufferLength, note_unsigned(((const uintptr_t *)pBufferLength)[0]));
     ((const ID3D11ClassInstanceVtbl *)of_the_glue(This))->GetTypeName(This, pTypeName, pBufferLength);
     handing_out("ID3D11ClassInstance::GetTypeName");
+    VALUE("pTypeName", note_text(pTypeName));
     ONE("pBufferLength", pBufferLength, note_unsigned(((const uintptr_t *)pBufferLength)[0]));
 }
 
@@ -2957,10 +3244,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11ClassLinkage_GetClassInstance(voi
     VALUE("This", note_object(This));
     VALUE("pClassInstanceName", note_text(pClassInstanceName));
     VALUE("InstanceIndex", note_unsigned(InstanceIndex));
+    ROOM("ppInstance", ppInstance, 1);
     int32_t answer = ((const ID3D11ClassLinkageVtbl *)of_the_glue(This))->GetClassInstance(This, pClassInstanceName, InstanceIndex, ppInstance);
     handing_out("ID3D11ClassLinkage::GetClassInstance");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppInstance", ppInstance, note_object(((void *const *)ppInstance)[0]));
+        return answer;
+    }
     ONE("ppInstance", ppInstance, note_object(((void *const *)ppInstance)[0]));
     ADOPT(ppInstance, 1, &IID_ID3D11ClassInstance);
     return answer;
@@ -2974,10 +3265,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11ClassLinkage_CreateClassInstance(
     VALUE("ConstantVectorOffset", note_unsigned(ConstantVectorOffset));
     VALUE("TextureOffset", note_unsigned(TextureOffset));
     VALUE("SamplerOffset", note_unsigned(SamplerOffset));
+    ROOM("ppInstance", ppInstance, 1);
     int32_t answer = ((const ID3D11ClassLinkageVtbl *)of_the_glue(This))->CreateClassInstance(This, pClassTypeName, ConstantBufferOffset, ConstantVectorOffset, TextureOffset, SamplerOffset, ppInstance);
     handing_out("ID3D11ClassLinkage::CreateClassInstance");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppInstance", ppInstance, note_object(((void *const *)ppInstance)[0]));
+        return answer;
+    }
     ONE("ppInstance", ppInstance, note_object(((void *const *)ppInstance)[0]));
     ADOPT(ppInstance, 1, &IID_ID3D11ClassInstance);
     return answer;
@@ -2995,6 +3290,7 @@ static uint32_t STDMETHODCALLTYPE between_ID3D11CommandList_GetContextFlags(void
 static void STDMETHODCALLTYPE between_ID3D11CryptoSession_GetCryptoType(void *This, void * pCryptoType) {
     giving("ID3D11CryptoSession::GetCryptoType");
     VALUE("This", note_object(This));
+    ROOM("pCryptoType", pCryptoType, 1);
     ((const ID3D11CryptoSessionVtbl *)of_the_glue(This))->GetCryptoType(This, pCryptoType);
     handing_out("ID3D11CryptoSession::GetCryptoType");
     ONE("pCryptoType", pCryptoType, note_id(&((const GUID *)pCryptoType)[0]));
@@ -3003,6 +3299,7 @@ static void STDMETHODCALLTYPE between_ID3D11CryptoSession_GetCryptoType(void *Th
 static void STDMETHODCALLTYPE between_ID3D11CryptoSession_GetDecoderProfile(void *This, void * pDecoderProfile) {
     giving("ID3D11CryptoSession::GetDecoderProfile");
     VALUE("This", note_object(This));
+    ROOM("pDecoderProfile", pDecoderProfile, 1);
     ((const ID3D11CryptoSessionVtbl *)of_the_glue(This))->GetDecoderProfile(This, pDecoderProfile);
     handing_out("ID3D11CryptoSession::GetDecoderProfile");
     ONE("pDecoderProfile", pDecoderProfile, note_id(&((const GUID *)pDecoderProfile)[0]));
@@ -3011,10 +3308,13 @@ static void STDMETHODCALLTYPE between_ID3D11CryptoSession_GetDecoderProfile(void
 static int32_t STDMETHODCALLTYPE between_ID3D11CryptoSession_GetCertificateSize(void *This, void * pCertificateSize) {
     giving("ID3D11CryptoSession::GetCertificateSize");
     VALUE("This", note_object(This));
+    ROOM("pCertificateSize", pCertificateSize, 1);
     int32_t answer = ((const ID3D11CryptoSessionVtbl *)of_the_glue(This))->GetCertificateSize(This, pCertificateSize);
     handing_out("ID3D11CryptoSession::GetCertificateSize");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pCertificateSize", pCertificateSize, note_unsigned(((const uint32_t *)pCertificateSize)[0]));
     return answer;
 }
@@ -3027,7 +3327,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11CryptoSession_GetCertificate(void
     int32_t answer = ((const ID3D11CryptoSessionVtbl *)of_the_glue(This))->GetCertificate(This, CertificateSize, pCertificate);
     handing_out("ID3D11CryptoSession::GetCertificate");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pCertificate", pCertificate, CertificateSize, note_unsigned(((const uint8_t *)pCertificate)[at]));
     return answer;
 }
@@ -3035,6 +3337,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11CryptoSession_GetCertificate(void
 static void STDMETHODCALLTYPE between_ID3D11CryptoSession_GetCryptoSessionHandle(void *This, void * pCryptoSessionHandle) {
     giving("ID3D11CryptoSession::GetCryptoSessionHandle");
     VALUE("This", note_object(This));
+    ROOM("pCryptoSessionHandle", pCryptoSessionHandle, 1);
     ((const ID3D11CryptoSessionVtbl *)of_the_glue(This))->GetCryptoSessionHandle(This, pCryptoSessionHandle);
     handing_out("ID3D11CryptoSession::GetCryptoSessionHandle");
     ONE("pCryptoSessionHandle", pCryptoSessionHandle, note_unsigned((uintptr_t)((void *const *)pCryptoSessionHandle)[0]));
@@ -3043,6 +3346,7 @@ static void STDMETHODCALLTYPE between_ID3D11CryptoSession_GetCryptoSessionHandle
 static void STDMETHODCALLTYPE between_ID3D11DepthStencilState_GetDesc(void *This, void * pDesc) {
     giving("ID3D11DepthStencilState::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11DepthStencilStateVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11DepthStencilState::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_DEPTH_STENCIL_DESC(&((const D3D11_DEPTH_STENCIL_DESC *)pDesc)[0]));
@@ -3051,6 +3355,7 @@ static void STDMETHODCALLTYPE between_ID3D11DepthStencilState_GetDesc(void *This
 static void STDMETHODCALLTYPE between_ID3D11Device1_GetImmediateContext1(void *This, void * ppImmediateContext) {
     giving("ID3D11Device1::GetImmediateContext1");
     VALUE("This", note_object(This));
+    ROOM("ppImmediateContext", ppImmediateContext, 1);
     ((const ID3D11Device1Vtbl *)of_the_glue(This))->GetImmediateContext1(This, ppImmediateContext);
     handing_out("ID3D11Device1::GetImmediateContext1");
     ONE("ppImmediateContext", ppImmediateContext, note_object(((void *const *)ppImmediateContext)[0]));
@@ -3061,10 +3366,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device1_CreateDeferredContext1(vo
     giving("ID3D11Device1::CreateDeferredContext1");
     VALUE("This", note_object(This));
     VALUE("ContextFlags", note_unsigned(ContextFlags));
+    ROOM("ppDeferredContext", ppDeferredContext, 1);
     int32_t answer = ((const ID3D11Device1Vtbl *)of_the_glue(This))->CreateDeferredContext1(This, ContextFlags, ppDeferredContext);
     handing_out("ID3D11Device1::CreateDeferredContext1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDeferredContext", ppDeferredContext, note_object(((void *const *)ppDeferredContext)[0]));
+        return answer;
+    }
     ONE("ppDeferredContext", ppDeferredContext, note_object(((void *const *)ppDeferredContext)[0]));
     ADOPT(ppDeferredContext, 1, &IID_ID3D11DeviceContext1);
     return answer;
@@ -3074,10 +3383,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device1_CreateBlendState1(void *T
     giving("ID3D11Device1::CreateBlendState1");
     VALUE("This", note_object(This));
     ONE("pBlendStateDesc", pBlendStateDesc, read_D3D11_BLEND_DESC1(&((const D3D11_BLEND_DESC1 *)pBlendStateDesc)[0]));
+    ROOM("ppBlendState", ppBlendState, 1);
     int32_t answer = ((const ID3D11Device1Vtbl *)of_the_glue(This))->CreateBlendState1(This, pBlendStateDesc, ppBlendState);
     handing_out("ID3D11Device1::CreateBlendState1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppBlendState", ppBlendState, note_object(((void *const *)ppBlendState)[0]));
+        return answer;
+    }
     ONE("ppBlendState", ppBlendState, note_object(((void *const *)ppBlendState)[0]));
     ADOPT(ppBlendState, 1, &IID_ID3D11BlendState1);
     return answer;
@@ -3087,10 +3400,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device1_CreateRasterizerState1(vo
     giving("ID3D11Device1::CreateRasterizerState1");
     VALUE("This", note_object(This));
     ONE("pRasterizerDesc", pRasterizerDesc, read_D3D11_RASTERIZER_DESC1(&((const D3D11_RASTERIZER_DESC1 *)pRasterizerDesc)[0]));
+    ROOM("ppRasterizerState", ppRasterizerState, 1);
     int32_t answer = ((const ID3D11Device1Vtbl *)of_the_glue(This))->CreateRasterizerState1(This, pRasterizerDesc, ppRasterizerState);
     handing_out("ID3D11Device1::CreateRasterizerState1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppRasterizerState", ppRasterizerState, note_object(((void *const *)ppRasterizerState)[0]));
+        return answer;
+    }
     ONE("ppRasterizerState", ppRasterizerState, note_object(((void *const *)ppRasterizerState)[0]));
     ADOPT(ppRasterizerState, 1, &IID_ID3D11RasterizerState1);
     return answer;
@@ -3104,10 +3421,15 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device1_CreateDeviceContextState(
     VALUE("FeatureLevels", note_unsigned(FeatureLevels));
     VALUE("SDKVersion", note_unsigned(SDKVersion));
     ONE("EmulatedInterface", EmulatedInterface, note_id(&((const GUID *)EmulatedInterface)[0]));
+    ROOM("pChosenFeatureLevel", pChosenFeatureLevel, 1);
+    ROOM("ppContextState", ppContextState, 1);
     int32_t answer = ((const ID3D11Device1Vtbl *)of_the_glue(This))->CreateDeviceContextState(This, Flags, pFeatureLevels, FeatureLevels, SDKVersion, EmulatedInterface, pChosenFeatureLevel, ppContextState);
     handing_out("ID3D11Device1::CreateDeviceContextState");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppContextState", ppContextState, note_object(((void *const *)ppContextState)[0]));
+        return answer;
+    }
     ONE("pChosenFeatureLevel", pChosenFeatureLevel, note_signed(((const int32_t *)pChosenFeatureLevel)[0]));
     ONE("ppContextState", ppContextState, note_object(((void *const *)ppContextState)[0]));
     ADOPT(ppContextState, 1, &IID_ID3DDeviceContextState);
@@ -3119,10 +3441,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device1_OpenSharedResource1(void 
     VALUE("This", note_object(This));
     VALUE("hResource", note_unsigned((uintptr_t)hResource));
     ONE("returnedInterface", returnedInterface, note_id(&((const GUID *)returnedInterface)[0]));
+    ROOM("ppResource", ppResource, 1);
     int32_t answer = ((const ID3D11Device1Vtbl *)of_the_glue(This))->OpenSharedResource1(This, hResource, returnedInterface, ppResource);
     handing_out("ID3D11Device1::OpenSharedResource1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppResource", ppResource, note_object(((void *const *)ppResource)[0]));
+        return answer;
+    }
     ONE("ppResource", ppResource, note_object(((void *const *)ppResource)[0]));
     ADOPT(ppResource, 1, returnedInterface);
     return answer;
@@ -3134,10 +3460,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device1_OpenSharedResourceByName(
     VALUE("lpName", note_units(lpName));
     VALUE("dwDesiredAccess", note_unsigned(dwDesiredAccess));
     ONE("returnedInterface", returnedInterface, note_id(&((const GUID *)returnedInterface)[0]));
+    ROOM("ppResource", ppResource, 1);
     int32_t answer = ((const ID3D11Device1Vtbl *)of_the_glue(This))->OpenSharedResourceByName(This, lpName, dwDesiredAccess, returnedInterface, ppResource);
     handing_out("ID3D11Device1::OpenSharedResourceByName");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppResource", ppResource, note_object(((void *const *)ppResource)[0]));
+        return answer;
+    }
     ONE("ppResource", ppResource, note_object(((void *const *)ppResource)[0]));
     ADOPT(ppResource, 1, returnedInterface);
     return answer;
@@ -3219,10 +3549,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceContext_Map(void *This, voi
     VALUE("Subresource", note_unsigned(Subresource));
     VALUE("MapType", note_signed(MapType));
     VALUE("MapFlags", note_unsigned(MapFlags));
+    ROOM("pMappedResource", pMappedResource, 1);
     int32_t answer = ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->Map(This, pResource, Subresource, MapType, MapFlags, pMappedResource);
     handing_out("ID3D11DeviceContext::Map");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pMappedResource", pMappedResource, read_D3D11_MAPPED_SUBRESOURCE(&((const D3D11_MAPPED_SUBRESOURCE *)pMappedResource)[0]));
     return answer;
 }
@@ -3373,7 +3706,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceContext_GetData(void *This,
     int32_t answer = ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->GetData(This, pAsync, pData, DataSize, GetDataFlags);
     handing_out("ID3D11DeviceContext::GetData");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pData", pData, DataSize, note_unsigned(((const uint8_t *)pData)[at]));
     return answer;
 }
@@ -3821,6 +4156,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_PSGetShaderResources(v
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_PSGetShader(void *This, void * ppPixelShader, void * ppClassInstances, void * pNumClassInstances) {
     giving("ID3D11DeviceContext::PSGetShader");
     VALUE("This", note_object(This));
+    ROOM("ppPixelShader", ppPixelShader, 1);
     ROOM("ppClassInstances", ppClassInstances, COUNT_AT(pNumClassInstances));
     ONE("pNumClassInstances", pNumClassInstances, note_unsigned(((const uint32_t *)pNumClassInstances)[0]));
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->PSGetShader(This, ppPixelShader, ppClassInstances, pNumClassInstances);
@@ -3847,6 +4183,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_PSGetSamplers(void *Th
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_VSGetShader(void *This, void * ppVertexShader, void * ppClassInstances, void * pNumClassInstances) {
     giving("ID3D11DeviceContext::VSGetShader");
     VALUE("This", note_object(This));
+    ROOM("ppVertexShader", ppVertexShader, 1);
     ROOM("ppClassInstances", ppClassInstances, COUNT_AT(pNumClassInstances));
     ONE("pNumClassInstances", pNumClassInstances, note_unsigned(((const uint32_t *)pNumClassInstances)[0]));
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->VSGetShader(This, ppVertexShader, ppClassInstances, pNumClassInstances);
@@ -3873,6 +4210,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_PSGetConstantBuffers(v
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_IAGetInputLayout(void *This, void * ppInputLayout) {
     giving("ID3D11DeviceContext::IAGetInputLayout");
     VALUE("This", note_object(This));
+    ROOM("ppInputLayout", ppInputLayout, 1);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->IAGetInputLayout(This, ppInputLayout);
     handing_out("ID3D11DeviceContext::IAGetInputLayout");
     ONE("ppInputLayout", ppInputLayout, note_object(((void *const *)ppInputLayout)[0]));
@@ -3898,6 +4236,9 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_IAGetVertexBuffers(voi
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_IAGetIndexBuffer(void *This, void * pIndexBuffer, void * Format, void * Offset) {
     giving("ID3D11DeviceContext::IAGetIndexBuffer");
     VALUE("This", note_object(This));
+    ROOM("pIndexBuffer", pIndexBuffer, 1);
+    ROOM("Format", Format, 1);
+    ROOM("Offset", Offset, 1);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->IAGetIndexBuffer(This, pIndexBuffer, Format, Offset);
     handing_out("ID3D11DeviceContext::IAGetIndexBuffer");
     ONE("pIndexBuffer", pIndexBuffer, note_object(((void *const *)pIndexBuffer)[0]));
@@ -3921,6 +4262,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_GSGetConstantBuffers(v
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_GSGetShader(void *This, void * ppGeometryShader, void * ppClassInstances, void * pNumClassInstances) {
     giving("ID3D11DeviceContext::GSGetShader");
     VALUE("This", note_object(This));
+    ROOM("ppGeometryShader", ppGeometryShader, 1);
     ROOM("ppClassInstances", ppClassInstances, COUNT_AT(pNumClassInstances));
     ONE("pNumClassInstances", pNumClassInstances, note_unsigned(((const uint32_t *)pNumClassInstances)[0]));
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->GSGetShader(This, ppGeometryShader, ppClassInstances, pNumClassInstances);
@@ -3935,6 +4277,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_GSGetShader(void *This
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_IAGetPrimitiveTopology(void *This, void * pTopology) {
     giving("ID3D11DeviceContext::IAGetPrimitiveTopology");
     VALUE("This", note_object(This));
+    ROOM("pTopology", pTopology, 1);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->IAGetPrimitiveTopology(This, pTopology);
     handing_out("ID3D11DeviceContext::IAGetPrimitiveTopology");
     ONE("pTopology", pTopology, note_signed(((const int32_t *)pTopology)[0]));
@@ -3967,6 +4310,8 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_VSGetSamplers(void *Th
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_GetPredication(void *This, void * ppPredicate, void * pPredicateValue) {
     giving("ID3D11DeviceContext::GetPredication");
     VALUE("This", note_object(This));
+    ROOM("ppPredicate", ppPredicate, 1);
+    ROOM("pPredicateValue", pPredicateValue, 1);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->GetPredication(This, ppPredicate, pPredicateValue);
     handing_out("ID3D11DeviceContext::GetPredication");
     ONE("ppPredicate", ppPredicate, note_object(((void *const *)ppPredicate)[0]));
@@ -4003,6 +4348,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_OMGetRenderTargets(voi
     VALUE("This", note_object(This));
     VALUE("NumViews", note_unsigned(NumViews));
     ROOM("ppRenderTargetViews", ppRenderTargetViews, NumViews);
+    ROOM("ppDepthStencilView", ppDepthStencilView, 1);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->OMGetRenderTargets(This, NumViews, ppRenderTargetViews, ppDepthStencilView);
     handing_out("ID3D11DeviceContext::OMGetRenderTargets");
     EACH("ppRenderTargetViews", ppRenderTargetViews, NumViews, note_object(((void *const *)ppRenderTargetViews)[at]));
@@ -4016,6 +4362,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_OMGetRenderTargetsAndU
     VALUE("This", note_object(This));
     VALUE("NumRTVs", note_unsigned(NumRTVs));
     ROOM("ppRenderTargetViews", ppRenderTargetViews, NumRTVs);
+    ROOM("ppDepthStencilView", ppDepthStencilView, 1);
     VALUE("UAVStartSlot", note_unsigned(UAVStartSlot));
     VALUE("NumUAVs", note_unsigned(NumUAVs));
     ROOM("ppUnorderedAccessViews", ppUnorderedAccessViews, NumUAVs);
@@ -4032,7 +4379,9 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_OMGetRenderTargetsAndU
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_OMGetBlendState(void *This, void * ppBlendState, void * BlendFactor, void * pSampleMask) {
     giving("ID3D11DeviceContext::OMGetBlendState");
     VALUE("This", note_object(This));
+    ROOM("ppBlendState", ppBlendState, 1);
     ROOM("BlendFactor", BlendFactor, 4);
+    ROOM("pSampleMask", pSampleMask, 1);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->OMGetBlendState(This, ppBlendState, BlendFactor, pSampleMask);
     handing_out("ID3D11DeviceContext::OMGetBlendState");
     ONE("ppBlendState", ppBlendState, note_object(((void *const *)ppBlendState)[0]));
@@ -4044,6 +4393,8 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_OMGetBlendState(void *
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_OMGetDepthStencilState(void *This, void * ppDepthStencilState, void * pStencilRef) {
     giving("ID3D11DeviceContext::OMGetDepthStencilState");
     VALUE("This", note_object(This));
+    ROOM("ppDepthStencilState", ppDepthStencilState, 1);
+    ROOM("pStencilRef", pStencilRef, 1);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->OMGetDepthStencilState(This, ppDepthStencilState, pStencilRef);
     handing_out("ID3D11DeviceContext::OMGetDepthStencilState");
     ONE("ppDepthStencilState", ppDepthStencilState, note_object(((void *const *)ppDepthStencilState)[0]));
@@ -4065,6 +4416,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_SOGetTargets(void *Thi
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_RSGetState(void *This, void * ppRasterizerState) {
     giving("ID3D11DeviceContext::RSGetState");
     VALUE("This", note_object(This));
+    ROOM("ppRasterizerState", ppRasterizerState, 1);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->RSGetState(This, ppRasterizerState);
     handing_out("ID3D11DeviceContext::RSGetState");
     ONE("ppRasterizerState", ppRasterizerState, note_object(((void *const *)ppRasterizerState)[0]));
@@ -4108,6 +4460,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_HSGetShaderResources(v
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_HSGetShader(void *This, void * ppHullShader, void * ppClassInstances, void * pNumClassInstances) {
     giving("ID3D11DeviceContext::HSGetShader");
     VALUE("This", note_object(This));
+    ROOM("ppHullShader", ppHullShader, 1);
     ROOM("ppClassInstances", ppClassInstances, COUNT_AT(pNumClassInstances));
     ONE("pNumClassInstances", pNumClassInstances, note_unsigned(((const uint32_t *)pNumClassInstances)[0]));
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->HSGetShader(This, ppHullShader, ppClassInstances, pNumClassInstances);
@@ -4158,6 +4511,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_DSGetShaderResources(v
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_DSGetShader(void *This, void * ppDomainShader, void * ppClassInstances, void * pNumClassInstances) {
     giving("ID3D11DeviceContext::DSGetShader");
     VALUE("This", note_object(This));
+    ROOM("ppDomainShader", ppDomainShader, 1);
     ROOM("ppClassInstances", ppClassInstances, COUNT_AT(pNumClassInstances));
     ONE("pNumClassInstances", pNumClassInstances, note_unsigned(((const uint32_t *)pNumClassInstances)[0]));
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->DSGetShader(This, ppDomainShader, ppClassInstances, pNumClassInstances);
@@ -4220,6 +4574,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext_CSGetUnorderedAccessVi
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext_CSGetShader(void *This, void * ppComputeShader, void * ppClassInstances, void * pNumClassInstances) {
     giving("ID3D11DeviceContext::CSGetShader");
     VALUE("This", note_object(This));
+    ROOM("ppComputeShader", ppComputeShader, 1);
     ROOM("ppClassInstances", ppClassInstances, COUNT_AT(pNumClassInstances));
     ONE("pNumClassInstances", pNumClassInstances, note_unsigned(((const uint32_t *)pNumClassInstances)[0]));
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->CSGetShader(This, ppComputeShader, ppClassInstances, pNumClassInstances);
@@ -4291,10 +4646,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceContext_FinishCommandList(v
     giving("ID3D11DeviceContext::FinishCommandList");
     VALUE("This", note_object(This));
     VALUE("RestoreDeferredContextState", note_signed(RestoreDeferredContextState));
+    ROOM("ppCommandList", ppCommandList, 1);
     int32_t answer = ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->FinishCommandList(This, RestoreDeferredContextState, ppCommandList);
     handing_out("ID3D11DeviceContext::FinishCommandList");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppCommandList", ppCommandList, note_object(((void *const *)ppCommandList)[0]));
+        return answer;
+    }
     ONE("ppCommandList", ppCommandList, note_object(((void *const *)ppCommandList)[0]));
     ADOPT(ppCommandList, 1, &IID_ID3D11CommandList);
     return answer;
@@ -4306,10 +4665,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Fence_CreateSharedHandle(void *Th
     ONE("pAttributes", pAttributes, read_SECURITY_ATTRIBUTES(&((const SECURITY_ATTRIBUTES *)pAttributes)[0]));
     VALUE("dwAccess", note_unsigned(dwAccess));
     VALUE("lpName", note_units(lpName));
+    ROOM("pHandle", pHandle, 1);
     int32_t answer = ((const ID3D11FenceVtbl *)of_the_glue(This))->CreateSharedHandle(This, pAttributes, dwAccess, lpName, pHandle);
     handing_out("ID3D11Fence::CreateSharedHandle");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pHandle", pHandle, note_unsigned((uintptr_t)((void *const *)pHandle)[0]));
     return answer;
 }
@@ -4331,13 +4693,16 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Fence_SetEventOnCompletion(void *
     int32_t answer = ((const ID3D11FenceVtbl *)of_the_glue(This))->SetEventOnCompletion(This, Value, hEvent);
     handing_out("ID3D11Fence::SetEventOnCompletion");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
 static void STDMETHODCALLTYPE between_ID3D11RasterizerState_GetDesc(void *This, void * pDesc) {
     giving("ID3D11RasterizerState::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11RasterizerStateVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11RasterizerState::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_RASTERIZER_DESC(&((const D3D11_RASTERIZER_DESC *)pDesc)[0]));
@@ -4346,6 +4711,7 @@ static void STDMETHODCALLTYPE between_ID3D11RasterizerState_GetDesc(void *This, 
 static void STDMETHODCALLTYPE between_ID3D11Resource_GetType(void *This, void * pResourceDimension) {
     giving("ID3D11Resource::GetType");
     VALUE("This", note_object(This));
+    ROOM("pResourceDimension", pResourceDimension, 1);
     ((const ID3D11ResourceVtbl *)of_the_glue(This))->GetType(This, pResourceDimension);
     handing_out("ID3D11Resource::GetType");
     ONE("pResourceDimension", pResourceDimension, note_signed(((const int32_t *)pResourceDimension)[0]));
@@ -4371,6 +4737,7 @@ static uint32_t STDMETHODCALLTYPE between_ID3D11Resource_GetEvictionPriority(voi
 static void STDMETHODCALLTYPE between_ID3D11SamplerState_GetDesc(void *This, void * pDesc) {
     giving("ID3D11SamplerState::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11SamplerStateVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11SamplerState::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_SAMPLER_DESC(&((const D3D11_SAMPLER_DESC *)pDesc)[0]));
@@ -4381,10 +4748,15 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_GetDecoderBuffer(voi
     VALUE("This", note_object(This));
     VALUE("pDecoder", note_object(pDecoder));
     VALUE("Type", note_signed(Type));
+    ROOM("pBufferSize", pBufferSize, 1);
+    ROOM("ppBuffer", ppBuffer, 1);
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->GetDecoderBuffer(This, pDecoder, Type, pBufferSize, ppBuffer);
     handing_out("ID3D11VideoContext::GetDecoderBuffer");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppBuffer", ppBuffer, note_object(((void *const *)ppBuffer)[0]));
+        return answer;
+    }
     ONE("pBufferSize", pBufferSize, note_unsigned(((const uint32_t *)pBufferSize)[0]));
     ONE("ppBuffer", ppBuffer, note_object(((void *const *)ppBuffer)[0]));
     return answer;
@@ -4398,7 +4770,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_ReleaseDecoderBuffer
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->ReleaseDecoderBuffer(This, pDecoder, Type);
     handing_out("ID3D11VideoContext::ReleaseDecoderBuffer");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -4412,7 +4786,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_DecoderBeginFrame(vo
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->DecoderBeginFrame(This, pDecoder, pView, ContentKeySize, pContentKey);
     handing_out("ID3D11VideoContext::DecoderBeginFrame");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -4423,7 +4799,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_DecoderEndFrame(void
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->DecoderEndFrame(This, pDecoder);
     handing_out("ID3D11VideoContext::DecoderEndFrame");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -4436,7 +4814,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_SubmitDecoderBuffers
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->SubmitDecoderBuffers(This, pDecoder, NumBuffers, pBufferDesc);
     handing_out("ID3D11VideoContext::SubmitDecoderBuffers");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -4526,6 +4906,8 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetOutput
     giving("ID3D11VideoContext::VideoProcessorGetOutputTargetRect");
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
+    ROOM("Enabled", Enabled, 1);
+    ROOM("pRect", pRect, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetOutputTargetRect(This, pVideoProcessor, Enabled, pRect);
     handing_out("ID3D11VideoContext::VideoProcessorGetOutputTargetRect");
     ONE("Enabled", Enabled, note_signed(((const int32_t *)Enabled)[0]));
@@ -4536,6 +4918,8 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetOutput
     giving("ID3D11VideoContext::VideoProcessorGetOutputBackgroundColor");
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
+    ROOM("pYCbCr", pYCbCr, 1);
+    ROOM("pColor", pColor, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetOutputBackgroundColor(This, pVideoProcessor, pYCbCr, pColor);
     handing_out("ID3D11VideoContext::VideoProcessorGetOutputBackgroundColor");
     ONE("pYCbCr", pYCbCr, note_signed(((const int32_t *)pYCbCr)[0]));
@@ -4546,6 +4930,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetOutput
     giving("ID3D11VideoContext::VideoProcessorGetOutputColorSpace");
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
+    ROOM("pColorSpace", pColorSpace, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetOutputColorSpace(This, pVideoProcessor, pColorSpace);
     handing_out("ID3D11VideoContext::VideoProcessorGetOutputColorSpace");
     ONE("pColorSpace", pColorSpace, read_D3D11_VIDEO_PROCESSOR_COLOR_SPACE(&((const D3D11_VIDEO_PROCESSOR_COLOR_SPACE *)pColorSpace)[0]));
@@ -4555,6 +4940,8 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetOutput
     giving("ID3D11VideoContext::VideoProcessorGetOutputAlphaFillMode");
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
+    ROOM("pAlphaFillMode", pAlphaFillMode, 1);
+    ROOM("pStreamIndex", pStreamIndex, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetOutputAlphaFillMode(This, pVideoProcessor, pAlphaFillMode, pStreamIndex);
     handing_out("ID3D11VideoContext::VideoProcessorGetOutputAlphaFillMode");
     ONE("pAlphaFillMode", pAlphaFillMode, note_signed(((const int32_t *)pAlphaFillMode)[0]));
@@ -4565,6 +4952,8 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetOutput
     giving("ID3D11VideoContext::VideoProcessorGetOutputConstriction");
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
+    ROOM("pEnabled", pEnabled, 1);
+    ROOM("pSize", pSize, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetOutputConstriction(This, pVideoProcessor, pEnabled, pSize);
     handing_out("ID3D11VideoContext::VideoProcessorGetOutputConstriction");
     ONE("pEnabled", pEnabled, note_signed(((const int32_t *)pEnabled)[0]));
@@ -4575,6 +4964,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetOutput
     giving("ID3D11VideoContext::VideoProcessorGetOutputStereoMode");
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
+    ROOM("pEnabled", pEnabled, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetOutputStereoMode(This, pVideoProcessor, pEnabled);
     handing_out("ID3D11VideoContext::VideoProcessorGetOutputStereoMode");
     ONE("pEnabled", pEnabled, note_signed(((const int32_t *)pEnabled)[0]));
@@ -4750,6 +5140,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pFrameFormat", pFrameFormat, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamFrameFormat(This, pVideoProcessor, StreamIndex, pFrameFormat);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamFrameFormat");
     ONE("pFrameFormat", pFrameFormat, note_signed(((const int32_t *)pFrameFormat)[0]));
@@ -4760,6 +5151,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pColorSpace", pColorSpace, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamColorSpace(This, pVideoProcessor, StreamIndex, pColorSpace);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamColorSpace");
     ONE("pColorSpace", pColorSpace, read_D3D11_VIDEO_PROCESSOR_COLOR_SPACE(&((const D3D11_VIDEO_PROCESSOR_COLOR_SPACE *)pColorSpace)[0]));
@@ -4770,6 +5162,9 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pOutputRate", pOutputRate, 1);
+    ROOM("pRepeatFrame", pRepeatFrame, 1);
+    ROOM("pCustomRate", pCustomRate, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamOutputRate(This, pVideoProcessor, StreamIndex, pOutputRate, pRepeatFrame, pCustomRate);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamOutputRate");
     ONE("pOutputRate", pOutputRate, note_signed(((const int32_t *)pOutputRate)[0]));
@@ -4782,6 +5177,8 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pEnabled", pEnabled, 1);
+    ROOM("pRect", pRect, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamSourceRect(This, pVideoProcessor, StreamIndex, pEnabled, pRect);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamSourceRect");
     ONE("pEnabled", pEnabled, note_signed(((const int32_t *)pEnabled)[0]));
@@ -4793,6 +5190,8 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pEnabled", pEnabled, 1);
+    ROOM("pRect", pRect, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamDestRect(This, pVideoProcessor, StreamIndex, pEnabled, pRect);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamDestRect");
     ONE("pEnabled", pEnabled, note_signed(((const int32_t *)pEnabled)[0]));
@@ -4804,6 +5203,8 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pEnabled", pEnabled, 1);
+    ROOM("pAlpha", pAlpha, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamAlpha(This, pVideoProcessor, StreamIndex, pEnabled, pAlpha);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamAlpha");
     ONE("pEnabled", pEnabled, note_signed(((const int32_t *)pEnabled)[0]));
@@ -4827,6 +5228,9 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pEnabled", pEnabled, 1);
+    ROOM("pSourceAspectRatio", pSourceAspectRatio, 1);
+    ROOM("pDestinationAspectRatio", pDestinationAspectRatio, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamPixelAspectRatio(This, pVideoProcessor, StreamIndex, pEnabled, pSourceAspectRatio, pDestinationAspectRatio);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamPixelAspectRatio");
     ONE("pEnabled", pEnabled, note_signed(((const int32_t *)pEnabled)[0]));
@@ -4839,6 +5243,9 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pEnabled", pEnabled, 1);
+    ROOM("pLower", pLower, 1);
+    ROOM("pUpper", pUpper, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamLumaKey(This, pVideoProcessor, StreamIndex, pEnabled, pLower, pUpper);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamLumaKey");
     ONE("pEnabled", pEnabled, note_signed(((const int32_t *)pEnabled)[0]));
@@ -4851,6 +5258,12 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pEnable", pEnable, 1);
+    ROOM("pFormat", pFormat, 1);
+    ROOM("pLeftViewFrame0", pLeftViewFrame0, 1);
+    ROOM("pBaseViewFrame0", pBaseViewFrame0, 1);
+    ROOM("pFlipMode", pFlipMode, 1);
+    ROOM("MonoOffset", MonoOffset, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamStereoFormat(This, pVideoProcessor, StreamIndex, pEnable, pFormat, pLeftViewFrame0, pBaseViewFrame0, pFlipMode, MonoOffset);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamStereoFormat");
     ONE("pEnable", pEnable, note_signed(((const int32_t *)pEnable)[0]));
@@ -4866,6 +5279,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pEnabled", pEnabled, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamAutoProcessingMode(This, pVideoProcessor, StreamIndex, pEnabled);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamAutoProcessingMode");
     ONE("pEnabled", pEnabled, note_signed(((const int32_t *)pEnabled)[0]));
@@ -4877,6 +5291,8 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
     VALUE("Filter", note_signed(Filter));
+    ROOM("pEnabled", pEnabled, 1);
+    ROOM("pLevel", pLevel, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamFilter(This, pVideoProcessor, StreamIndex, Filter, pEnabled, pLevel);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamFilter");
     ONE("pEnabled", pEnabled, note_signed(((const int32_t *)pEnabled)[0]));
@@ -4909,7 +5325,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorBlt(vo
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorBlt(This, pVideoProcessor, pView, OutputFrame, StreamCount, pStreams);
     handing_out("ID3D11VideoContext::VideoProcessorBlt");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -4922,7 +5340,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_NegotiateCryptoSessi
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->NegotiateCryptoSessionKeyExchange(This, pCryptoSession, DataSize, pData);
     handing_out("ID3D11VideoContext::NegotiateCryptoSessionKeyExchange");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pData", pData, DataSize, note_unsigned(((const uint8_t *)pData)[at]));
     return answer;
 }
@@ -4984,7 +5404,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_GetEncryptionBltKey(
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->GetEncryptionBltKey(This, pCryptoSession, KeySize, pReadbackKey);
     handing_out("ID3D11VideoContext::GetEncryptionBltKey");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pReadbackKey", pReadbackKey, KeySize, note_unsigned(((const uint8_t *)pReadbackKey)[at]));
     return answer;
 }
@@ -4998,7 +5420,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_NegotiateAuthenticat
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->NegotiateAuthenticatedChannelKeyExchange(This, pChannel, DataSize, pData);
     handing_out("ID3D11VideoContext::NegotiateAuthenticatedChannelKeyExchange");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pData", pData, DataSize, note_unsigned(((const uint8_t *)pData)[at]));
     return answer;
 }
@@ -5014,7 +5438,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_QueryAuthenticatedCh
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->QueryAuthenticatedChannel(This, pChannel, InputSize, pInput, OutputSize, pOutput);
     handing_out("ID3D11VideoContext::QueryAuthenticatedChannel");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pOutput", pOutput, OutputSize, note_unsigned(((const uint8_t *)pOutput)[at]));
     return answer;
 }
@@ -5025,10 +5451,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext_ConfigureAuthenticat
     VALUE("pChannel", note_object(pChannel));
     VALUE("InputSize", note_unsigned(InputSize));
     EACH("pInput", pInput, InputSize, note_unsigned(((const uint8_t *)pInput)[at]));
+    ROOM("pOutput", pOutput, 1);
     int32_t answer = ((const ID3D11VideoContextVtbl *)of_the_glue(This))->ConfigureAuthenticatedChannel(This, pChannel, InputSize, pInput, pOutput);
     handing_out("ID3D11VideoContext::ConfigureAuthenticatedChannel");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pOutput", pOutput, read_D3D11_AUTHENTICATED_CONFIGURE_OUTPUT(&((const D3D11_AUTHENTICATED_CONFIGURE_OUTPUT *)pOutput)[0]));
     return answer;
 }
@@ -5049,6 +5478,8 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pEnable", pEnable, 1);
+    ROOM("pRotation", pRotation, 1);
     ((const ID3D11VideoContextVtbl *)of_the_glue(This))->VideoProcessorGetStreamRotation(This, pVideoProcessor, StreamIndex, pEnable, pRotation);
     handing_out("ID3D11VideoContext::VideoProcessorGetStreamRotation");
     ONE("pEnable", pEnable, note_signed(((const int32_t *)pEnable)[0]));
@@ -5058,10 +5489,14 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext_VideoProcessorGetStream
 static int32_t STDMETHODCALLTYPE between_ID3D11VideoDecoder_GetCreationParameters(void *This, void * pVideoDesc, void * pConfig) {
     giving("ID3D11VideoDecoder::GetCreationParameters");
     VALUE("This", note_object(This));
+    ROOM("pVideoDesc", pVideoDesc, 1);
+    ROOM("pConfig", pConfig, 1);
     int32_t answer = ((const ID3D11VideoDecoderVtbl *)of_the_glue(This))->GetCreationParameters(This, pVideoDesc, pConfig);
     handing_out("ID3D11VideoDecoder::GetCreationParameters");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pVideoDesc", pVideoDesc, read_D3D11_VIDEO_DECODER_DESC(&((const D3D11_VIDEO_DECODER_DESC *)pVideoDesc)[0]));
     ONE("pConfig", pConfig, read_D3D11_VIDEO_DECODER_CONFIG(&((const D3D11_VIDEO_DECODER_CONFIG *)pConfig)[0]));
     return answer;
@@ -5070,10 +5505,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDecoder_GetCreationParameter
 static int32_t STDMETHODCALLTYPE between_ID3D11VideoDecoder_GetDriverHandle(void *This, void * pDriverHandle) {
     giving("ID3D11VideoDecoder::GetDriverHandle");
     VALUE("This", note_object(This));
+    ROOM("pDriverHandle", pDriverHandle, 1);
     int32_t answer = ((const ID3D11VideoDecoderVtbl *)of_the_glue(This))->GetDriverHandle(This, pDriverHandle);
     handing_out("ID3D11VideoDecoder::GetDriverHandle");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDriverHandle", pDriverHandle, note_unsigned((uintptr_t)((void *const *)pDriverHandle)[0]));
     return answer;
 }
@@ -5084,10 +5522,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice1_GetCryptoSessionPriv
     ONE("pCryptoType", pCryptoType, note_id(&((const GUID *)pCryptoType)[0]));
     ONE("pDecoderProfile", pDecoderProfile, note_id(&((const GUID *)pDecoderProfile)[0]));
     ONE("pKeyExchangeType", pKeyExchangeType, note_id(&((const GUID *)pKeyExchangeType)[0]));
+    ROOM("pPrivateInputSize", pPrivateInputSize, 1);
+    ROOM("pPrivateOutputSize", pPrivateOutputSize, 1);
     int32_t answer = ((const ID3D11VideoDevice1Vtbl *)of_the_glue(This))->GetCryptoSessionPrivateDataSize(This, pCryptoType, pDecoderProfile, pKeyExchangeType, pPrivateInputSize, pPrivateOutputSize);
     handing_out("ID3D11VideoDevice1::GetCryptoSessionPrivateDataSize");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pPrivateInputSize", pPrivateInputSize, note_unsigned(((const uint32_t *)pPrivateInputSize)[0]));
     ONE("pPrivateOutputSize", pPrivateOutputSize, note_unsigned(((const uint32_t *)pPrivateOutputSize)[0]));
     return answer;
@@ -5102,10 +5544,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice1_GetVideoDecoderCaps(
     ONE("pFrameRate", pFrameRate, read_DXGI_RATIONAL(&((const DXGI_RATIONAL *)pFrameRate)[0]));
     VALUE("BitRate", note_unsigned(BitRate));
     ONE("pCryptoType", pCryptoType, note_id(&((const GUID *)pCryptoType)[0]));
+    ROOM("pDecoderCaps", pDecoderCaps, 1);
     int32_t answer = ((const ID3D11VideoDevice1Vtbl *)of_the_glue(This))->GetVideoDecoderCaps(This, pDecoderProfile, SampleWidth, SampleHeight, pFrameRate, BitRate, pCryptoType, pDecoderCaps);
     handing_out("ID3D11VideoDevice1::GetVideoDecoderCaps");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pDecoderCaps", pDecoderCaps, note_unsigned(((const uint32_t *)pDecoderCaps)[0]));
     return answer;
 }
@@ -5118,10 +5563,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice1_CheckVideoDecoderDow
     ONE("pInputConfig", pInputConfig, read_D3D11_VIDEO_DECODER_CONFIG(&((const D3D11_VIDEO_DECODER_CONFIG *)pInputConfig)[0]));
     ONE("pFrameRate", pFrameRate, read_DXGI_RATIONAL(&((const DXGI_RATIONAL *)pFrameRate)[0]));
     ONE("pOutputDesc", pOutputDesc, read_D3D11_VIDEO_SAMPLE_DESC(&((const D3D11_VIDEO_SAMPLE_DESC *)pOutputDesc)[0]));
+    ROOM("pSupported", pSupported, 1);
+    ROOM("pRealTimeHint", pRealTimeHint, 1);
     int32_t answer = ((const ID3D11VideoDevice1Vtbl *)of_the_glue(This))->CheckVideoDecoderDownsampling(This, pInputDesc, InputColorSpace, pInputConfig, pFrameRate, pOutputDesc, pSupported, pRealTimeHint);
     handing_out("ID3D11VideoDevice1::CheckVideoDecoderDownsampling");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pSupported", pSupported, note_signed(((const int32_t *)pSupported)[0]));
     ONE("pRealTimeHint", pRealTimeHint, note_signed(((const int32_t *)pRealTimeHint)[0]));
     return answer;
@@ -5134,10 +5583,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice1_RecommendVideoDecode
     VALUE("InputColorSpace", note_signed(InputColorSpace));
     ONE("pInputConfig", pInputConfig, read_D3D11_VIDEO_DECODER_CONFIG(&((const D3D11_VIDEO_DECODER_CONFIG *)pInputConfig)[0]));
     ONE("pFrameRate", pFrameRate, read_DXGI_RATIONAL(&((const DXGI_RATIONAL *)pFrameRate)[0]));
+    ROOM("pRecommendedOutputDesc", pRecommendedOutputDesc, 1);
     int32_t answer = ((const ID3D11VideoDevice1Vtbl *)of_the_glue(This))->RecommendVideoDecoderDownsampleParameters(This, pInputDesc, InputColorSpace, pInputConfig, pFrameRate, pRecommendedOutputDesc);
     handing_out("ID3D11VideoDevice1::RecommendVideoDecoderDownsampleParameters");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pRecommendedOutputDesc", pRecommendedOutputDesc, read_D3D11_VIDEO_SAMPLE_DESC(&((const D3D11_VIDEO_SAMPLE_DESC *)pRecommendedOutputDesc)[0]));
     return answer;
 }
@@ -5145,6 +5597,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice1_RecommendVideoDecode
 static void STDMETHODCALLTYPE between_ID3D11VideoProcessor_GetContentDesc(void *This, void * pDesc) {
     giving("ID3D11VideoProcessor::GetContentDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11VideoProcessorVtbl *)of_the_glue(This))->GetContentDesc(This, pDesc);
     handing_out("ID3D11VideoProcessor::GetContentDesc");
     ONE("pDesc", pDesc, read_D3D11_VIDEO_PROCESSOR_CONTENT_DESC(&((const D3D11_VIDEO_PROCESSOR_CONTENT_DESC *)pDesc)[0]));
@@ -5153,6 +5606,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoProcessor_GetContentDesc(void *
 static void STDMETHODCALLTYPE between_ID3D11VideoProcessor_GetRateConversionCaps(void *This, void * pCaps) {
     giving("ID3D11VideoProcessor::GetRateConversionCaps");
     VALUE("This", note_object(This));
+    ROOM("pCaps", pCaps, 1);
     ((const ID3D11VideoProcessorVtbl *)of_the_glue(This))->GetRateConversionCaps(This, pCaps);
     handing_out("ID3D11VideoProcessor::GetRateConversionCaps");
     ONE("pCaps", pCaps, read_D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS(&((const D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS *)pCaps)[0]));
@@ -5161,10 +5615,13 @@ static void STDMETHODCALLTYPE between_ID3D11VideoProcessor_GetRateConversionCaps
 static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator_GetVideoProcessorContentDesc(void *This, void * pContentDesc) {
     giving("ID3D11VideoProcessorEnumerator::GetVideoProcessorContentDesc");
     VALUE("This", note_object(This));
+    ROOM("pContentDesc", pContentDesc, 1);
     int32_t answer = ((const ID3D11VideoProcessorEnumeratorVtbl *)of_the_glue(This))->GetVideoProcessorContentDesc(This, pContentDesc);
     handing_out("ID3D11VideoProcessorEnumerator::GetVideoProcessorContentDesc");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pContentDesc", pContentDesc, read_D3D11_VIDEO_PROCESSOR_CONTENT_DESC(&((const D3D11_VIDEO_PROCESSOR_CONTENT_DESC *)pContentDesc)[0]));
     return answer;
 }
@@ -5173,10 +5630,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator_CheckVid
     giving("ID3D11VideoProcessorEnumerator::CheckVideoProcessorFormat");
     VALUE("This", note_object(This));
     VALUE("Format", note_signed(Format));
+    ROOM("pFlags", pFlags, 1);
     int32_t answer = ((const ID3D11VideoProcessorEnumeratorVtbl *)of_the_glue(This))->CheckVideoProcessorFormat(This, Format, pFlags);
     handing_out("ID3D11VideoProcessorEnumerator::CheckVideoProcessorFormat");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pFlags", pFlags, note_unsigned(((const uint32_t *)pFlags)[0]));
     return answer;
 }
@@ -5184,10 +5644,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator_CheckVid
 static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator_GetVideoProcessorCaps(void *This, void * pCaps) {
     giving("ID3D11VideoProcessorEnumerator::GetVideoProcessorCaps");
     VALUE("This", note_object(This));
+    ROOM("pCaps", pCaps, 1);
     int32_t answer = ((const ID3D11VideoProcessorEnumeratorVtbl *)of_the_glue(This))->GetVideoProcessorCaps(This, pCaps);
     handing_out("ID3D11VideoProcessorEnumerator::GetVideoProcessorCaps");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pCaps", pCaps, read_D3D11_VIDEO_PROCESSOR_CAPS(&((const D3D11_VIDEO_PROCESSOR_CAPS *)pCaps)[0]));
     return answer;
 }
@@ -5196,10 +5659,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator_GetVideo
     giving("ID3D11VideoProcessorEnumerator::GetVideoProcessorRateConversionCaps");
     VALUE("This", note_object(This));
     VALUE("TypeIndex", note_unsigned(TypeIndex));
+    ROOM("pCaps", pCaps, 1);
     int32_t answer = ((const ID3D11VideoProcessorEnumeratorVtbl *)of_the_glue(This))->GetVideoProcessorRateConversionCaps(This, TypeIndex, pCaps);
     handing_out("ID3D11VideoProcessorEnumerator::GetVideoProcessorRateConversionCaps");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pCaps", pCaps, read_D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS(&((const D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS *)pCaps)[0]));
     return answer;
 }
@@ -5209,10 +5675,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator_GetVideo
     VALUE("This", note_object(This));
     VALUE("TypeIndex", note_unsigned(TypeIndex));
     VALUE("CustomRateIndex", note_unsigned(CustomRateIndex));
+    ROOM("pRate", pRate, 1);
     int32_t answer = ((const ID3D11VideoProcessorEnumeratorVtbl *)of_the_glue(This))->GetVideoProcessorCustomRate(This, TypeIndex, CustomRateIndex, pRate);
     handing_out("ID3D11VideoProcessorEnumerator::GetVideoProcessorCustomRate");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pRate", pRate, read_D3D11_VIDEO_PROCESSOR_CUSTOM_RATE(&((const D3D11_VIDEO_PROCESSOR_CUSTOM_RATE *)pRate)[0]));
     return answer;
 }
@@ -5221,10 +5690,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator_GetVideo
     giving("ID3D11VideoProcessorEnumerator::GetVideoProcessorFilterRange");
     VALUE("This", note_object(This));
     VALUE("Filter", note_signed(Filter));
+    ROOM("pRange", pRange, 1);
     int32_t answer = ((const ID3D11VideoProcessorEnumeratorVtbl *)of_the_glue(This))->GetVideoProcessorFilterRange(This, Filter, pRange);
     handing_out("ID3D11VideoProcessorEnumerator::GetVideoProcessorFilterRange");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pRange", pRange, read_D3D11_VIDEO_PROCESSOR_FILTER_RANGE(&((const D3D11_VIDEO_PROCESSOR_FILTER_RANGE *)pRange)[0]));
     return answer;
 }
@@ -5232,6 +5704,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator_GetVideo
 static void STDMETHODCALLTYPE between_ID3D11View_GetResource(void *This, void * ppResource) {
     giving("ID3D11View::GetResource");
     VALUE("This", note_object(This));
+    ROOM("ppResource", ppResource, 1);
     ((const ID3D11ViewVtbl *)of_the_glue(This))->GetResource(This, ppResource);
     handing_out("ID3D11View::GetResource");
     ONE("ppResource", ppResource, note_object(((void *const *)ppResource)[0]));
@@ -5241,6 +5714,7 @@ static void STDMETHODCALLTYPE between_ID3D11View_GetResource(void *This, void * 
 static void STDMETHODCALLTYPE between_ID3D11BlendState1_GetDesc1(void *This, void * pDesc) {
     giving("ID3D11BlendState1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11BlendState1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc);
     handing_out("ID3D11BlendState1::GetDesc1");
     ONE("pDesc", pDesc, read_D3D11_BLEND_DESC1(&((const D3D11_BLEND_DESC1 *)pDesc)[0]));
@@ -5249,6 +5723,7 @@ static void STDMETHODCALLTYPE between_ID3D11BlendState1_GetDesc1(void *This, voi
 static void STDMETHODCALLTYPE between_ID3D11Buffer_GetDesc(void *This, void * pDesc) {
     giving("ID3D11Buffer::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11BufferVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11Buffer::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_BUFFER_DESC(&((const D3D11_BUFFER_DESC *)pDesc)[0]));
@@ -5257,6 +5732,7 @@ static void STDMETHODCALLTYPE between_ID3D11Buffer_GetDesc(void *This, void * pD
 static void STDMETHODCALLTYPE between_ID3D11Counter_GetDesc(void *This, void * pDesc) {
     giving("ID3D11Counter::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11CounterVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11Counter::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_COUNTER_DESC(&((const D3D11_COUNTER_DESC *)pDesc)[0]));
@@ -5265,6 +5741,7 @@ static void STDMETHODCALLTYPE between_ID3D11Counter_GetDesc(void *This, void * p
 static void STDMETHODCALLTYPE between_ID3D11DepthStencilView_GetDesc(void *This, void * pDesc) {
     giving("ID3D11DepthStencilView::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11DepthStencilViewVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11DepthStencilView::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_DEPTH_STENCIL_VIEW_DESC(&((const D3D11_DEPTH_STENCIL_VIEW_DESC *)pDesc)[0]));
@@ -5273,6 +5750,7 @@ static void STDMETHODCALLTYPE between_ID3D11DepthStencilView_GetDesc(void *This,
 static void STDMETHODCALLTYPE between_ID3D11Device2_GetImmediateContext2(void *This, void * ppImmediateContext) {
     giving("ID3D11Device2::GetImmediateContext2");
     VALUE("This", note_object(This));
+    ROOM("ppImmediateContext", ppImmediateContext, 1);
     ((const ID3D11Device2Vtbl *)of_the_glue(This))->GetImmediateContext2(This, ppImmediateContext);
     handing_out("ID3D11Device2::GetImmediateContext2");
     ONE("ppImmediateContext", ppImmediateContext, note_object(((void *const *)ppImmediateContext)[0]));
@@ -5283,10 +5761,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device2_CreateDeferredContext2(vo
     giving("ID3D11Device2::CreateDeferredContext2");
     VALUE("This", note_object(This));
     VALUE("ContextFlags", note_unsigned(ContextFlags));
+    ROOM("ppDeferredContext", ppDeferredContext, 1);
     int32_t answer = ((const ID3D11Device2Vtbl *)of_the_glue(This))->CreateDeferredContext2(This, ContextFlags, ppDeferredContext);
     handing_out("ID3D11Device2::CreateDeferredContext2");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDeferredContext", ppDeferredContext, note_object(((void *const *)ppDeferredContext)[0]));
+        return answer;
+    }
     ONE("ppDeferredContext", ppDeferredContext, note_object(((void *const *)ppDeferredContext)[0]));
     ADOPT(ppDeferredContext, 1, &IID_ID3D11DeviceContext2);
     return answer;
@@ -5296,6 +5778,9 @@ static void STDMETHODCALLTYPE between_ID3D11Device2_GetResourceTiling(void *This
     giving("ID3D11Device2::GetResourceTiling");
     VALUE("This", note_object(This));
     VALUE("pTiledResource", note_object(pTiledResource));
+    ROOM("pNumTilesForEntireResource", pNumTilesForEntireResource, 1);
+    ROOM("pPackedMipDesc", pPackedMipDesc, 1);
+    ROOM("pStandardTileShapeForNonPackedMips", pStandardTileShapeForNonPackedMips, 1);
     ONE("pNumSubresourceTilings", pNumSubresourceTilings, note_unsigned(((const uint32_t *)pNumSubresourceTilings)[0]));
     VALUE("FirstSubresourceTilingToGet", note_unsigned(FirstSubresourceTilingToGet));
     ROOM("pSubresourceTilingsForNonPackedMips", pSubresourceTilingsForNonPackedMips, COUNT_AT(pNumSubresourceTilings));
@@ -5314,10 +5799,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device2_CheckMultisampleQualityLe
     VALUE("Format", note_signed(Format));
     VALUE("SampleCount", note_unsigned(SampleCount));
     VALUE("Flags", note_unsigned(Flags));
+    ROOM("pNumQualityLevels", pNumQualityLevels, 1);
     int32_t answer = ((const ID3D11Device2Vtbl *)of_the_glue(This))->CheckMultisampleQualityLevels1(This, Format, SampleCount, Flags, pNumQualityLevels);
     handing_out("ID3D11Device2::CheckMultisampleQualityLevels1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pNumQualityLevels", pNumQualityLevels, note_unsigned(((const uint32_t *)pNumQualityLevels)[0]));
     return answer;
 }
@@ -5540,6 +6028,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext1_SwapDeviceContextStat
     giving("ID3D11DeviceContext1::SwapDeviceContextState");
     VALUE("This", note_object(This));
     VALUE("pState", note_object(pState));
+    ROOM("ppPreviousState", ppPreviousState, 1);
     ((const ID3D11DeviceContext1Vtbl *)of_the_glue(This))->SwapDeviceContextState(This, pState, ppPreviousState);
     handing_out("ID3D11DeviceContext1::SwapDeviceContextState");
     ONE("ppPreviousState", ppPreviousState, note_object(((void *const *)ppPreviousState)[0]));
@@ -5570,6 +6059,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext1_DiscardView1(void *Th
 static void STDMETHODCALLTYPE between_ID3D11Query_GetDesc(void *This, void * pDesc) {
     giving("ID3D11Query::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11QueryVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11Query::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_QUERY_DESC(&((const D3D11_QUERY_DESC *)pDesc)[0]));
@@ -5578,6 +6068,7 @@ static void STDMETHODCALLTYPE between_ID3D11Query_GetDesc(void *This, void * pDe
 static void STDMETHODCALLTYPE between_ID3D11RasterizerState1_GetDesc1(void *This, void * pDesc) {
     giving("ID3D11RasterizerState1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11RasterizerState1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc);
     handing_out("ID3D11RasterizerState1::GetDesc1");
     ONE("pDesc", pDesc, read_D3D11_RASTERIZER_DESC1(&((const D3D11_RASTERIZER_DESC1 *)pDesc)[0]));
@@ -5586,6 +6077,7 @@ static void STDMETHODCALLTYPE between_ID3D11RasterizerState1_GetDesc1(void *This
 static void STDMETHODCALLTYPE between_ID3D11RenderTargetView_GetDesc(void *This, void * pDesc) {
     giving("ID3D11RenderTargetView::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11RenderTargetViewVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11RenderTargetView::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_RENDER_TARGET_VIEW_DESC(&((const D3D11_RENDER_TARGET_VIEW_DESC *)pDesc)[0]));
@@ -5594,6 +6086,7 @@ static void STDMETHODCALLTYPE between_ID3D11RenderTargetView_GetDesc(void *This,
 static void STDMETHODCALLTYPE between_ID3D11ShaderResourceView_GetDesc(void *This, void * pDesc) {
     giving("ID3D11ShaderResourceView::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11ShaderResourceViewVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11ShaderResourceView::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_SHADER_RESOURCE_VIEW_DESC(&((const D3D11_SHADER_RESOURCE_VIEW_DESC *)pDesc)[0]));
@@ -5602,6 +6095,7 @@ static void STDMETHODCALLTYPE between_ID3D11ShaderResourceView_GetDesc(void *Thi
 static void STDMETHODCALLTYPE between_ID3D11Texture1D_GetDesc(void *This, void * pDesc) {
     giving("ID3D11Texture1D::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11Texture1DVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11Texture1D::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_TEXTURE1D_DESC(&((const D3D11_TEXTURE1D_DESC *)pDesc)[0]));
@@ -5610,6 +6104,7 @@ static void STDMETHODCALLTYPE between_ID3D11Texture1D_GetDesc(void *This, void *
 static void STDMETHODCALLTYPE between_ID3D11Texture2D_GetDesc(void *This, void * pDesc) {
     giving("ID3D11Texture2D::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11Texture2DVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11Texture2D::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_TEXTURE2D_DESC(&((const D3D11_TEXTURE2D_DESC *)pDesc)[0]));
@@ -5618,6 +6113,7 @@ static void STDMETHODCALLTYPE between_ID3D11Texture2D_GetDesc(void *This, void *
 static void STDMETHODCALLTYPE between_ID3D11Texture3D_GetDesc(void *This, void * pDesc) {
     giving("ID3D11Texture3D::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11Texture3DVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11Texture3D::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_TEXTURE3D_DESC(&((const D3D11_TEXTURE3D_DESC *)pDesc)[0]));
@@ -5626,6 +6122,7 @@ static void STDMETHODCALLTYPE between_ID3D11Texture3D_GetDesc(void *This, void *
 static void STDMETHODCALLTYPE between_ID3D11UnorderedAccessView_GetDesc(void *This, void * pDesc) {
     giving("ID3D11UnorderedAccessView::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11UnorderedAccessViewVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11UnorderedAccessView::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_UNORDERED_ACCESS_VIEW_DESC(&((const D3D11_UNORDERED_ACCESS_VIEW_DESC *)pDesc)[0]));
@@ -5640,7 +6137,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext1_SubmitDecoderBuffer
     int32_t answer = ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->SubmitDecoderBuffers1(This, pDecoder, NumBuffers, pBufferDesc);
     handing_out("ID3D11VideoContext1::SubmitDecoderBuffers1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -5650,10 +6149,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext1_GetDataForNewHardwa
     VALUE("pCryptoSession", note_object(pCryptoSession));
     VALUE("PrivateInputSize", note_unsigned(PrivateInputSize));
     EACH("pPrivatInputData", pPrivatInputData, PrivateInputSize, note_unsigned(((const uint8_t *)pPrivatInputData)[at]));
+    ROOM("pPrivateOutputData", pPrivateOutputData, 1);
     int32_t answer = ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->GetDataForNewHardwareKey(This, pCryptoSession, PrivateInputSize, pPrivatInputData, pPrivateOutputData);
     handing_out("ID3D11VideoContext1::GetDataForNewHardwareKey");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pPrivateOutputData", pPrivateOutputData, note_unsigned(((const uint64_t *)pPrivateOutputData)[0]));
     return answer;
 }
@@ -5662,10 +6164,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext1_CheckCryptoSessionS
     giving("ID3D11VideoContext1::CheckCryptoSessionStatus");
     VALUE("This", note_object(This));
     VALUE("pCryptoSession", note_object(pCryptoSession));
+    ROOM("pStatus", pStatus, 1);
     int32_t answer = ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->CheckCryptoSessionStatus(This, pCryptoSession, pStatus);
     handing_out("ID3D11VideoContext1::CheckCryptoSessionStatus");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pStatus", pStatus, note_signed(((const int32_t *)pStatus)[0]));
     return answer;
 }
@@ -5680,7 +6185,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext1_DecoderEnableDownsa
     int32_t answer = ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->DecoderEnableDownsampling(This, pDecoder, InputColorSpace, pOutputDesc, ReferenceFrameCount);
     handing_out("ID3D11VideoContext1::DecoderEnableDownsampling");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -5692,7 +6199,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext1_DecoderUpdateDownsa
     int32_t answer = ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->DecoderUpdateDownsampling(This, pDecoder, pOutputDesc);
     handing_out("ID3D11VideoContext1::DecoderUpdateDownsampling");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -5718,6 +6227,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext1_VideoProcessorGetOutpu
     giving("ID3D11VideoContext1::VideoProcessorGetOutputColorSpace1");
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
+    ROOM("pColorSpace", pColorSpace, 1);
     ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->VideoProcessorGetOutputColorSpace1(This, pVideoProcessor, pColorSpace);
     handing_out("ID3D11VideoContext1::VideoProcessorGetOutputColorSpace1");
     ONE("pColorSpace", pColorSpace, note_signed(((const int32_t *)pColorSpace)[0]));
@@ -5727,6 +6237,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext1_VideoProcessorGetOutpu
     giving("ID3D11VideoContext1::VideoProcessorGetOutputShaderUsage");
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
+    ROOM("pShaderUsage", pShaderUsage, 1);
     ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->VideoProcessorGetOutputShaderUsage(This, pVideoProcessor, pShaderUsage);
     handing_out("ID3D11VideoContext1::VideoProcessorGetOutputShaderUsage");
     ONE("pShaderUsage", pShaderUsage, note_signed(((const int32_t *)pShaderUsage)[0]));
@@ -5759,6 +6270,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext1_VideoProcessorGetStrea
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pColorSpace", pColorSpace, 1);
     ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->VideoProcessorGetStreamColorSpace1(This, pVideoProcessor, StreamIndex, pColorSpace);
     handing_out("ID3D11VideoContext1::VideoProcessorGetStreamColorSpace1");
     ONE("pColorSpace", pColorSpace, note_signed(((const int32_t *)pColorSpace)[0]));
@@ -5769,6 +6281,9 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext1_VideoProcessorGetStrea
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pEnable", pEnable, 1);
+    ROOM("pFlipHorizontal", pFlipHorizontal, 1);
+    ROOM("pFlipVertical", pFlipVertical, 1);
     ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->VideoProcessorGetStreamMirror(This, pVideoProcessor, StreamIndex, pEnable, pFlipHorizontal, pFlipVertical);
     handing_out("ID3D11VideoContext1::VideoProcessorGetStreamMirror");
     ONE("pEnable", pEnable, note_signed(((const int32_t *)pEnable)[0]));
@@ -5785,10 +6300,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext1_VideoProcessorGetBe
     VALUE("OutputFormat", note_signed(OutputFormat));
     VALUE("StreamCount", note_unsigned(StreamCount));
     EACH("pStreams", pStreams, StreamCount, read_D3D11_VIDEO_PROCESSOR_STREAM_BEHAVIOR_HINT(&((const D3D11_VIDEO_PROCESSOR_STREAM_BEHAVIOR_HINT *)pStreams)[at]));
+    ROOM("pBehaviorHints", pBehaviorHints, 1);
     int32_t answer = ((const ID3D11VideoContext1Vtbl *)of_the_glue(This))->VideoProcessorGetBehaviorHints(This, pVideoProcessor, OutputWidth, OutputHeight, OutputFormat, StreamCount, pStreams, pBehaviorHints);
     handing_out("ID3D11VideoContext1::VideoProcessorGetBehaviorHints");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pBehaviorHints", pBehaviorHints, note_unsigned(((const uint32_t *)pBehaviorHints)[0]));
     return answer;
 }
@@ -5796,6 +6314,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext1_VideoProcessorGetBe
 static void STDMETHODCALLTYPE between_ID3D11VideoDecoderOutputView_GetDesc(void *This, void * pDesc) {
     giving("ID3D11VideoDecoderOutputView::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11VideoDecoderOutputViewVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11VideoDecoderOutputView::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC(&((const D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC *)pDesc)[0]));
@@ -5810,7 +6329,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice2_CheckFeatureSupport(
     int32_t answer = ((const ID3D11VideoDevice2Vtbl *)of_the_glue(This))->CheckFeatureSupport(This, Feature, pFeatureSupportData, FeatureSupportDataSize);
     handing_out("ID3D11VideoDevice2::CheckFeatureSupport");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pFeatureSupportData", pFeatureSupportData, FeatureSupportDataSize, note_unsigned(((const uint8_t *)pFeatureSupportData)[at]));
     return answer;
 }
@@ -5825,7 +6346,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice2_NegotiateCryptoSessi
     int32_t answer = ((const ID3D11VideoDevice2Vtbl *)of_the_glue(This))->NegotiateCryptoSessionKeyExchangeMT(This, pCryptoSession, flags, DataSize, pData);
     handing_out("ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     EACH("pData", pData, DataSize, note_unsigned(((const uint8_t *)pData)[at]));
     return answer;
 }
@@ -5837,10 +6360,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator1_CheckVi
     VALUE("InputColorSpace", note_signed(InputColorSpace));
     VALUE("OutputFormat", note_signed(OutputFormat));
     VALUE("OutputColorSpace", note_signed(OutputColorSpace));
+    ROOM("pSupported", pSupported, 1);
     int32_t answer = ((const ID3D11VideoProcessorEnumerator1Vtbl *)of_the_glue(This))->CheckVideoProcessorFormatConversion(This, InputFormat, InputColorSpace, OutputFormat, OutputColorSpace, pSupported);
     handing_out("ID3D11VideoProcessorEnumerator1::CheckVideoProcessorFormatConversion");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pSupported", pSupported, note_signed(((const int32_t *)pSupported)[0]));
     return answer;
 }
@@ -5848,6 +6374,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoProcessorEnumerator1_CheckVi
 static void STDMETHODCALLTYPE between_ID3D11VideoProcessorInputView_GetDesc(void *This, void * pDesc) {
     giving("ID3D11VideoProcessorInputView::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11VideoProcessorInputViewVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11VideoProcessorInputView::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC(&((const D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC *)pDesc)[0]));
@@ -5856,6 +6383,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoProcessorInputView_GetDesc(void
 static void STDMETHODCALLTYPE between_ID3D11VideoProcessorOutputView_GetDesc(void *This, void * pDesc) {
     giving("ID3D11VideoProcessorOutputView::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11VideoProcessorOutputViewVtbl *)of_the_glue(This))->GetDesc(This, pDesc);
     handing_out("ID3D11VideoProcessorOutputView::GetDesc");
     ONE("pDesc", pDesc, read_D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC(&((const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC *)pDesc)[0]));
@@ -5866,10 +6394,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device3_CreateTexture2D1(void *Th
     VALUE("This", note_object(This));
     ONE("pDesc1", pDesc1, read_D3D11_TEXTURE2D_DESC1(&((const D3D11_TEXTURE2D_DESC1 *)pDesc1)[0]));
     ONE("pInitialData", pInitialData, read_D3D11_SUBRESOURCE_DATA(&((const D3D11_SUBRESOURCE_DATA *)pInitialData)[0]));
+    ROOM("ppTexture2D", ppTexture2D, 1);
     int32_t answer = ((const ID3D11Device3Vtbl *)of_the_glue(This))->CreateTexture2D1(This, pDesc1, pInitialData, ppTexture2D);
     handing_out("ID3D11Device3::CreateTexture2D1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppTexture2D", ppTexture2D, note_object(((void *const *)ppTexture2D)[0]));
+        return answer;
+    }
     ONE("ppTexture2D", ppTexture2D, note_object(((void *const *)ppTexture2D)[0]));
     ADOPT(ppTexture2D, 1, &IID_ID3D11Texture2D1);
     return answer;
@@ -5880,10 +6412,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device3_CreateTexture3D1(void *Th
     VALUE("This", note_object(This));
     ONE("pDesc1", pDesc1, read_D3D11_TEXTURE3D_DESC1(&((const D3D11_TEXTURE3D_DESC1 *)pDesc1)[0]));
     ONE("pInitialData", pInitialData, read_D3D11_SUBRESOURCE_DATA(&((const D3D11_SUBRESOURCE_DATA *)pInitialData)[0]));
+    ROOM("ppTexture3D", ppTexture3D, 1);
     int32_t answer = ((const ID3D11Device3Vtbl *)of_the_glue(This))->CreateTexture3D1(This, pDesc1, pInitialData, ppTexture3D);
     handing_out("ID3D11Device3::CreateTexture3D1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppTexture3D", ppTexture3D, note_object(((void *const *)ppTexture3D)[0]));
+        return answer;
+    }
     ONE("ppTexture3D", ppTexture3D, note_object(((void *const *)ppTexture3D)[0]));
     ADOPT(ppTexture3D, 1, &IID_ID3D11Texture3D1);
     return answer;
@@ -5893,10 +6429,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device3_CreateRasterizerState2(vo
     giving("ID3D11Device3::CreateRasterizerState2");
     VALUE("This", note_object(This));
     ONE("pRasterizerDesc", pRasterizerDesc, read_D3D11_RASTERIZER_DESC2(&((const D3D11_RASTERIZER_DESC2 *)pRasterizerDesc)[0]));
+    ROOM("ppRasterizerState", ppRasterizerState, 1);
     int32_t answer = ((const ID3D11Device3Vtbl *)of_the_glue(This))->CreateRasterizerState2(This, pRasterizerDesc, ppRasterizerState);
     handing_out("ID3D11Device3::CreateRasterizerState2");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppRasterizerState", ppRasterizerState, note_object(((void *const *)ppRasterizerState)[0]));
+        return answer;
+    }
     ONE("ppRasterizerState", ppRasterizerState, note_object(((void *const *)ppRasterizerState)[0]));
     ADOPT(ppRasterizerState, 1, &IID_ID3D11RasterizerState2);
     return answer;
@@ -5907,10 +6447,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device3_CreateShaderResourceView1
     VALUE("This", note_object(This));
     VALUE("pResource", note_object(pResource));
     ONE("pDesc1", pDesc1, read_D3D11_SHADER_RESOURCE_VIEW_DESC1(&((const D3D11_SHADER_RESOURCE_VIEW_DESC1 *)pDesc1)[0]));
+    ROOM("ppSRView1", ppSRView1, 1);
     int32_t answer = ((const ID3D11Device3Vtbl *)of_the_glue(This))->CreateShaderResourceView1(This, pResource, pDesc1, ppSRView1);
     handing_out("ID3D11Device3::CreateShaderResourceView1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSRView1", ppSRView1, note_object(((void *const *)ppSRView1)[0]));
+        return answer;
+    }
     ONE("ppSRView1", ppSRView1, note_object(((void *const *)ppSRView1)[0]));
     ADOPT(ppSRView1, 1, &IID_ID3D11ShaderResourceView1);
     return answer;
@@ -5921,10 +6465,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device3_CreateUnorderedAccessView
     VALUE("This", note_object(This));
     VALUE("pResource", note_object(pResource));
     ONE("pDesc1", pDesc1, read_D3D11_UNORDERED_ACCESS_VIEW_DESC1(&((const D3D11_UNORDERED_ACCESS_VIEW_DESC1 *)pDesc1)[0]));
+    ROOM("ppUAView1", ppUAView1, 1);
     int32_t answer = ((const ID3D11Device3Vtbl *)of_the_glue(This))->CreateUnorderedAccessView1(This, pResource, pDesc1, ppUAView1);
     handing_out("ID3D11Device3::CreateUnorderedAccessView1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppUAView1", ppUAView1, note_object(((void *const *)ppUAView1)[0]));
+        return answer;
+    }
     ONE("ppUAView1", ppUAView1, note_object(((void *const *)ppUAView1)[0]));
     ADOPT(ppUAView1, 1, &IID_ID3D11UnorderedAccessView1);
     return answer;
@@ -5935,10 +6483,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device3_CreateRenderTargetView1(v
     VALUE("This", note_object(This));
     VALUE("pResource", note_object(pResource));
     ONE("pDesc1", pDesc1, read_D3D11_RENDER_TARGET_VIEW_DESC1(&((const D3D11_RENDER_TARGET_VIEW_DESC1 *)pDesc1)[0]));
+    ROOM("ppRTView1", ppRTView1, 1);
     int32_t answer = ((const ID3D11Device3Vtbl *)of_the_glue(This))->CreateRenderTargetView1(This, pResource, pDesc1, ppRTView1);
     handing_out("ID3D11Device3::CreateRenderTargetView1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppRTView1", ppRTView1, note_object(((void *const *)ppRTView1)[0]));
+        return answer;
+    }
     ONE("ppRTView1", ppRTView1, note_object(((void *const *)ppRTView1)[0]));
     ADOPT(ppRTView1, 1, &IID_ID3D11RenderTargetView1);
     return answer;
@@ -5948,10 +6500,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device3_CreateQuery1(void *This, 
     giving("ID3D11Device3::CreateQuery1");
     VALUE("This", note_object(This));
     ONE("pQueryDesc1", pQueryDesc1, read_D3D11_QUERY_DESC1(&((const D3D11_QUERY_DESC1 *)pQueryDesc1)[0]));
+    ROOM("ppQuery1", ppQuery1, 1);
     int32_t answer = ((const ID3D11Device3Vtbl *)of_the_glue(This))->CreateQuery1(This, pQueryDesc1, ppQuery1);
     handing_out("ID3D11Device3::CreateQuery1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppQuery1", ppQuery1, note_object(((void *const *)ppQuery1)[0]));
+        return answer;
+    }
     ONE("ppQuery1", ppQuery1, note_object(((void *const *)ppQuery1)[0]));
     ADOPT(ppQuery1, 1, &IID_ID3D11Query1);
     return answer;
@@ -5960,6 +6516,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device3_CreateQuery1(void *This, 
 static void STDMETHODCALLTYPE between_ID3D11Device3_GetImmediateContext3(void *This, void * ppImmediateContext) {
     giving("ID3D11Device3::GetImmediateContext3");
     VALUE("This", note_object(This));
+    ROOM("ppImmediateContext", ppImmediateContext, 1);
     ((const ID3D11Device3Vtbl *)of_the_glue(This))->GetImmediateContext3(This, ppImmediateContext);
     handing_out("ID3D11Device3::GetImmediateContext3");
     ONE("ppImmediateContext", ppImmediateContext, note_object(((void *const *)ppImmediateContext)[0]));
@@ -5970,10 +6527,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device3_CreateDeferredContext3(vo
     giving("ID3D11Device3::CreateDeferredContext3");
     VALUE("This", note_object(This));
     VALUE("ContextFlags", note_unsigned(ContextFlags));
+    ROOM("ppDeferredContext", ppDeferredContext, 1);
     int32_t answer = ((const ID3D11Device3Vtbl *)of_the_glue(This))->CreateDeferredContext3(This, ContextFlags, ppDeferredContext);
     handing_out("ID3D11Device3::CreateDeferredContext3");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDeferredContext", ppDeferredContext, note_object(((void *const *)ppDeferredContext)[0]));
+        return answer;
+    }
     ONE("ppDeferredContext", ppDeferredContext, note_object(((void *const *)ppDeferredContext)[0]));
     ADOPT(ppDeferredContext, 1, &IID_ID3D11DeviceContext3);
     return answer;
@@ -5995,6 +6556,7 @@ static void STDMETHODCALLTYPE between_ID3D11Device3_WriteToSubresource(void *Thi
 static void STDMETHODCALLTYPE between_ID3D11Device3_ReadFromSubresource(void *This, void * pDstData, uint32_t DstRowPitch, uint32_t DstDepthPitch, void * pSrcResource, uint32_t SrcSubresource, void * pSrcBox) {
     giving("ID3D11Device3::ReadFromSubresource");
     VALUE("This", note_object(This));
+    VALUE("pDstData", note_memory(pDstData));
     VALUE("DstRowPitch", note_unsigned(DstRowPitch));
     VALUE("DstDepthPitch", note_unsigned(DstDepthPitch));
     VALUE("pSrcResource", note_object(pSrcResource));
@@ -6021,7 +6583,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceContext2_UpdateTileMappings
     int32_t answer = ((const ID3D11DeviceContext2Vtbl *)of_the_glue(This))->UpdateTileMappings(This, pTiledResource, NumTiledResourceRegions, pTiledResourceRegionStartCoordinates, pTiledResourceRegionSizes, pTilePool, NumRanges, pRangeFlags, pTilePoolStartOffsets, pRangeTileCounts, Flags);
     handing_out("ID3D11DeviceContext2::UpdateTileMappings");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -6037,7 +6601,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceContext2_CopyTileMappings(v
     int32_t answer = ((const ID3D11DeviceContext2Vtbl *)of_the_glue(This))->CopyTileMappings(This, pDestTiledResource, pDestRegionStartCoordinate, pSourceTiledResource, pSourceRegionStartCoordinate, pTileRegionSize, Flags);
     handing_out("ID3D11DeviceContext2::CopyTileMappings");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -6074,7 +6640,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceContext2_ResizeTilePool(voi
     int32_t answer = ((const ID3D11DeviceContext2Vtbl *)of_the_glue(This))->ResizeTilePool(This, pTilePool, NewSizeInBytes);
     handing_out("ID3D11DeviceContext2::ResizeTilePool");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -6124,6 +6692,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext2_EndEvent(void *This) 
 static void STDMETHODCALLTYPE between_ID3D11Query1_GetDesc1(void *This, void * pDesc1) {
     giving("ID3D11Query1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc1", pDesc1, 1);
     ((const ID3D11Query1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc1);
     handing_out("ID3D11Query1::GetDesc1");
     ONE("pDesc1", pDesc1, read_D3D11_QUERY_DESC1(&((const D3D11_QUERY_DESC1 *)pDesc1)[0]));
@@ -6132,6 +6701,7 @@ static void STDMETHODCALLTYPE between_ID3D11Query1_GetDesc1(void *This, void * p
 static void STDMETHODCALLTYPE between_ID3D11RasterizerState2_GetDesc2(void *This, void * pDesc) {
     giving("ID3D11RasterizerState2::GetDesc2");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11RasterizerState2Vtbl *)of_the_glue(This))->GetDesc2(This, pDesc);
     handing_out("ID3D11RasterizerState2::GetDesc2");
     ONE("pDesc", pDesc, read_D3D11_RASTERIZER_DESC2(&((const D3D11_RASTERIZER_DESC2 *)pDesc)[0]));
@@ -6140,6 +6710,7 @@ static void STDMETHODCALLTYPE between_ID3D11RasterizerState2_GetDesc2(void *This
 static void STDMETHODCALLTYPE between_ID3D11RenderTargetView1_GetDesc1(void *This, void * pDesc1) {
     giving("ID3D11RenderTargetView1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc1", pDesc1, 1);
     ((const ID3D11RenderTargetView1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc1);
     handing_out("ID3D11RenderTargetView1::GetDesc1");
     ONE("pDesc1", pDesc1, read_D3D11_RENDER_TARGET_VIEW_DESC1(&((const D3D11_RENDER_TARGET_VIEW_DESC1 *)pDesc1)[0]));
@@ -6148,6 +6719,7 @@ static void STDMETHODCALLTYPE between_ID3D11RenderTargetView1_GetDesc1(void *Thi
 static void STDMETHODCALLTYPE between_ID3D11ShaderResourceView1_GetDesc1(void *This, void * pDesc1) {
     giving("ID3D11ShaderResourceView1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc1", pDesc1, 1);
     ((const ID3D11ShaderResourceView1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc1);
     handing_out("ID3D11ShaderResourceView1::GetDesc1");
     ONE("pDesc1", pDesc1, read_D3D11_SHADER_RESOURCE_VIEW_DESC1(&((const D3D11_SHADER_RESOURCE_VIEW_DESC1 *)pDesc1)[0]));
@@ -6156,6 +6728,7 @@ static void STDMETHODCALLTYPE between_ID3D11ShaderResourceView1_GetDesc1(void *T
 static void STDMETHODCALLTYPE between_ID3D11Texture2D1_GetDesc1(void *This, void * pDesc) {
     giving("ID3D11Texture2D1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11Texture2D1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc);
     handing_out("ID3D11Texture2D1::GetDesc1");
     ONE("pDesc", pDesc, read_D3D11_TEXTURE2D_DESC1(&((const D3D11_TEXTURE2D_DESC1 *)pDesc)[0]));
@@ -6164,6 +6737,7 @@ static void STDMETHODCALLTYPE between_ID3D11Texture2D1_GetDesc1(void *This, void
 static void STDMETHODCALLTYPE between_ID3D11Texture3D1_GetDesc1(void *This, void * pDesc) {
     giving("ID3D11Texture3D1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc", pDesc, 1);
     ((const ID3D11Texture3D1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc);
     handing_out("ID3D11Texture3D1::GetDesc1");
     ONE("pDesc", pDesc, read_D3D11_TEXTURE3D_DESC1(&((const D3D11_TEXTURE3D_DESC1 *)pDesc)[0]));
@@ -6172,6 +6746,7 @@ static void STDMETHODCALLTYPE between_ID3D11Texture3D1_GetDesc1(void *This, void
 static void STDMETHODCALLTYPE between_ID3D11UnorderedAccessView1_GetDesc1(void *This, void * pDesc1) {
     giving("ID3D11UnorderedAccessView1::GetDesc1");
     VALUE("This", note_object(This));
+    ROOM("pDesc1", pDesc1, 1);
     ((const ID3D11UnorderedAccessView1Vtbl *)of_the_glue(This))->GetDesc1(This, pDesc1);
     handing_out("ID3D11UnorderedAccessView1::GetDesc1");
     ONE("pDesc1", pDesc1, read_D3D11_UNORDERED_ACCESS_VIEW_DESC1(&((const D3D11_UNORDERED_ACCESS_VIEW_DESC1 *)pDesc1)[0]));
@@ -6192,6 +6767,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext2_VideoProcessorGetOutpu
     giving("ID3D11VideoContext2::VideoProcessorGetOutputHDRMetaData");
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
+    ROOM("pType", pType, 1);
     VALUE("Size", note_unsigned(Size));
     ROOM("pMetaData", pMetaData, Size);
     ((const ID3D11VideoContext2Vtbl *)of_the_glue(This))->VideoProcessorGetOutputHDRMetaData(This, pVideoProcessor, pType, Size, pMetaData);
@@ -6217,6 +6793,7 @@ static void STDMETHODCALLTYPE between_ID3D11VideoContext2_VideoProcessorGetStrea
     VALUE("This", note_object(This));
     VALUE("pVideoProcessor", note_object(pVideoProcessor));
     VALUE("StreamIndex", note_unsigned(StreamIndex));
+    ROOM("pType", pType, 1);
     VALUE("Size", note_unsigned(Size));
     ROOM("pMetaData", pMetaData, Size);
     ((const ID3D11VideoContext2Vtbl *)of_the_glue(This))->VideoProcessorGetStreamHDRMetaData(This, pVideoProcessor, StreamIndex, pType, Size, pMetaData);
@@ -6229,10 +6806,13 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device4_RegisterDeviceRemovedEven
     giving("ID3D11Device4::RegisterDeviceRemovedEvent");
     VALUE("This", note_object(This));
     VALUE("hEvent", note_unsigned((uintptr_t)hEvent));
+    ROOM("pdwCookie", pdwCookie, 1);
     int32_t answer = ((const ID3D11Device4Vtbl *)of_the_glue(This))->RegisterDeviceRemovedEvent(This, hEvent, pdwCookie);
     handing_out("ID3D11Device4::RegisterDeviceRemovedEvent");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pdwCookie", pdwCookie, note_unsigned(((const uint32_t *)pdwCookie)[0]));
     return answer;
 }
@@ -6265,6 +6845,7 @@ static void STDMETHODCALLTYPE between_ID3D11DeviceContext3_SetHardwareProtection
 static void STDMETHODCALLTYPE between_ID3D11DeviceContext3_GetHardwareProtectionState(void *This, void * pHwProtectionEnable) {
     giving("ID3D11DeviceContext3::GetHardwareProtectionState");
     VALUE("This", note_object(This));
+    ROOM("pHwProtectionEnable", pHwProtectionEnable, 1);
     ((const ID3D11DeviceContext3Vtbl *)of_the_glue(This))->GetHardwareProtectionState(This, pHwProtectionEnable);
     handing_out("ID3D11DeviceContext3::GetHardwareProtectionState");
     ONE("pHwProtectionEnable", pHwProtectionEnable, note_signed(((const int32_t *)pHwProtectionEnable)[0]));
@@ -6283,7 +6864,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext3_DecoderBeginFrame1(
     int32_t answer = ((const ID3D11VideoContext3Vtbl *)of_the_glue(This))->DecoderBeginFrame1(This, pDecoder, pView, ContentKeySize, pContentKey, NumComponentHistograms, pHistogramOffsets, ppHistogramBuffers);
     handing_out("ID3D11VideoContext3::DecoderBeginFrame1");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -6296,7 +6879,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoContext3_SubmitDecoderBuffer
     int32_t answer = ((const ID3D11VideoContext3Vtbl *)of_the_glue(This))->SubmitDecoderBuffers2(This, pDecoder, NumBuffers, pBufferDesc);
     handing_out("ID3D11VideoContext3::SubmitDecoderBuffers2");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -6305,10 +6890,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device5_OpenSharedFence(void *Thi
     VALUE("This", note_object(This));
     VALUE("hFence", note_unsigned((uintptr_t)hFence));
     ONE("ReturnedInterface", ReturnedInterface, note_id(&((const GUID *)ReturnedInterface)[0]));
+    ROOM("ppFence", ppFence, 1);
     int32_t answer = ((const ID3D11Device5Vtbl *)of_the_glue(This))->OpenSharedFence(This, hFence, ReturnedInterface, ppFence);
     handing_out("ID3D11Device5::OpenSharedFence");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppFence", ppFence, note_object(((void *const *)ppFence)[0]));
+        return answer;
+    }
     ONE("ppFence", ppFence, note_object(((void *const *)ppFence)[0]));
     ADOPT(ppFence, 1, ReturnedInterface);
     return answer;
@@ -6320,10 +6909,14 @@ static int32_t STDMETHODCALLTYPE between_ID3D11Device5_CreateFence(void *This, u
     VALUE("InitialValue", note_unsigned(InitialValue));
     VALUE("Flags", note_signed(Flags));
     ONE("ReturnedInterface", ReturnedInterface, note_id(&((const GUID *)ReturnedInterface)[0]));
+    ROOM("ppFence", ppFence, 1);
     int32_t answer = ((const ID3D11Device5Vtbl *)of_the_glue(This))->CreateFence(This, InitialValue, Flags, ReturnedInterface, ppFence);
     handing_out("ID3D11Device5::CreateFence");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppFence", ppFence, note_object(((void *const *)ppFence)[0]));
+        return answer;
+    }
     ONE("ppFence", ppFence, note_object(((void *const *)ppFence)[0]));
     ADOPT(ppFence, 1, ReturnedInterface);
     return answer;
@@ -6337,7 +6930,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceContext4_Signal(void *This,
     int32_t answer = ((const ID3D11DeviceContext4Vtbl *)of_the_glue(This))->Signal(This, pFence, Value);
     handing_out("ID3D11DeviceContext4::Signal");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -6349,7 +6944,9 @@ static int32_t STDMETHODCALLTYPE between_ID3D11DeviceContext4_Wait(void *This, v
     int32_t answer = ((const ID3D11DeviceContext4Vtbl *)of_the_glue(This))->Wait(This, pFence, Value);
     handing_out("ID3D11DeviceContext4::Wait");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 
@@ -6362,10 +6959,17 @@ int32_t STDMETHODCALLTYPE between_D3D11CreateDevice(void * pAdapter, int32_t Dri
     EACH("pFeatureLevels", pFeatureLevels, FeatureLevels, note_signed(((const int32_t *)pFeatureLevels)[at]));
     VALUE("FeatureLevels", note_unsigned(FeatureLevels));
     VALUE("SDKVersion", note_unsigned(SDKVersion));
+    ROOM("ppDevice", ppDevice, 1);
+    ROOM("pFeatureLevel", pFeatureLevel, 1);
+    ROOM("ppImmediateContext", ppImmediateContext, 1);
     int32_t answer = ((__typeof__(&D3D11CreateDevice))exports_direct3d_11[0])(pAdapter, DriverType, Software, Flags, pFeatureLevels, FeatureLevels, SDKVersion, ppDevice, pFeatureLevel, ppImmediateContext);
     handing_out("D3D11CreateDevice");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppDevice", ppDevice, note_object(((void *const *)ppDevice)[0]));
+        ONE("ppImmediateContext", ppImmediateContext, note_object(((void *const *)ppImmediateContext)[0]));
+        return answer;
+    }
     ONE("ppDevice", ppDevice, note_object(((void *const *)ppDevice)[0]));
     ADOPT(ppDevice, 1, &IID_ID3D11Device);
     ONE("pFeatureLevel", pFeatureLevel, note_signed(((const int32_t *)pFeatureLevel)[0]));
@@ -6384,10 +6988,19 @@ int32_t STDMETHODCALLTYPE between_D3D11CreateDeviceAndSwapChain(void * pAdapter,
     VALUE("FeatureLevels", note_unsigned(FeatureLevels));
     VALUE("SDKVersion", note_unsigned(SDKVersion));
     ONE("pSwapChainDesc", pSwapChainDesc, read_DXGI_SWAP_CHAIN_DESC(&((const DXGI_SWAP_CHAIN_DESC *)pSwapChainDesc)[0]));
+    ROOM("ppSwapChain", ppSwapChain, 1);
+    ROOM("ppDevice", ppDevice, 1);
+    ROOM("pFeatureLevel", pFeatureLevel, 1);
+    ROOM("ppImmediateContext", ppImmediateContext, 1);
     int32_t answer = ((__typeof__(&D3D11CreateDeviceAndSwapChain))exports_direct3d_11[1])(pAdapter, DriverType, Software, Flags, pFeatureLevels, FeatureLevels, SDKVersion, pSwapChainDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
     handing_out("D3D11CreateDeviceAndSwapChain");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
+        ONE("ppDevice", ppDevice, note_object(((void *const *)ppDevice)[0]));
+        ONE("ppImmediateContext", ppImmediateContext, note_object(((void *const *)ppImmediateContext)[0]));
+        return answer;
+    }
     ONE("ppSwapChain", ppSwapChain, note_object(((void *const *)ppSwapChain)[0]));
     ADOPT(ppSwapChain, 1, &IID_IDXGISwapChain);
     ONE("ppDevice", ppDevice, note_object(((void *const *)ppDevice)[0]));

@@ -4,7 +4,7 @@
 #![cfg(test)]
 
 use super::drives::{Design, answers_not_compared, answers_not_known, differences_through_both_glues, every_method_answers, NotCompared};
-use super::interfaces::{Interfaces, key_of};
+use super::interfaces::{Interfaces, constants_of, key_of};
 use super::logged::logged_tests::RECORDED;
 use super::made_up::{CERTIFICATE, DATA, EXTRA, LOGS, MadeUp, PRIORITY, Wrong, forget, suite};
 use super::said::Said;
@@ -80,8 +80,33 @@ const SESSION: Call<'static> = Call { alias: "direct3d_11", place: CERTIFICATE, 
 /// Returns what is told of tables whose entries lie as `laid_out` has them, of headers whose one table has two.
 fn entries(laid_out: &[(&str, &str, usize)]) -> Vec<String> {
     let noted = ["C entry I::A=24", "C type I::A=1", "C entry I::B=32", "C type I::B=1"].map(str::to_string);
-    documented::facts_differing(&[], &[laid_out], &[], &noted).iter().map(|told| told.replace(&Said::Unexplained.to_string(), "")).collect()
+    documented::facts_differing(&[], &[laid_out], &[], "", &noted).iter().map(|told| told.replace(&Said::Unexplained.to_string(), "")).collect()
 }
+
+/// Returns what is told of headers that hold `text`, where C notes `noted` of them.
+fn declared(text: &str, noted: &[&str]) -> Vec<String> {
+    plain(&documented::facts_differing(&["direct3d_common"], &[], &[], text, &noted.iter().map(ToString::to_string).collect::<Vec<_>>()))
+}
+
+/// Returns `told` without that nothing says why.
+fn plain(told: &[String]) -> Vec<String> {
+    told.iter().map(|told| told.replace(&Said::Unexplained.to_string(), "")).collect()
+}
+
+/// Returns C's notes of an object asked for the interface `id`, which answers with `status` and `object`.
+fn asks(id: &str, status: &str, object: &str) -> [String; 4] {
+    ["in IUnknown::QueryInterface This=object 7".to_string(), format!("in IUnknown::QueryInterface riid={id}"), format!("out IUnknown::QueryInterface return={status}"), format!("out IUnknown::QueryInterface ppvObject={object}")].map(|note| format!("C {note}"))
+}
+
+/// Returns what is told of an object of Direct3D 12 for each interface, each answered but those `unanswered` and refused but those `unrefused`.
+fn answers(unanswered: &[&str], unrefused: &[&str]) -> Vec<String> {
+    let ids = ["direct3d_common", "direct3d_12"].into_iter().flat_map(constants_of).filter(|constant| constant.documented.starts_with("IID_"));
+    let of = |documented: &str, id: &str| [Some(asks(id, "0", "object 8")).filter(|_| !unanswered.contains(&documented)), Some(asks(id, "-2147467262", "null")).filter(|_| !unrefused.contains(&documented))].into_iter().flatten().flatten().collect::<Vec<_>>();
+    plain(&documented::answered_otherwise("direct3d_12", &ids.flat_map(|constant| of(constant.documented, &constant.noted().unwrap_or_default())).collect::<Vec<_>>()))
+}
+
+/// The ids of the interfaces no object the suite of Direct3D 12 makes is of.
+const OF_NO_KIND: [&str; 2] = ["IID_ID3DBlob", "IID_ID3DDestructionNotifier"];
 
 /// Returns what is told where C writes the words of a note but `less`, and `more`.
 fn by_words(less: &str, more: &[&str]) -> Vec<String> {
@@ -380,10 +405,20 @@ fn stand_ins(said: Said) -> Told {
             let notes = ["in This=object 192", "in pDstBuffer=object 160", "in DstOffset=2", &format!("in pSrcBuffer=object {from}"), "in SrcOffset=3", "in NumBytes=4"];
             COPY.read_by_c("nothing", "dst_buffer=\"#direct3d_12::Resource@0\", dst_offset=2, src_buffer=\"#direct3d_12::Resource@1\", src_offset=3, num_bytes=4", &notes)
         }),
-        Said::NoFact => [&[][..], &["C more"]].map(|more: &[&str]| documented::facts_differing(&[], &[], &[], &more.iter().map(ToString::to_string).collect::<Vec<_>>()).iter().map(|told| told.replace(&Said::Unexplained.to_string(), "")).collect()),
+        Said::NoFact => [&[][..], &["C more"]].map(|more: &[&str]| documented::facts_differing(&[], &[], &[], "", &more.iter().map(ToString::to_string).collect::<Vec<_>>()).iter().map(|told| told.replace(&Said::Unexplained.to_string(), "")).collect()),
         Said::OtherThanTheHeader => [32, 40].map(|at| entries(&[("I", "I::A", 24), ("I", "I::B", at)])),
         Said::NotInTheHeaders => [&[("I", "I::A", 24), ("I", "I::B", 32)][..], &[("I", "I::A", 24), ("I", "I::B", 32), ("I", "I::C", 40)]].map(entries),
         Said::OfNothingHere => [&[("I", "I::A", 24), ("I", "I::B", 32)][..], &[("I", "I::A", 24)]].map(entries),
+        Said::LeftOut => ["struct D3D_SHADER_MACRO { int Name; };", "struct D3D_SHADER_MORE { int Name; };"].map(|text| declared(text, &[])),
+        Said::TypeOtherwise => ["unsigned", "int"].map(|ty| declared(&format!("struct D3D_SHADER_MACRO {{ {ty} Name; }};"), &["C type D3D_SHADER_MACRO.Name=1 unsigned"])),
+        Said::OfAnotherInteger => ["int", "unsigned"].map(|ty| declared(&format!("struct D3D_SHADER_MACRO {{ {ty} Name; }};"), &["C type D3D_SHADER_MACRO.Name=1 D3D_FEATURE_LEVEL"])),
+        Said::CountedOtherwise => ["2", "3"].map(|counted| plain(&documented::answered_otherwise("", &["C in IUnknown::Release This=object 8", "C out IUnknown::Release return=2", &format!("C out IUnknown::Release references={counted}")].map(str::to_string)))),
+        Said::AnsweredByAnotherStatus => ["0", "1"].map(|status| plain(&documented::answered_otherwise("", &asks("id 1", status, "object 8")))),
+        Said::NotOfCom => [&[][..], &["C in I::A This=object 7"]].map(|notes: &[&str]| plain(&documented::answered_otherwise("", &notes.iter().map(ToString::to_string).collect::<Vec<_>>()))),
+        // (No object of Direct3D 12 is a blob, or answers another notifier.)
+        Said::AnsweredOfNoKind => [&OF_NO_KIND[..], &OF_NO_KIND[1..]].map(|unanswered| answers(unanswered, &[])),
+        Said::NeverAnswered => [&OF_NO_KIND[..], &[OF_NO_KIND[0], OF_NO_KIND[1], "IID_ID3D12Fence"]].map(|unanswered| answers(unanswered, &[])),
+        Said::NeverRefused => [&[][..], &["IID_ID3D12Fence"]].map(|unrefused| answers(&OF_NO_KIND, unrefused)),
         Said::WordNotRead => [by_words("", &[]), by_words("", &["more"])],
         Said::WordNotWritten => [by_words("", &[]), by_words("room", &[])],
         Said::Panicked => [Wrong::Nothing, Wrong::Panics].map(|wrong| every_method_answers(&suite(), MadeUp::wrong(wrong))),
@@ -429,4 +464,4 @@ fn each_check_says_what_no_other_does_at_one_place() {
 }
 
 /// The text of every module that holds a check, up to its tests.
-const CHECKS: [&str; 10] = [include_str!("suite.rs"), include_str!("arguments.rs"), include_str!("documented.rs"), include_str!("drives.rs"), include_str!("limits.rs"), include_str!("logged.rs"), include_str!("otherwise.rs"), include_str!("shown.rs"), include_str!("swept.rs"), include_str!("whole.rs")];
+const CHECKS: [&str; 11] = [include_str!("suite.rs"), include_str!("arguments.rs"), include_str!("declared.rs"), include_str!("documented.rs"), include_str!("drives.rs"), include_str!("limits.rs"), include_str!("logged.rs"), include_str!("otherwise.rs"), include_str!("shown.rs"), include_str!("swept.rs"), include_str!("whole.rs")];

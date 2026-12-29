@@ -22,7 +22,6 @@ pub use abi::*;
     reason = "what another crate of the set names is public; a module may have none"
 )]
 pub use call::*;
-pub use data::LAYOUTS;
 #[allow(
     unused_imports,
     reason = "what another crate of the set names is public; a module may have none"

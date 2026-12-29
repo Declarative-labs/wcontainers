@@ -2,12 +2,15 @@
 #ifndef MADE_UP_H
 #define MADE_UP_H
 
-struct made { const IUnknownVtbl *table; };
+struct made {
+    const IUnknownVtbl *table;
+    struct made *other;
+};
 
-/* Answers with the object it is called on, or fails with none, as the id asked for is IUnknown's. */
+/* Answers with the other interface of the object it is called on, or fails with none, as the id asked for is IUnknown's. */
 static HRESULT STDMETHODCALLTYPE made_QueryInterface(IUnknown *This, REFIID riid, void **ppvObject) {
     int is_found = !memcmp(riid, &IID_IUnknown, sizeof *riid);
-    *ppvObject = is_found ? This + 1 : NULL;
+    *ppvObject = is_found ? ((struct made *)This)->other : NULL;
     return is_found ? S_OK : E_NOINTERFACE;
 }
 
@@ -49,28 +52,37 @@ void between_made_up(void) {
 
     GUID undeclared = IID_IUnknown;
     undeclared.Data4[7]++;
-    struct made asked[2] = {{&made_table}, {&made_table}}, same = {&made_table}, other = {&other_table}, kept = {&made_table};
+    struct made asked[2] = {{&made_table, &asked[1]}, {&made_table, &asked[0]}}, same = {&made_table}, other = {&other_table}, kept = {&made_table};
     void *objects[] = {&asked[0], NULL, &same};
     ADOPT(objects, 3, &IID_IUnknown);
     ADOPT((void **)NULL, 3, &IID_IUnknown);
-    adopt(&asked[0], &IID_IUnknown);
-    adopt(&other, &IID_IUnknown);
+    adopt(&asked[0], &IID_IUnknown, NULL);
+    adopt(&other, &IID_IUnknown, NULL);
     handing_out("Made::Objects");
-    adopt(&kept, &undeclared);
+    adopt(&kept, &undeclared, NULL);
     VALUE("KeepsTheGlues", note_unsigned(kept.table == &made_table));
     VALUE("IsOfC", note_unsigned(asked[0].table != &made_table));
     VALUE("IsOneTable", note_unsigned(asked[0].table == same.table));
     VALUE("IsItsOwn", note_unsigned(asked[0].table != other.table));
     VALUE("CallsTheGlues", note_unsigned(of_the_glue(&asked[0]) == &made_table));
     VALUE("CallsItsOwn", note_unsigned(of_the_glue(&other) == &other_table));
-    IUnknown *object = (IUnknown *)&asked[0];
+    IUnknown *object = (IUnknown *)&asked[0], *another = (IUnknown *)&asked[1];
     void *answered = NULL;
-    VALUE("Answer", note_signed(object->lpVtbl->QueryInterface(object, &IID_IUnknown, &answered)));
-    VALUE("IsAnswered", note_unsigned(answered == &asked[1] && asked[1].table == asked[0].table));
-    VALUE("Failure", note_signed(object->lpVtbl->QueryInterface(object, &undeclared, &answered)));
-    VALUE("IsNone", note_unsigned(!answered));
-    VALUE("Counted", note_unsigned(object->lpVtbl->AddRef(object)));
-    VALUE("Released", note_unsigned(object->lpVtbl->Release(object)));
+    object->lpVtbl->QueryInterface(object, &IID_IUnknown, &answered);
+    handing_out("Made::Objects");
+    VALUE("IsAnswered", note_unsigned(answered == another && asked[1].table == asked[0].table));
+    object->lpVtbl->QueryInterface(object, &undeclared, &answered);
+    /* Two references handed out, one answered and one added, all of one object; then all given back, by either interface. */
+    object->lpVtbl->AddRef(object);
+    another->lpVtbl->Release(another);
+    for (int left = 3; left; left--) object->lpVtbl->Release(object);
+    /* What is made next at the two addresses is two objects. */
+    object->lpVtbl->AddRef(object);
+    another->lpVtbl->AddRef(another);
+    void *left[] = {object, another, &same, &other};
+    for (size_t at = 0; at < 4; at++) between_IUnknown_Release(left[at]);
+    handing_out("Made::Objects");
+    VALUE("AreHeld", note_unsigned(held != NULL));
     between_made_up_types();
 }
 

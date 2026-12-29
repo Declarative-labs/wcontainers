@@ -70,12 +70,15 @@ pub struct HeldBytesMut<'a, Bytes: wcontainers_volatile_bytes::VolatileBytesMut>
     pub memory_writer: &'a mut Bytes::MemoryWriter,
 }
 
+/// The header's `HANDLE`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Handle(pub usize);
 
+/// The header's `HMODULE`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Hmodule(pub usize);
 
+/// The header's `HWND`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Hwnd(pub usize);
 
@@ -102,6 +105,7 @@ pub struct Size {
     pub cy: i32,
 }
 
+/// The header's `HDC`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Hdc(pub usize);
 
@@ -120,5 +124,6 @@ pub struct Point {
     pub y: i32,
 }
 
+/// The header's `HMONITOR`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Hmonitor(pub usize);

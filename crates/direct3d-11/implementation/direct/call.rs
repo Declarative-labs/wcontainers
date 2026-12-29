@@ -11334,10 +11334,32 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
             if record.sys_mem.len() < needed {
                 return Err(E_INVALIDARG);
             }
-            let mut bytes = [u8::MIN; 16];
-            put_usize(&mut bytes, 0, record.sys_mem.as_ptr().expose_provenance());
-            put_u32(&mut bytes, 8, record.sys_mem_pitch);
-            put_u32(&mut bytes, 12, record.sys_mem_slice_pitch);
+            let mut bytes =
+                [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>()];
+            put_usize(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem
+                ),
+                record.sys_mem.as_ptr().expose_provenance(),
+            );
+            put_u32(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem_pitch
+                ),
+                record.sys_mem_pitch,
+            );
+            put_u32(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem_slice_pitch
+                ),
+                record.sys_mem_slice_pitch,
+            );
             initial_data_words.extend(
                 bytes
                     .as_chunks::<{ size_of::<u64>() }>()
@@ -11408,10 +11430,32 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
             if record.sys_mem.len() < needed {
                 return Err(E_INVALIDARG);
             }
-            let mut bytes = [u8::MIN; 16];
-            put_usize(&mut bytes, 0, record.sys_mem.as_ptr().expose_provenance());
-            put_u32(&mut bytes, 8, record.sys_mem_pitch);
-            put_u32(&mut bytes, 12, record.sys_mem_slice_pitch);
+            let mut bytes =
+                [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>()];
+            put_usize(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem
+                ),
+                record.sys_mem.as_ptr().expose_provenance(),
+            );
+            put_u32(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem_pitch
+                ),
+                record.sys_mem_pitch,
+            );
+            put_u32(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem_slice_pitch
+                ),
+                record.sys_mem_slice_pitch,
+            );
             initial_data_words.extend(
                 bytes
                     .as_chunks::<{ size_of::<u64>() }>()
@@ -11482,10 +11526,32 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
             if record.sys_mem.len() < needed {
                 return Err(E_INVALIDARG);
             }
-            let mut bytes = [u8::MIN; 16];
-            put_usize(&mut bytes, 0, record.sys_mem.as_ptr().expose_provenance());
-            put_u32(&mut bytes, 8, record.sys_mem_pitch);
-            put_u32(&mut bytes, 12, record.sys_mem_slice_pitch);
+            let mut bytes =
+                [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>()];
+            put_usize(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem
+                ),
+                record.sys_mem.as_ptr().expose_provenance(),
+            );
+            put_u32(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem_pitch
+                ),
+                record.sys_mem_pitch,
+            );
+            put_u32(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem_slice_pitch
+                ),
+                record.sys_mem_slice_pitch,
+            );
             initial_data_words.extend(
                 bytes
                     .as_chunks::<{ size_of::<u64>() }>()
@@ -11557,10 +11623,32 @@ impl<A: System> direct3d_11::Device for SystemDevice<A> {
             if record.sys_mem.len() < needed {
                 return Err(E_INVALIDARG);
             }
-            let mut bytes = [u8::MIN; 16];
-            put_usize(&mut bytes, 0, record.sys_mem.as_ptr().expose_provenance());
-            put_u32(&mut bytes, 8, record.sys_mem_pitch);
-            put_u32(&mut bytes, 12, record.sys_mem_slice_pitch);
+            let mut bytes =
+                [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>()];
+            put_usize(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem
+                ),
+                record.sys_mem.as_ptr().expose_provenance(),
+            );
+            put_u32(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem_pitch
+                ),
+                record.sys_mem_pitch,
+            );
+            put_u32(
+                &mut bytes,
+                core::mem::offset_of!(
+                    WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                    sys_mem_slice_pitch
+                ),
+                record.sys_mem_slice_pitch,
+            );
             initial_data_words.extend(
                 bytes
                     .as_chunks::<{ size_of::<u64>() }>()

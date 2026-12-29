@@ -89,8 +89,8 @@ pub(crate) struct GuidLayout(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32FoundationLuidLayout {
-    low_part: u32,
-    high_part: i32,
+    pub(crate) low_part: u32,
+    pub(crate) high_part: i32,
 }
 
 /// Reads `LUID` from the 8 bytes C lays it out in.
@@ -131,15 +131,15 @@ pub(crate) fn encode_windows_win32_foundation_luid(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiAdapterDescLayout {
-    description: [u16; 128],
-    vendor_id: u32,
-    device_id: u32,
-    sub_sys_id: u32,
-    revision: u32,
-    dedicated_video_memory: usize,
-    dedicated_system_memory: usize,
-    shared_system_memory: usize,
-    adapter_luid: WindowsWin32FoundationLuidLayout,
+    pub(crate) description: [u16; 128],
+    pub(crate) vendor_id: u32,
+    pub(crate) device_id: u32,
+    pub(crate) sub_sys_id: u32,
+    pub(crate) revision: u32,
+    pub(crate) dedicated_video_memory: usize,
+    pub(crate) dedicated_system_memory: usize,
+    pub(crate) shared_system_memory: usize,
+    pub(crate) adapter_luid: WindowsWin32FoundationLuidLayout,
 }
 
 /// Reads `DXGI_ADAPTER_DESC` from the 304 bytes C lays it out in.
@@ -269,16 +269,16 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_adapter_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiAdapterDesc1Layout {
-    description: [u16; 128],
-    vendor_id: u32,
-    device_id: u32,
-    sub_sys_id: u32,
-    revision: u32,
-    dedicated_video_memory: usize,
-    dedicated_system_memory: usize,
-    shared_system_memory: usize,
-    adapter_luid: WindowsWin32FoundationLuidLayout,
-    flags: u32,
+    pub(crate) description: [u16; 128],
+    pub(crate) vendor_id: u32,
+    pub(crate) device_id: u32,
+    pub(crate) sub_sys_id: u32,
+    pub(crate) revision: u32,
+    pub(crate) dedicated_video_memory: usize,
+    pub(crate) dedicated_system_memory: usize,
+    pub(crate) shared_system_memory: usize,
+    pub(crate) adapter_luid: WindowsWin32FoundationLuidLayout,
+    pub(crate) flags: u32,
 }
 
 /// Reads `DXGI_ADAPTER_DESC1` from the 312 bytes C lays it out in.
@@ -417,18 +417,18 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_adapter_desc1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiAdapterDesc2Layout {
-    description: [u16; 128],
-    vendor_id: u32,
-    device_id: u32,
-    sub_sys_id: u32,
-    revision: u32,
-    dedicated_video_memory: usize,
-    dedicated_system_memory: usize,
-    shared_system_memory: usize,
-    adapter_luid: WindowsWin32FoundationLuidLayout,
-    flags: u32,
-    graphics_preemption_granularity: i32,
-    compute_preemption_granularity: i32,
+    pub(crate) description: [u16; 128],
+    pub(crate) vendor_id: u32,
+    pub(crate) device_id: u32,
+    pub(crate) sub_sys_id: u32,
+    pub(crate) revision: u32,
+    pub(crate) dedicated_video_memory: usize,
+    pub(crate) dedicated_system_memory: usize,
+    pub(crate) shared_system_memory: usize,
+    pub(crate) adapter_luid: WindowsWin32FoundationLuidLayout,
+    pub(crate) flags: u32,
+    pub(crate) graphics_preemption_granularity: i32,
+    pub(crate) compute_preemption_granularity: i32,
 }
 
 /// Reads `DXGI_ADAPTER_DESC2` from the 320 bytes C lays it out in.
@@ -599,10 +599,10 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_adapter_desc2(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiQueryVideoMemoryInfoLayout {
-    budget: u64,
-    current_usage: u64,
-    available_for_reservation: u64,
-    current_reservation: u64,
+    pub(crate) budget: u64,
+    pub(crate) current_usage: u64,
+    pub(crate) available_for_reservation: u64,
+    pub(crate) current_reservation: u64,
 }
 
 /// Reads `DXGI_QUERY_VIDEO_MEMORY_INFO` from the 32 bytes C lays it out in.
@@ -685,18 +685,18 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_query_video_memory_info(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiAdapterDesc3Layout {
-    description: [u16; 128],
-    vendor_id: u32,
-    device_id: u32,
-    sub_sys_id: u32,
-    revision: u32,
-    dedicated_video_memory: usize,
-    dedicated_system_memory: usize,
-    shared_system_memory: usize,
-    adapter_luid: WindowsWin32FoundationLuidLayout,
-    flags: i32,
-    graphics_preemption_granularity: i32,
-    compute_preemption_granularity: i32,
+    pub(crate) description: [u16; 128],
+    pub(crate) vendor_id: u32,
+    pub(crate) device_id: u32,
+    pub(crate) sub_sys_id: u32,
+    pub(crate) revision: u32,
+    pub(crate) dedicated_video_memory: usize,
+    pub(crate) dedicated_system_memory: usize,
+    pub(crate) shared_system_memory: usize,
+    pub(crate) adapter_luid: WindowsWin32FoundationLuidLayout,
+    pub(crate) flags: i32,
+    pub(crate) graphics_preemption_granularity: i32,
+    pub(crate) compute_preemption_granularity: i32,
 }
 
 /// Reads `DXGI_ADAPTER_DESC3` from the 320 bytes C lays it out in.
@@ -867,10 +867,10 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_adapter_desc3(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32FoundationRectLayout {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
+    pub(crate) left: i32,
+    pub(crate) top: i32,
+    pub(crate) right: i32,
+    pub(crate) bottom: i32,
 }
 
 /// Reads `RECT` from the 16 bytes C lays it out in.
@@ -917,8 +917,8 @@ pub(crate) fn encode_windows_win32_foundation_rect(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout {
-    count: u32,
-    quality: u32,
+    pub(crate) count: u32,
+    pub(crate) quality: u32,
 }
 
 /// Reads `DXGI_SAMPLE_DESC` from the 8 bytes C lays it out in.
@@ -959,10 +959,10 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout {
-    width: u32,
-    height: u32,
-    format: i32,
-    sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: i32,
+    pub(crate) sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
 }
 
 /// Reads `DXGI_SURFACE_DESC` from the 20 bytes C lays it out in.
@@ -1023,7 +1023,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_surface_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiSharedResourceLayout {
-    handle: usize,
+    pub(crate) handle: usize,
 }
 
 /// Reads `DXGI_SHARED_RESOURCE` from the 8 bytes C lays it out in.
@@ -1055,8 +1055,8 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_shared_resource(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiRationalLayout {
-    numerator: u32,
-    denominator: u32,
+    pub(crate) numerator: u32,
+    pub(crate) denominator: u32,
 }
 
 /// Reads `DXGI_RATIONAL` from the 8 bytes C lays it out in.
@@ -1103,12 +1103,12 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_rational(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout {
-    width: u32,
-    height: u32,
-    refresh_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
-    format: i32,
-    scanline_ordering: i32,
-    scaling: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) refresh_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
+    pub(crate) format: i32,
+    pub(crate) scanline_ordering: i32,
+    pub(crate) scaling: i32,
 }
 
 /// Reads `DXGI_MODE_DESC` from the 28 bytes C lays it out in.
@@ -1205,14 +1205,14 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout {
-    buffer_desc: WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout,
-    sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
-    buffer_usage: u32,
-    buffer_count: u32,
-    output_window: usize,
-    windowed: i32,
-    swap_effect: i32,
-    flags: u32,
+    pub(crate) buffer_desc: WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout,
+    pub(crate) sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
+    pub(crate) buffer_usage: u32,
+    pub(crate) buffer_count: u32,
+    pub(crate) output_window: usize,
+    pub(crate) windowed: i32,
+    pub(crate) swap_effect: i32,
+    pub(crate) flags: u32,
 }
 
 /// Reads `DXGI_SWAP_CHAIN_DESC` from the 72 bytes C lays it out in.
@@ -1329,17 +1329,17 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout {
-    width: u32,
-    height: u32,
-    format: i32,
-    stereo: i32,
-    sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
-    buffer_usage: u32,
-    buffer_count: u32,
-    scaling: i32,
-    swap_effect: i32,
-    alpha_mode: i32,
-    flags: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) format: i32,
+    pub(crate) stereo: i32,
+    pub(crate) sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
+    pub(crate) buffer_usage: u32,
+    pub(crate) buffer_count: u32,
+    pub(crate) scaling: i32,
+    pub(crate) swap_effect: i32,
+    pub(crate) alpha_mode: i32,
+    pub(crate) flags: u32,
 }
 
 /// Reads `DXGI_SWAP_CHAIN_DESC1` from the 48 bytes C lays it out in.
@@ -1491,10 +1491,10 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiSwapChainFullscreenDescLayout {
-    refresh_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
-    scanline_ordering: i32,
-    scaling: i32,
-    windowed: i32,
+    pub(crate) refresh_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
+    pub(crate) scanline_ordering: i32,
+    pub(crate) scaling: i32,
+    pub(crate) windowed: i32,
 }
 
 /// Reads `DXGI_SWAP_CHAIN_FULLSCREEN_DESC` from the 20 bytes C lays it out in.
@@ -1585,7 +1585,7 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_swap_chain_fullscreen_desc
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout {
-    flags: u32,
+    pub(crate) flags: u32,
 }
 
 /// Reads `DXGI_DECODE_SWAP_CHAIN_DESC` from the 4 bytes C lays it out in.
@@ -1617,11 +1617,11 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_decode_swap_chain_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiOutputDescLayout {
-    device_name: [u16; 32],
-    desktop_coordinates: WindowsWin32FoundationRectLayout,
-    attached_to_desktop: i32,
-    rotation: i32,
-    monitor: usize,
+    pub(crate) device_name: [u16; 32],
+    pub(crate) desktop_coordinates: WindowsWin32FoundationRectLayout,
+    pub(crate) attached_to_desktop: i32,
+    pub(crate) rotation: i32,
+    pub(crate) monitor: usize,
 }
 
 /// Reads `DXGI_OUTPUT_DESC` from the 96 bytes C lays it out in.
@@ -1713,11 +1713,11 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_output_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiGammaControlCapabilitiesLayout {
-    scale_and_offset_supported: i32,
-    max_converted_value: f32,
-    min_converted_value: f32,
-    num_gamma_control_points: u32,
-    control_point_positions: [f32; 1025],
+    pub(crate) scale_and_offset_supported: i32,
+    pub(crate) max_converted_value: f32,
+    pub(crate) min_converted_value: f32,
+    pub(crate) num_gamma_control_points: u32,
+    pub(crate) control_point_positions: [f32; 1025],
 }
 
 /// Reads `DXGI_GAMMA_CONTROL_CAPABILITIES` from the 4116 bytes C lays it out in.
@@ -1820,9 +1820,9 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_gamma_control_capab
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiRgbLayout {
-    red: f32,
-    green: f32,
-    blue: f32,
+    pub(crate) red: f32,
+    pub(crate) green: f32,
+    pub(crate) blue: f32,
 }
 
 /// Reads `DXGI_RGB` from the 12 bytes C lays it out in.
@@ -1872,9 +1872,9 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_rgb(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout {
-    scale: WindowsWin32GraphicsDxgiCommonDxgiRgbLayout,
-    offset: WindowsWin32GraphicsDxgiCommonDxgiRgbLayout,
-    gamma_curve: [WindowsWin32GraphicsDxgiCommonDxgiRgbLayout; 1025],
+    pub(crate) scale: WindowsWin32GraphicsDxgiCommonDxgiRgbLayout,
+    pub(crate) offset: WindowsWin32GraphicsDxgiCommonDxgiRgbLayout,
+    pub(crate) gamma_curve: [WindowsWin32GraphicsDxgiCommonDxgiRgbLayout; 1025],
 }
 
 /// Reads `DXGI_GAMMA_CONTROL` from the 12324 bytes C lays it out in.
@@ -1946,11 +1946,11 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_gamma_control(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiFrameStatisticsLayout {
-    present_count: u32,
-    present_refresh_count: u32,
-    sync_refresh_count: u32,
-    sync_qpc_time: i64,
-    sync_gpu_time: i64,
+    pub(crate) present_count: u32,
+    pub(crate) present_refresh_count: u32,
+    pub(crate) sync_refresh_count: u32,
+    pub(crate) sync_qpc_time: i64,
+    pub(crate) sync_gpu_time: i64,
 }
 
 /// Reads `DXGI_FRAME_STATISTICS` from the 32 bytes C lays it out in.
@@ -2048,13 +2048,13 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_frame_statistics(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiModeDesc1Layout {
-    width: u32,
-    height: u32,
-    refresh_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
-    format: i32,
-    scanline_ordering: i32,
-    scaling: i32,
-    stereo: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) refresh_rate: WindowsWin32GraphicsDxgiCommonDxgiRationalLayout,
+    pub(crate) format: i32,
+    pub(crate) scanline_ordering: i32,
+    pub(crate) scaling: i32,
+    pub(crate) stereo: i32,
 }
 
 /// Reads `DXGI_MODE_DESC1` from the 32 bytes C lays it out in.
@@ -2150,20 +2150,20 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_mode_desc1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiOutputDesc1Layout {
-    device_name: [u16; 32],
-    desktop_coordinates: WindowsWin32FoundationRectLayout,
-    attached_to_desktop: i32,
-    rotation: i32,
-    monitor: usize,
-    bits_per_color: u32,
-    color_space: i32,
-    red_primary: [f32; 2],
-    green_primary: [f32; 2],
-    blue_primary: [f32; 2],
-    white_point: [f32; 2],
-    min_luminance: f32,
-    max_luminance: f32,
-    max_full_frame_luminance: f32,
+    pub(crate) device_name: [u16; 32],
+    pub(crate) desktop_coordinates: WindowsWin32FoundationRectLayout,
+    pub(crate) attached_to_desktop: i32,
+    pub(crate) rotation: i32,
+    pub(crate) monitor: usize,
+    pub(crate) bits_per_color: u32,
+    pub(crate) color_space: i32,
+    pub(crate) red_primary: [f32; 2],
+    pub(crate) green_primary: [f32; 2],
+    pub(crate) blue_primary: [f32; 2],
+    pub(crate) white_point: [f32; 2],
+    pub(crate) min_luminance: f32,
+    pub(crate) max_luminance: f32,
+    pub(crate) max_full_frame_luminance: f32,
 }
 
 /// Reads `DXGI_OUTPUT_DESC1` from the 152 bytes C lays it out in.
@@ -2372,9 +2372,9 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_output_desc1(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiOutduplDescLayout {
-    mode_desc: WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout,
-    rotation: i32,
-    desktop_image_in_system_memory: i32,
+    pub(crate) mode_desc: WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout,
+    pub(crate) rotation: i32,
+    pub(crate) desktop_image_in_system_memory: i32,
 }
 
 /// Reads `DXGI_OUTDUPL_DESC` from the 36 bytes C lays it out in.
@@ -2432,8 +2432,8 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_outdupl_desc(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32FoundationPointLayout {
-    x: i32,
-    y: i32,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
 }
 
 /// Reads `POINT` from the 8 bytes C lays it out in.
@@ -2468,8 +2468,8 @@ pub(crate) fn encode_windows_win32_foundation_point(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiOutduplPointerPositionLayout {
-    position: WindowsWin32FoundationPointLayout,
-    visible: i32,
+    pub(crate) position: WindowsWin32FoundationPointLayout,
+    pub(crate) visible: i32,
 }
 
 /// Reads `DXGI_OUTDUPL_POINTER_POSITION` from the 12 bytes C lays it out in.
@@ -2528,14 +2528,14 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_position(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiOutduplFrameInfoLayout {
-    last_present_time: i64,
-    last_mouse_update_time: i64,
-    accumulated_frames: u32,
-    rects_coalesced: i32,
-    protected_content_masked_out: i32,
-    pointer_position: WindowsWin32GraphicsDxgiDxgiOutduplPointerPositionLayout,
-    total_metadata_buffer_size: u32,
-    pointer_shape_buffer_size: u32,
+    pub(crate) last_present_time: i64,
+    pub(crate) last_mouse_update_time: i64,
+    pub(crate) accumulated_frames: u32,
+    pub(crate) rects_coalesced: i32,
+    pub(crate) protected_content_masked_out: i32,
+    pub(crate) pointer_position: WindowsWin32GraphicsDxgiDxgiOutduplPointerPositionLayout,
+    pub(crate) total_metadata_buffer_size: u32,
+    pub(crate) pointer_shape_buffer_size: u32,
 }
 
 /// Reads `DXGI_OUTDUPL_FRAME_INFO` from the 48 bytes C lays it out in.
@@ -2684,19 +2684,19 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_outdupl_frame_info(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiOutduplMoveRectLayout {
-    source_point: WindowsWin32FoundationPointLayout,
-    destination_rect: WindowsWin32FoundationRectLayout,
+    pub(crate) source_point: WindowsWin32FoundationPointLayout,
+    pub(crate) destination_rect: WindowsWin32FoundationRectLayout,
 }
 
 /// `DXGI_OUTDUPL_POINTER_SHAPE_INFO` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiOutduplPointerShapeInfoLayout {
-    type_: u32,
-    width: u32,
-    height: u32,
-    pitch: u32,
-    hot_spot: WindowsWin32FoundationPointLayout,
+    pub(crate) type_: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) pitch: u32,
+    pub(crate) hot_spot: WindowsWin32FoundationPointLayout,
 }
 
 /// Reads `DXGI_OUTDUPL_POINTER_SHAPE_INFO` from the 24 bytes C lays it out in.
@@ -2800,10 +2800,10 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_shape_info
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiRgbaLayout {
-    r: f32,
-    g: f32,
-    b: f32,
-    a: f32,
+    pub(crate) r: f32,
+    pub(crate) g: f32,
+    pub(crate) b: f32,
+    pub(crate) a: f32,
 }
 
 /// Reads `DXGI_RGBA` from the 16 bytes C lays it out in.
@@ -2850,12 +2850,12 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_rgba(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout {
-    _11: f32,
-    _12: f32,
-    _21: f32,
-    _22: f32,
-    _31: f32,
-    _32: f32,
+    pub(crate) _11: f32,
+    pub(crate) _12: f32,
+    pub(crate) _21: f32,
+    pub(crate) _22: f32,
+    pub(crate) _31: f32,
+    pub(crate) _32: f32,
 }
 
 /// Reads `DXGI_MATRIX_3X2_F` from the 24 bytes C lays it out in.
@@ -2932,13 +2932,13 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_matrix_3_x2_f(
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct WindowsWin32GraphicsDxgiDxgiFrameStatisticsMediaLayout {
-    present_count: u32,
-    present_refresh_count: u32,
-    sync_refresh_count: u32,
-    sync_qpc_time: i64,
-    sync_gpu_time: i64,
-    composition_mode: i32,
-    approved_present_duration: u32,
+    pub(crate) present_count: u32,
+    pub(crate) present_refresh_count: u32,
+    pub(crate) sync_refresh_count: u32,
+    pub(crate) sync_qpc_time: i64,
+    pub(crate) sync_gpu_time: i64,
+    pub(crate) composition_mode: i32,
+    pub(crate) approved_present_duration: u32,
 }
 
 /// Reads `DXGI_FRAME_STATISTICS_MEDIA` from the 40 bytes C lays it out in.
@@ -3063,51 +3063,6 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_frame_statistics_media(
         value.approved_present_duration,
     );
 }
-
-/// Writes down how each structure is laid out.
-macro_rules! layouts {
-    ($($mirror:ident of $structure:ident { $($field:ident at $($path:ident).+,)* })*) => {
-        &[$((stringify!($structure), [size_of::<$mirror>(), align_of::<$mirror>()], &[$((stringify!($field), offset_of!($mirror, $($path).+)),)*]),)*]
-    };
-}
-
-/// How each structure this crate passes is laid out: its documented name, its size and alignment, and where each of its fields lies.
-///
-/// The C between the glues (tests/documented) says how the header lays out each.
-pub const LAYOUTS: &[(&str, [usize; 2], &[(&str, usize)])] = layouts! {
-    WindowsWin32FoundationLuidLayout of LUID { LowPart at low_part, HighPart at high_part, }
-    WindowsWin32GraphicsDxgiDxgiAdapterDescLayout of DXGI_ADAPTER_DESC { Description at description, VendorId at vendor_id, DeviceId at device_id, SubSysId at sub_sys_id, Revision at revision, DedicatedVideoMemory at dedicated_video_memory, DedicatedSystemMemory at dedicated_system_memory, SharedSystemMemory at shared_system_memory, AdapterLuid at adapter_luid, }
-    WindowsWin32GraphicsDxgiDxgiAdapterDesc1Layout of DXGI_ADAPTER_DESC1 { Description at description, VendorId at vendor_id, DeviceId at device_id, SubSysId at sub_sys_id, Revision at revision, DedicatedVideoMemory at dedicated_video_memory, DedicatedSystemMemory at dedicated_system_memory, SharedSystemMemory at shared_system_memory, AdapterLuid at adapter_luid, Flags at flags, }
-    WindowsWin32GraphicsDxgiDxgiAdapterDesc2Layout of DXGI_ADAPTER_DESC2 { Description at description, VendorId at vendor_id, DeviceId at device_id, SubSysId at sub_sys_id, Revision at revision, DedicatedVideoMemory at dedicated_video_memory, DedicatedSystemMemory at dedicated_system_memory, SharedSystemMemory at shared_system_memory, AdapterLuid at adapter_luid, Flags at flags, GraphicsPreemptionGranularity at graphics_preemption_granularity, ComputePreemptionGranularity at compute_preemption_granularity, }
-    WindowsWin32GraphicsDxgiDxgiQueryVideoMemoryInfoLayout of DXGI_QUERY_VIDEO_MEMORY_INFO { Budget at budget, CurrentUsage at current_usage, AvailableForReservation at available_for_reservation, CurrentReservation at current_reservation, }
-    WindowsWin32GraphicsDxgiDxgiAdapterDesc3Layout of DXGI_ADAPTER_DESC3 { Description at description, VendorId at vendor_id, DeviceId at device_id, SubSysId at sub_sys_id, Revision at revision, DedicatedVideoMemory at dedicated_video_memory, DedicatedSystemMemory at dedicated_system_memory, SharedSystemMemory at shared_system_memory, AdapterLuid at adapter_luid, Flags at flags, GraphicsPreemptionGranularity at graphics_preemption_granularity, ComputePreemptionGranularity at compute_preemption_granularity, }
-    WindowsWin32FoundationRectLayout of RECT { left at left, top at top, right at right, bottom at bottom, }
-    WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout of DXGI_SAMPLE_DESC { Count at count, Quality at quality, }
-    WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout of DXGI_SURFACE_DESC { Width at width, Height at height, Format at format, SampleDesc at sample_desc, }
-    WindowsWin32GraphicsDxgiDxgiSharedResourceLayout of DXGI_SHARED_RESOURCE { Handle at handle, }
-    WindowsWin32GraphicsDxgiCommonDxgiRationalLayout of DXGI_RATIONAL { Numerator at numerator, Denominator at denominator, }
-    WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout of DXGI_MODE_DESC { Width at width, Height at height, RefreshRate at refresh_rate, Format at format, ScanlineOrdering at scanline_ordering, Scaling at scaling, }
-    WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout of DXGI_SWAP_CHAIN_DESC { BufferDesc at buffer_desc, SampleDesc at sample_desc, BufferUsage at buffer_usage, BufferCount at buffer_count, OutputWindow at output_window, Windowed at windowed, SwapEffect at swap_effect, Flags at flags, }
-    WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout of DXGI_SWAP_CHAIN_DESC1 { Width at width, Height at height, Format at format, Stereo at stereo, SampleDesc at sample_desc, BufferUsage at buffer_usage, BufferCount at buffer_count, Scaling at scaling, SwapEffect at swap_effect, AlphaMode at alpha_mode, Flags at flags, }
-    WindowsWin32GraphicsDxgiDxgiSwapChainFullscreenDescLayout of DXGI_SWAP_CHAIN_FULLSCREEN_DESC { RefreshRate at refresh_rate, ScanlineOrdering at scanline_ordering, Scaling at scaling, Windowed at windowed, }
-    WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout of DXGI_DECODE_SWAP_CHAIN_DESC { Flags at flags, }
-    WindowsWin32GraphicsDxgiDxgiOutputDescLayout of DXGI_OUTPUT_DESC { DeviceName at device_name, DesktopCoordinates at desktop_coordinates, AttachedToDesktop at attached_to_desktop, Rotation at rotation, Monitor at monitor, }
-    WindowsWin32GraphicsDxgiCommonDxgiGammaControlCapabilitiesLayout of DXGI_GAMMA_CONTROL_CAPABILITIES { ScaleAndOffsetSupported at scale_and_offset_supported, MaxConvertedValue at max_converted_value, MinConvertedValue at min_converted_value, NumGammaControlPoints at num_gamma_control_points, ControlPointPositions at control_point_positions, }
-    WindowsWin32GraphicsDxgiCommonDxgiRgbLayout of DXGI_RGB { Red at red, Green at green, Blue at blue, }
-    WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout of DXGI_GAMMA_CONTROL { Scale at scale, Offset at offset, GammaCurve at gamma_curve, }
-    WindowsWin32GraphicsDxgiDxgiFrameStatisticsLayout of DXGI_FRAME_STATISTICS { PresentCount at present_count, PresentRefreshCount at present_refresh_count, SyncRefreshCount at sync_refresh_count, SyncQPCTime at sync_qpc_time, SyncGPUTime at sync_gpu_time, }
-    WindowsWin32GraphicsDxgiDxgiModeDesc1Layout of DXGI_MODE_DESC1 { Width at width, Height at height, RefreshRate at refresh_rate, Format at format, ScanlineOrdering at scanline_ordering, Scaling at scaling, Stereo at stereo, }
-    WindowsWin32GraphicsDxgiDxgiOutputDesc1Layout of DXGI_OUTPUT_DESC1 { DeviceName at device_name, DesktopCoordinates at desktop_coordinates, AttachedToDesktop at attached_to_desktop, Rotation at rotation, Monitor at monitor, BitsPerColor at bits_per_color, ColorSpace at color_space, RedPrimary at red_primary, GreenPrimary at green_primary, BluePrimary at blue_primary, WhitePoint at white_point, MinLuminance at min_luminance, MaxLuminance at max_luminance, MaxFullFrameLuminance at max_full_frame_luminance, }
-    WindowsWin32GraphicsDxgiDxgiOutduplDescLayout of DXGI_OUTDUPL_DESC { ModeDesc at mode_desc, Rotation at rotation, DesktopImageInSystemMemory at desktop_image_in_system_memory, }
-    WindowsWin32FoundationPointLayout of POINT { x at x, y at y, }
-    WindowsWin32GraphicsDxgiDxgiOutduplPointerPositionLayout of DXGI_OUTDUPL_POINTER_POSITION { Position at position, Visible at visible, }
-    WindowsWin32GraphicsDxgiDxgiOutduplFrameInfoLayout of DXGI_OUTDUPL_FRAME_INFO { LastPresentTime at last_present_time, LastMouseUpdateTime at last_mouse_update_time, AccumulatedFrames at accumulated_frames, RectsCoalesced at rects_coalesced, ProtectedContentMaskedOut at protected_content_masked_out, PointerPosition at pointer_position, TotalMetadataBufferSize at total_metadata_buffer_size, PointerShapeBufferSize at pointer_shape_buffer_size, }
-    WindowsWin32GraphicsDxgiDxgiOutduplMoveRectLayout of DXGI_OUTDUPL_MOVE_RECT { SourcePoint at source_point, DestinationRect at destination_rect, }
-    WindowsWin32GraphicsDxgiDxgiOutduplPointerShapeInfoLayout of DXGI_OUTDUPL_POINTER_SHAPE_INFO { Type at type_, Width at width, Height at height, Pitch at pitch, HotSpot at hot_spot, }
-    WindowsWin32GraphicsDxgiDxgiRgbaLayout of DXGI_RGBA { r at r, g at g, b at b, a at a, }
-    WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout of DXGI_MATRIX_3X2_F { _11 at _11, _12 at _12, _21 at _21, _22 at _22, _31 at _31, _32 at _32, }
-    WindowsWin32GraphicsDxgiDxgiFrameStatisticsMediaLayout of DXGI_FRAME_STATISTICS_MEDIA { PresentCount at present_count, PresentRefreshCount at present_refresh_count, SyncRefreshCount at sync_refresh_count, SyncQPCTime at sync_qpc_time, SyncGPUTime at sync_gpu_time, CompositionMode at composition_mode, ApprovedPresentDuration at approved_present_duration, }
-};
 
 /// `LUID`: every byte of its layout is written, whatever the buffer held.
 #[cfg(test)]

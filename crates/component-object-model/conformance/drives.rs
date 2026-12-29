@@ -55,6 +55,11 @@ fn with_objects<A, O, T>(suite: &Suite<A, O>, api: A, run: impl FnOnce(&mut O) -
     run(&mut objects)
 }
 
+/// Returns what `run` gives while the objects a drive of `api` calls are held, and nothing else calls them.
+pub fn while_made<A, O, T>(suite: &Suite<A, O>, api: A, run: impl FnOnce() -> T) -> T {
+    with_objects(suite, api, |_| run())
+}
+
 /// Returns what a drive of every method of `api` notes, its objects met first where it reads `logs`.
 fn driven<A, O>(suite: &Suite<A, O>, api: A, logs: Option<Logs>) -> (Driven, Answers) {
     with_objects(suite, api, |objects| {

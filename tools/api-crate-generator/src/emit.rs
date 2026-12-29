@@ -141,6 +141,8 @@ struct Generator<'a> {
     /// The documented name of each constant, and of each id, written into each API's crate.
     constants: RefCell<BTreeMap<usize, Vec<String>>>,
     ids: RefCell<BTreeMap<usize, Vec<String>>>,
+    /// The structures each API's interface crate declares.
+    structures: RefCell<BTreeMap<usize, Vec<Key>>>,
 }
 
 fn alias(api: &Api) -> String {
@@ -606,6 +608,7 @@ impl<'a> Generator<'a> {
             text_paths: std::cell::OnceCell::new(),
             constants: RefCell::default(),
             ids: RefCell::default(),
+            structures: RefCell::default(),
         };
         generator.find_kinds()?;
         Ok(generator)
@@ -1862,9 +1865,7 @@ impl<'a> Generator<'a> {
         let at = At { api, api_type: API_PARAMETER };
         let record_key = key(&record.namespace, &record.name);
         let place = format!("{}.{}", record.namespace, record.name);
-        if let Some(link) = documentation(&record.attributes) {
-            out.push_str(&doc_line("", &record.name, Some(&link)));
-        }
+        out.push_str(&doc_line("", &record.name, documentation(&record.attributes).as_deref()));
         let generic = self.record_is_generic(&record_key);
         let lent = self.lent_record(&record.name);
         let addressed = self.address_record(&record.name).is_some();
@@ -2118,9 +2119,7 @@ impl<'a> Generator<'a> {
             self.unmapped(Row::Unmapped, format!("typedef {}: of no pointer or primitive", record.name));
             return;
         };
-        if let Some(link) = documentation(&record.attributes) {
-            out.push_str(&doc_line("", &record.name, Some(&link)));
-        }
+        out.push_str(&doc_line("", &record.name, documentation(&record.attributes).as_deref()));
         let _ = writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]");
         let _ = writeln!(out, "pub struct {name}(pub {inner});\n");
     }
@@ -2512,7 +2511,10 @@ fn write_over(generator: &Generator<'_>, apis: &[&Api], out: &Path, writes_glue:
                         generator.typedef_text(record, &name, &mut structures[api]);
                     }
                 }
-                RecordKind::Struct | RecordKind::Union => generator.record_text(record, &name, api, &mut structures[api]),
+                RecordKind::Struct | RecordKind::Union => {
+                    generator.record_text(record, &name, api, &mut structures[api]);
+                    generator.structures.borrow_mut().entry(api).or_default().push(record_key);
+                }
                 RecordKind::Delegate => {}
             }
         }

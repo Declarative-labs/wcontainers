@@ -27,10 +27,13 @@ static int32_t STDMETHODCALLTYPE between_ID3DDestructionNotifier_RegisterDestruc
     VALUE("This", note_object(This));
     VALUE("callbackFn", note_memory(callbackFn));
     VALUE("pData", note_memory(pData));
+    ROOM("pCallbackID", pCallbackID, 1);
     int32_t answer = ((const ID3DDestructionNotifierVtbl *)of_the_glue(This))->RegisterDestructionCallback(This, callbackFn, pData, pCallbackID);
     handing_out("ID3DDestructionNotifier::RegisterDestructionCallback");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pCallbackID", pCallbackID, note_unsigned(((const uint32_t *)pCallbackID)[0]));
     return answer;
 }
@@ -42,7 +45,9 @@ static int32_t STDMETHODCALLTYPE between_ID3DDestructionNotifier_UnregisterDestr
     int32_t answer = ((const ID3DDestructionNotifierVtbl *)of_the_glue(This))->UnregisterDestructionCallback(This, callbackID);
     handing_out("ID3DDestructionNotifier::UnregisterDestructionCallback");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;
 }
 

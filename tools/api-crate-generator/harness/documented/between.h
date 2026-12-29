@@ -188,6 +188,38 @@ static void start(enum word word, const char *name) {
 #define giving(name) start(OF_GIVEN, name)
 #define handing_out(name) start(OF_HANDED_OUT, name)
 
+/* How many references C was handed of each object and has not given back, by the address of each of its interfaces: one count for all of them. */
+struct references {
+    void *object;
+    uint32_t *count;
+    struct references *next;
+};
+static struct references *held;
+
+/* Returns the count of `object`, which is one with that of `of` where it is another interface of the same. */
+static uint32_t *references_of(void *object, void *of) {
+    for (const struct references *each = held; each; each = each->next)
+        if (each->object == object) return each->count;
+    struct references *more = malloc(sizeof *more);
+    *more = (struct references){object, of ? references_of(of, NULL) : calloc(1, sizeof(uint32_t)), held};
+    held = more;
+    return more->count;
+}
+
+/* Forgets the object of `count`, whose last reference is given back: another may be made at its address. */
+static void forget_references(uint32_t *count) {
+    for (struct references **each = &held; *each;) {
+        struct references *one = *each;
+        if (one->count != count) {
+            each = &one->next;
+            continue;
+        }
+        *each = one->next;
+        free(one);
+    }
+    free(count);
+}
+
 /* The table each object of one of the serving glue's tables gets: the serving glue's own, and the header's entries, as many as any interface has. */
 #define ROOM_FOR(name) name##Vtbl of_##name;
 struct table {
@@ -208,9 +240,10 @@ static const void *of_the_glue(void *object) {
     return ((const struct table *)(entries - offsetof(struct table, entries)))->of_the_glue;
 }
 
-/* Gives `object`, of the interface `id`, the header's table in place of the serving glue's: the one table of C's for each of the glue's. An
- * interface the headers do not declare is noted with what the call hands out, and keeps the glue's. */
-static void adopt(void *object, const GUID *id) {
+/* Gives `object`, of the interface `id`, the header's table in place of the serving glue's, the one table of C's for each of the glue's, and counts the
+ * reference handed out: of an object of its own, or of another interface of `of`. An interface the headers do not declare is noted with what the call
+ * hands out, and keeps the glue's. */
+static void adopt(void *object, const GUID *id, void *of) {
     if (!object) return;
     const void **word = object;
     fill *fill = filled_by(id);
@@ -218,6 +251,7 @@ static void adopt(void *object, const GUID *id) {
         VALUE("undeclared", note_id(id));
         return;
     }
+    ++*references_of(object, of);
     struct table *table = tables;
     while (table && *word != &table->entries && *word != table->of_the_glue) table = table->next;
     if (!table) {
@@ -231,17 +265,42 @@ static void adopt(void *object, const GUID *id) {
 }
 
 /* Each of the `count` objects at `list`, of the interface `id`. */
-#define ADOPT(list, count, id) do { if (list) for (size_t at = 0; at < (size_t)(count); at++) adopt(((void **)(list))[at], id); } while (0)
+#define ADOPT(list, count, id) do { if (list) for (size_t at = 0; at < (size_t)(count); at++) adopt(((void **)(list))[at], id, NULL); } while (0)
 
 static HRESULT STDMETHODCALLTYPE between_IUnknown_QueryInterface(IUnknown *This, REFIID riid, void **ppvObject) {
+    giving("IUnknown::QueryInterface");
+    VALUE("This", note_object(This));
+    ONE("riid", riid, note_id(riid));
+    ROOM("ppvObject", ppvObject, 1);
     HRESULT answer = ((const IUnknownVtbl *)of_the_glue(This))->QueryInterface(This, riid, ppvObject);
-    adopt(*ppvObject, riid);
+    handing_out("IUnknown::QueryInterface");
+    VALUE("return", note_signed(answer));
+    ONE("ppvObject", ppvObject, note_object(*ppvObject));
+    adopt(*ppvObject, riid, This);
     return answer;
 }
 
-static ULONG STDMETHODCALLTYPE between_IUnknown_AddRef(IUnknown *This) { return ((const IUnknownVtbl *)of_the_glue(This))->AddRef(This); }
+static ULONG STDMETHODCALLTYPE between_IUnknown_AddRef(IUnknown *This) {
+    giving("IUnknown::AddRef");
+    VALUE("This", note_object(This));
+    ULONG answer = ((const IUnknownVtbl *)of_the_glue(This))->AddRef(This);
+    handing_out("IUnknown::AddRef");
+    VALUE("return", note_unsigned(answer));
+    VALUE("references", note_unsigned(++*references_of(This, NULL)));
+    return answer;
+}
 
-static ULONG STDMETHODCALLTYPE between_IUnknown_Release(IUnknown *This) { return ((const IUnknownVtbl *)of_the_glue(This))->Release(This); }
+static ULONG STDMETHODCALLTYPE between_IUnknown_Release(IUnknown *This) {
+    giving("IUnknown::Release");
+    VALUE("This", note_object(This));
+    ULONG answer = ((const IUnknownVtbl *)of_the_glue(This))->Release(This);
+    handing_out("IUnknown::Release");
+    VALUE("return", note_unsigned(answer));
+    uint32_t *references = references_of(This, NULL);
+    VALUE("references", note_unsigned(--*references));
+    if (!*references) forget_references(references);
+    return answer;
+}
 
 /* An entry of a table, by its documented name. */
 #define ENTRY(table, name, function) (*(void **)&(table)->name = (void *)(function))

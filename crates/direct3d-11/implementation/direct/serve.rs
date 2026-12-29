@@ -6868,13 +6868,41 @@ pub(crate) unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device
                         unsafe_code,
                         reason = "ID3D11Device::CreateBuffer: pInitialData, as the header declares it for the C side"
                     )]
-                    // SAFETY: `pInitialData`'s exception line (src/api.rs): one record, each of 16 bytes, readable for the call.
-                    let records = unsafe { read_only_at(initial_data, count * 16) };
+                    // SAFETY: `pInitialData`'s exception line (src/api.rs): one record, each as `WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout` lays it out, readable for the call.
+                    let records = unsafe {
+                        read_only_at(
+                            initial_data,
+                            count
+                                * size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>(
+                                ),
+                        )
+                    };
                     let records = records.ok_or(E_INVALIDARG)?;
                     let mut read = Vec::new();
-                    for (index, record) in records.as_chunks::<16>().0.iter().enumerate() {
-                        let sys_mem_pitch = get_u32(record, 8);
-                        let sys_mem_slice_pitch = get_u32(record, 12);
+                    for (index, record) in
+                        records
+                            .as_chunks::<{
+                                size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>(
+                                )
+                            }>()
+                            .0
+                            .iter()
+                            .enumerate()
+                    {
+                        let sys_mem_pitch = get_u32(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem_pitch
+                            ),
+                        );
+                        let sys_mem_slice_pitch = get_u32(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem_slice_pitch
+                            ),
+                        );
                         let length = crate::lengths::initial_length_buffer(
                             &desc,
                             index,
@@ -6882,8 +6910,13 @@ pub(crate) unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device
                             sys_mem_slice_pitch,
                         )
                         .ok_or(E_INVALIDARG)?;
-                        let address =
-                            core::ptr::with_exposed_provenance::<u8>(get_usize(record, 0));
+                        let address = core::ptr::with_exposed_provenance::<u8>(get_usize(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem
+                            ),
+                        ));
                         #[expect(
                             unsafe_code,
                             reason = "ID3D11Device::CreateBuffer: pInitialData's bytes, as the header declares them for the C side"
@@ -6982,13 +7015,41 @@ pub(crate) unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::De
                         unsafe_code,
                         reason = "ID3D11Device::CreateTexture1D: pInitialData, as the header declares it for the C side"
                     )]
-                    // SAFETY: `pInitialData`'s exception line (src/api.rs): one record per subresource of the description, each of 16 bytes, readable for the call.
-                    let records = unsafe { read_only_at(initial_data, count * 16) };
+                    // SAFETY: `pInitialData`'s exception line (src/api.rs): one record per subresource of the description, each as `WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout` lays it out, readable for the call.
+                    let records = unsafe {
+                        read_only_at(
+                            initial_data,
+                            count
+                                * size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>(
+                                ),
+                        )
+                    };
                     let records = records.ok_or(E_INVALIDARG)?;
                     let mut read = Vec::new();
-                    for (index, record) in records.as_chunks::<16>().0.iter().enumerate() {
-                        let sys_mem_pitch = get_u32(record, 8);
-                        let sys_mem_slice_pitch = get_u32(record, 12);
+                    for (index, record) in
+                        records
+                            .as_chunks::<{
+                                size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>(
+                                )
+                            }>()
+                            .0
+                            .iter()
+                            .enumerate()
+                    {
+                        let sys_mem_pitch = get_u32(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem_pitch
+                            ),
+                        );
+                        let sys_mem_slice_pitch = get_u32(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem_slice_pitch
+                            ),
+                        );
                         let length = crate::lengths::initial_length_texture_1d(
                             &desc,
                             index,
@@ -6996,8 +7057,13 @@ pub(crate) unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::De
                             sys_mem_slice_pitch,
                         )
                         .ok_or(E_INVALIDARG)?;
-                        let address =
-                            core::ptr::with_exposed_provenance::<u8>(get_usize(record, 0));
+                        let address = core::ptr::with_exposed_provenance::<u8>(get_usize(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem
+                            ),
+                        ));
                         #[expect(
                             unsafe_code,
                             reason = "ID3D11Device::CreateTexture1D: pInitialData's bytes, as the header declares them for the C side"
@@ -7096,13 +7162,41 @@ pub(crate) unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::De
                         unsafe_code,
                         reason = "ID3D11Device::CreateTexture2D: pInitialData, as the header declares it for the C side"
                     )]
-                    // SAFETY: `pInitialData`'s exception line (src/api.rs): one record per subresource of the description, each of 16 bytes, readable for the call.
-                    let records = unsafe { read_only_at(initial_data, count * 16) };
+                    // SAFETY: `pInitialData`'s exception line (src/api.rs): one record per subresource of the description, each as `WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout` lays it out, readable for the call.
+                    let records = unsafe {
+                        read_only_at(
+                            initial_data,
+                            count
+                                * size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>(
+                                ),
+                        )
+                    };
                     let records = records.ok_or(E_INVALIDARG)?;
                     let mut read = Vec::new();
-                    for (index, record) in records.as_chunks::<16>().0.iter().enumerate() {
-                        let sys_mem_pitch = get_u32(record, 8);
-                        let sys_mem_slice_pitch = get_u32(record, 12);
+                    for (index, record) in
+                        records
+                            .as_chunks::<{
+                                size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>(
+                                )
+                            }>()
+                            .0
+                            .iter()
+                            .enumerate()
+                    {
+                        let sys_mem_pitch = get_u32(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem_pitch
+                            ),
+                        );
+                        let sys_mem_slice_pitch = get_u32(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem_slice_pitch
+                            ),
+                        );
                         let length = crate::lengths::initial_length_texture_2d(
                             &desc,
                             index,
@@ -7110,8 +7204,13 @@ pub(crate) unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::De
                             sys_mem_slice_pitch,
                         )
                         .ok_or(E_INVALIDARG)?;
-                        let address =
-                            core::ptr::with_exposed_provenance::<u8>(get_usize(record, 0));
+                        let address = core::ptr::with_exposed_provenance::<u8>(get_usize(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem
+                            ),
+                        ));
                         #[expect(
                             unsafe_code,
                             reason = "ID3D11Device::CreateTexture2D: pInitialData's bytes, as the header declares them for the C side"
@@ -7213,13 +7312,41 @@ pub(crate) unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::De
                         unsafe_code,
                         reason = "ID3D11Device::CreateTexture3D: pInitialData, as the header declares it for the C side"
                     )]
-                    // SAFETY: `pInitialData`'s exception line (src/api.rs): one record per subresource of the description, each of 16 bytes, readable for the call.
-                    let records = unsafe { read_only_at(initial_data, count * 16) };
+                    // SAFETY: `pInitialData`'s exception line (src/api.rs): one record per subresource of the description, each as `WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout` lays it out, readable for the call.
+                    let records = unsafe {
+                        read_only_at(
+                            initial_data,
+                            count
+                                * size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>(
+                                ),
+                        )
+                    };
                     let records = records.ok_or(E_INVALIDARG)?;
                     let mut read = Vec::new();
-                    for (index, record) in records.as_chunks::<16>().0.iter().enumerate() {
-                        let sys_mem_pitch = get_u32(record, 8);
-                        let sys_mem_slice_pitch = get_u32(record, 12);
+                    for (index, record) in
+                        records
+                            .as_chunks::<{
+                                size_of::<WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout>(
+                                )
+                            }>()
+                            .0
+                            .iter()
+                            .enumerate()
+                    {
+                        let sys_mem_pitch = get_u32(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem_pitch
+                            ),
+                        );
+                        let sys_mem_slice_pitch = get_u32(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem_slice_pitch
+                            ),
+                        );
                         let length = crate::lengths::initial_length_texture_3d(
                             &desc,
                             index,
@@ -7227,8 +7354,13 @@ pub(crate) unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::De
                             sys_mem_slice_pitch,
                         )
                         .ok_or(E_INVALIDARG)?;
-                        let address =
-                            core::ptr::with_exposed_provenance::<u8>(get_usize(record, 0));
+                        let address = core::ptr::with_exposed_provenance::<u8>(get_usize(
+                            record,
+                            core::mem::offset_of!(
+                                WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout,
+                                sys_mem
+                            ),
+                        ));
                         #[expect(
                             unsafe_code,
                             reason = "ID3D11Device::CreateTexture3D: pInitialData's bytes, as the header declares them for the C side"
