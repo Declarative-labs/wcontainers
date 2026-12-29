@@ -36,10 +36,10 @@ Field.attributes by each_number_is_of_the_enumeration_its_page_names
 RecordKind.Struct by every_name_is_what_the_headers_declare
 RecordKind.Union by a_field_is_generic_where_it_holds_an_object_through_any_form_of_type
 RecordKind.Enum refused fits no kind
-RecordKind.Typedef by every_value_that_crosses_is_what_its_documented_name_reads
+RecordKind.Typedef compiled a handle is one pointer to C
 RecordKind.Delegate refused bytes by value
-Record.namespace by every_name_is_what_the_headers_declare
-Record.name by every_name_is_what_the_headers_declare
+Record.namespace by the_sweeps_reach_what_each_method_takes_and_answers
+Record.name compiled the headers have no such name
 Record.kind by every_name_is_what_the_headers_declare
 Record.fields by every_name_is_what_the_headers_declare
 Record.nested by every_name_is_what_the_headers_declare
@@ -62,7 +62,7 @@ Api.function_prefixes compiled a name that starts with a number is none of Rust
 Api.type_prefixes by the_sweeps_reach_what_each_method_takes_and_answers
 Api.interface_prefixes by every_interface_is_answered_or_refused_by_its_status
 Api.left_out refused UNJUDGED EFFECTS
-Api.left_out_data by every_name_is_what_the_headers_declare
+Api.left_out_data compiled the headers have none of a library left out
 Api.abstract_bases by every_call_is_whole_or_says_why_not
 Api.depends_on by every_name_is_what_the_headers_declare
 Api.supertraits by every_interface_is_answered_or_refused_by_its_status
