@@ -507,6 +507,19 @@ fn a_fan_too_long_for_a_buffer_is_refused() {
         for source in [sequential(7), guest()] {
             assert_eq!(kind.listed(&source), bytes);
         }
+        // Seven indices of one byte, of two and of four.
+        for (format, size) in [
+            (IndexFormat::U8, 1),
+            (IndexFormat::U16, 2),
+            (IndexFormat::U32, 4),
+        ] {
+            let source = IndexSource::Guest {
+                indices: &vec![0; 7 * size],
+                format,
+                base_vertex: 0,
+            };
+            assert_eq!(kind.listed(&source), bytes, "{format:?}");
+        }
         // The ring the lists go into is made while a buffer may be as large as it is.
         for (most, answer) in [(bytes - 1, refused), (most, Ok(())), (bytes, Ok(()))] {
             assert_eq!(drawn(most, kind, sequential(7)), answer, "{kind:?}, {most}");

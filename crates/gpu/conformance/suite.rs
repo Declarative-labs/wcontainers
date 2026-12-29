@@ -19617,16 +19617,22 @@ pub fn mips_generated_for_some_layers_leave_the_others<B: Gpu>(mut b: B) {
 }
 
 /// The levels of a 2D texture, an array and a volume of one format, made in turn on one device and again: each texel of a level is the
-/// average of the four above it in its own layer, and of a volume of the eight above it, so of two slices.
+/// average of the four above it in its own layer, and of a volume of the eight above it, so of two slices: one, two and four of them.
 pub fn levels_of_an_array_and_a_volume_take_turns<B: Gpu>(mut b: B) {
     let format = Format::Rgba8Unorm;
     needs(&b, format, FormatUse::RENDER | FormatUse::COPY_OUT);
     let (d2, d3) = (TextureDimension::D2, TextureDimension::D3);
     // What each layer or slice of level 0 holds, and those of level 1.
-    let kinds: [(_, &[u8], &[u8]); 3] = [
+    let kinds: [(_, &[u8], &[u8]); 5] = [
         (d2, &[100], &[100]),
         (d2, &[30, 90], &[30, 90]),
         (d3, &[40, 80, 120, 200], &[60, 160]),
+        (d2, &[10, 50, 150, 250], &[10, 50, 150, 250]),
+        (
+            d3,
+            &[20, 40, 50, 90, 100, 160, 200, 240],
+            &[30, 70, 130, 220],
+        ),
     ];
     let side = 4;
     let made = kinds.map(|(dimension, layers, _)| {

@@ -3812,3 +3812,505 @@ pub(super) fn each_built_in_program_is_made_once_among_several() {
     assert_eq!(made, [one, 2 * one, 3 * one, 3 * one, 3 * one, 3 * one]);
     k.healthy();
 }
+
+/// Every draw of `calls`, as it was given.
+fn draws(calls: &[Call]) -> Vec<crate::stream::Draw> {
+    let of = |c: &Call| match c {
+        Call::Draw(d) => Some((**d).clone()),
+        _ => None,
+    };
+    calls.iter().filter_map(of).collect()
+}
+
+/// Three draws kept unlike in all they name are each counted as they were given, but by their counting program, with a blend that adds (one
+/// taking coverage for the draw that does) and no constant: once where they fit the counting format, and where they fill it again as
+/// the first of them and the other two.
+#[test]
+fn each_kept_draw_is_counted_as_it_was_given() {
+    for halved in [false, true] {
+        let mut k = Kit::on(with_caps(|c| {
+            c.limits.immediate_bytes = 16;
+            if halved {
+                c.formats.uses[Format::R32Float as usize].remove(FormatUse::BLEND);
+            }
+        }));
+        let mut passes = PassTracker::default();
+        let mut counter = OcclusionCounter::default();
+        let target = k.target(4, 4, Format::Rgba8Unorm);
+        passes.set_targets(&mut k.r, colors(target)).unwrap();
+        // Three streams, each of triangles that cover every target, read from another of them on.
+        let corners = [-1.0f32, -1.0, 3.0, -1.0, -1.0, 3.0].map(f32::to_le_bytes);
+        let covering = corners.as_flattened().repeat(16);
+        let made = |k: &mut Kit, bytes: &[u8], usage| {
+            let size = bytes.len() as u64;
+            let intent = MapIntent::Rarely;
+            let usage = usage | BufferUsage::COPY_DST;
+            let buffer = k.r.create_buffer(&BufferDesc {
+                size,
+                usage,
+                intent,
+            });
+            let buffer = buffer.unwrap();
+            k.r.write_buffer(&buffer, 0, bytes, WriteMode::Discard);
+            buffer
+        };
+        let streams = [(); 3].map(|()| made(&mut k, &covering, BufferUsage::VERTEX));
+        let numbers = [9u16, 9, 0, 1, 2, 0].map(u16::to_le_bytes);
+        let indices = made(&mut k, numbers.as_flattened(), BufferUsage::INDEX);
+        counter.begin(&mut k.r, &mut passes).unwrap();
+        let mut given = Vec::new();
+        let mut covered = 0;
+        for n in 0..3usize {
+            let [program, counting] = ["color", "counting"].map(|name| k.program(name));
+            let depth_stencil = k.depth(None, false);
+            let raster = k.r.create_raster(&raster_desc(true)).unwrap();
+            let mut layout = VertexLayoutDesc {
+                streams: [None; MAX_VERTEX_STREAMS],
+                attributes: [None; MAX_VERTEX_STREAMS],
+            };
+            for stream in 0..3 {
+                layout.streams[stream] = Some(VertexStream {
+                    stride: 8,
+                    step: StepMode::Vertex,
+                });
+            }
+            layout.attributes[0] = Some(VertexAttribute {
+                location: 0,
+                stream: n as u8,
+                offset: 0,
+                format: VertexFormat::Float32x2,
+            });
+            let vertex_layout = k.r.create_vertex_layout(&layout).unwrap();
+            let sets = [2 * n, 2 * n + 1].map(|slot| k.params(slot as u64, [1.0; 4], 0.5));
+            let offsets = [0, 1, 2].map(|stream| 24 * (n + stream) as u64);
+            let bound = [0, 1, 2].map(|stream| {
+                Some(VertexBinding {
+                    buffer: &streams[stream],
+                    offset: offsets[stream],
+                })
+            });
+            let indexed = n == 1;
+            let (across, down) = (4 - n as u32, n as u32 + 1);
+            let viewport = Viewport {
+                x: 0,
+                y: 0,
+                width: (across as f32).to_bits(),
+                height: 4f32.to_bits(),
+                min_depth: 0,
+                max_depth: 1f32.to_bits(),
+            };
+            let scissor = ScissorRect {
+                x: 0,
+                y: 0,
+                width: 4,
+                height: down,
+            };
+            let immediates = vec![n as u8 + 1; 4 * (n + 1)];
+            let instances = if halved { 900 } else { n as u32 + 1 };
+            covered += u64::from(across * down * instances);
+            let first = 3 * n as u32;
+            let (range, told) = match indexed {
+                true => (
+                    DrawRange::Indexed {
+                        first: 1,
+                        count: 3,
+                        base_vertex: 3,
+                        first_instance: 0,
+                        instances,
+                    },
+                    crate::stream::Range::Indexed(1, 3, 3, 0, instances),
+                ),
+                false => (
+                    DrawRange::Vertices {
+                        first,
+                        count: 3,
+                        first_instance: n as u32,
+                        instances,
+                    },
+                    crate::stream::Range::Vertices(first, 3, n as u32, instances),
+                ),
+            };
+            let topology = [
+                Topology::TriangleList,
+                Topology::TriangleStrip,
+                Topology::TriangleStrip,
+            ][n];
+            let call = DrawCall {
+                program: &program,
+                blend: &k.blend,
+                depth_stencil: &depth_stencil,
+                raster: &raster,
+                vertex_layout: &vertex_layout,
+                bindings: [Some(&sets[0]), Some(&sets[1]), None, None],
+                vertex_buffers: &bound,
+                index: indexed.then_some(IndexBinding {
+                    buffer: &indices,
+                    offset: 2,
+                    format: IndexFormat::U16,
+                }),
+                topology,
+                restart: indexed,
+                viewports: &[viewport],
+                scissors: &[scissor],
+                blend_constant: [7; 4],
+                stencil_reference: [n as u8 + 1; 2],
+                immediates: &immediates,
+                range,
+            };
+            let counted = CountedDraw {
+                alpha_to_coverage: n == 2,
+                ..facts(&counting, false)
+            };
+            counter
+                .draw(&mut k.r, &mut passes, &call, &counted)
+                .unwrap();
+            given.push(crate::stream::Draw {
+                // The blend is made with the first count.
+                blocks: [counting, k.blend, depth_stencil, raster, vertex_layout],
+                bindings: [Some(sets[0]), Some(sets[1]), None, None],
+                vertex_buffers: (0..3).map(|s| Some((streams[s], offsets[s]))).collect(),
+                index: indexed.then_some((indices, 2, IndexFormat::U16)),
+                topology,
+                restart: indexed,
+                viewports: vec![viewport],
+                scissors: vec![scissor],
+                blend_constant: [0; 4],
+                stencil_reference: [n as u8 + 1; 2],
+                immediates,
+                range: told,
+            });
+        }
+        let from = k.r.calls.len();
+        assert_eq!(counter.end(&mut k.r, &mut passes), Ok(covered));
+        k.healthy();
+        let made = |c: &Call| match c {
+            Call::CreateBlend(desc, made) => Some((desc.alpha_to_coverage, made.unwrap())),
+            _ => None,
+        };
+        let blends: Vec<(bool, Id)> = k.r.calls[from..].iter().filter_map(made).collect();
+        for (n, draw) in given.iter_mut().enumerate() {
+            let own = blends.iter().find(|(coverage, _)| *coverage == (n == 2));
+            draw.blocks[1] = own.expect("a blend that adds").1;
+        }
+        let again: Vec<_> = given.iter().cycle().take(6).cloned().collect();
+        let want = if halved { again } else { given };
+        assert_eq!(draws(&k.r.calls[from..]), want, "halved {halved}");
+    }
+}
+
+/// Of two kept draws the later, whose instances may not be told from one another by their first, is halved by its primitives though the
+/// earlier would be by its instances.
+#[test]
+fn each_kept_draw_is_halved_as_its_own_instances_allow() {
+    let mut k = Kit::on(with_caps(|c| {
+        c.formats.uses[Format::R32Float as usize].remove(FormatUse::BLEND);
+    }));
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let target = k.target(2, 2, Format::Rgba8Unorm);
+    passes.set_targets(&mut k.r, colors(target)).unwrap();
+    let [program, counting] = ["color", "counting"].map(|name| k.program(name));
+    let none = k.depth(None, false);
+    let set = k.params(0, [1.0; 4], 0.5);
+    let corners = [-1.0f32, -1.0, 3.0, -1.0, -1.0, 3.0].map(f32::to_le_bytes);
+    let size = 2 * corners.as_flattened().len() as u64;
+    let list =
+        k.r.create_buffer(&BufferDesc {
+            size,
+            usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    let twice = corners.as_flattened().repeat(2);
+    k.r.write_buffer(&list, 0, &twice, WriteMode::Discard);
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    for (count, instances, instances_step_by_one) in [(3, 100, true), (6, 1500, false)] {
+        let call = DrawCall {
+            program: &program,
+            blend: &k.blend,
+            depth_stencil: &none,
+            raster: &k.raster,
+            vertex_layout: &k.layout,
+            bindings: [Some(&set), None, None, None],
+            vertex_buffers: &[Some(VertexBinding {
+                buffer: &list,
+                offset: 0,
+            })],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &[Viewport {
+                x: 0,
+                y: 0,
+                width: 2f32.to_bits(),
+                height: 2f32.to_bits(),
+                min_depth: 0,
+                max_depth: 1f32.to_bits(),
+            }],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count,
+                first_instance: 0,
+                instances,
+            },
+        };
+        let counted = CountedDraw {
+            instances_step_by_one,
+            ..facts(&counting, false)
+        };
+        counter
+            .draw(&mut k.r, &mut passes, &call, &counted)
+            .unwrap();
+    }
+    let from = k.r.calls.len();
+    assert_eq!(counter.end(&mut k.r, &mut passes), Ok(4 * (100 + 2 * 1500)));
+    k.healthy();
+    let ranges: Vec<_> = draws(&k.r.calls[from..]).iter().map(|d| d.range).collect();
+    let of = |first, count, instances| crate::stream::Range::Vertices(first, count, 0, instances);
+    let (small, large) = (of(0, 3, 100), of(0, 6, 1500));
+    // Both, the first alone, the second alone, and its two triangles one by one.
+    let halves = [of(0, 3, 1500), of(3, 3, 1500)];
+    assert_eq!(ranges, [small, large, small, large, halves[0], halves[1]]);
+}
+
+/// Each of three fitted targets is copied in where it is loaded and out where it is stored, by the operations of its own, whichever each has.
+#[test]
+fn each_fitted_target_goes_by_its_own_operations() {
+    let blue = LoadOp::Clear(f32s([0.0, 0.0, 1.0, 1.0]));
+    let kinds = [
+        (LoadOp::Load, StoreOp::Store),
+        (blue, StoreOp::Store),
+        (LoadOp::Load, StoreOp::Discard),
+    ];
+    for turn in 0..3 {
+        let mut k = Kit::new();
+        let targets = cleared_targets(&mut k, [2, 2, 2], Format::Rgba8Unorm, 1);
+        let mut all = three(&targets);
+        all.depth = Some(attachment(&mut k, 4, 4, Format::Depth32Float, 1));
+        let own = [0, 1, 2].map(|n| kinds[(n + turn) % 3]);
+        let mut ops = PassOps::LOAD_STORE;
+        ops.colors[..3].copy_from_slice(&own);
+        let from = k.r.calls.len();
+        let mut passes = PassTracker::default();
+        passes.begin(&mut k.r, all, ops).unwrap();
+        passes.end(&mut k.r).unwrap();
+        k.healthy();
+        let (mut loaded, mut stored) = (Vec::new(), Vec::new());
+        for call in &k.r.calls[from..] {
+            if let Call::CopyTexture(source, into, _) = call {
+                let place = |id: Id| targets.iter().position(|t| t.texture == id);
+                loaded.extend(place(source.0));
+                stored.extend(place(into.0));
+            }
+        }
+        let of = |wanted: fn(&(LoadOp<[u32; 4]>, StoreOp)) -> bool| -> Vec<usize> {
+            (0..3).filter(|&n| wanted(&own[n])).collect()
+        };
+        assert_eq!(loaded, of(|(load, _)| *load == LoadOp::Load), "turn {turn}");
+        let kept = of(|(_, store)| *store == StoreOp::Store);
+        assert_eq!(stored, kept, "turn {turn}");
+        let begun = k.r.calls[from..].iter().find_map(|c| match c {
+            Call::BeginPass(p) => Some(p.colors[..3].iter().flatten().map(|c| (c.3, c.4))),
+            _ => None,
+        });
+        let begun: Vec<_> = begun.expect("a pass").collect();
+        assert_eq!(begun, own, "turn {turn}");
+        for (n, target) in targets.iter().enumerate() {
+            let texel = match own[n].0 {
+                LoadOp::Load => [51 * (n as u8 + 1), 255, 0, 255],
+                _ => [0, 0, 255, 255],
+            };
+            let held = texture_bytes(&k.r, target.texture).unwrap();
+            assert_eq!(held, texel.repeat(4), "target {n}, turn {turn}");
+        }
+    }
+}
+
+/// The first bytes a texel of target `n` of [`cleared_targets`] holds in `format`, one of the two orders of four bytes.
+fn own_colour(n: usize, format: Format) -> [u8; 4] {
+    let red = 51 * (n as u8 + 1);
+    match format {
+        Format::Bgra8Unorm => [0, 255, red, 255],
+        _ => [red, 255, 0, 255],
+    }
+}
+
+/// Each of three targets of four samples is resolved into the target of its own, smaller than the pass or not, over what all cover; then
+/// so are others of another size and format through the same tracker.
+#[test]
+fn each_resolve_of_a_fitted_pass_is_its_own_targets() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    for (side, format, sizes) in [
+        (4, Format::Rgba8Unorm, [4, 2, 3]),
+        (4, Format::Bgra8Unorm, [3, 4, 2]),
+        (8, Format::Bgra8Unorm, [6, 5, 8]),
+        (8, Format::Rgba8Unorm, [8, 8, 7]),
+    ] {
+        let targets = cleared_targets(&mut k, [side; 3], format, 4);
+        let resolved = sizes.map(|size| k.target(size, size, format));
+        let mut all = three(&targets);
+        for (color, into) in all.colors.iter_mut().flatten().zip(&resolved) {
+            color.resolve = Some(into.clone());
+        }
+        all.depth = Some(attachment(&mut k, side, side, Format::Depth32Float, 4));
+        passes.set_targets(&mut k.r, all).unwrap();
+        let area = passes.before_draw(&mut k.r, &[]).unwrap();
+        passes.close(&mut k.r).unwrap();
+        k.healthy();
+        let common = *sizes.iter().min().expect("a size");
+        assert_eq!(area.map(|a| (a.width, a.height)), Some((common, common)));
+        for (n, into) in resolved.iter().enumerate() {
+            let held = k.read(into, 4);
+            for (at, texel) in held.as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = (at as u32 % sizes[n], at as u32 / sizes[n]);
+                if x < common && y < common {
+                    let place = format!("target {n} of {sizes:?} at ({x}, {y})");
+                    assert_eq!(*texel, own_colour(n, format), "{place}");
+                }
+            }
+        }
+    }
+}
+
+/// Targets of four samples keep what they hold through passes larger than they are, one pass after another of its own size and format, with
+/// samples read in programs and without.
+#[test]
+fn fitted_samples_go_through_temporaries_of_each_passs_size_and_format() {
+    for lacking in [Features::empty(), Features::MULTISAMPLE_READ] {
+        let mut k = Kit::on(with_caps(|c| c.features.remove(lacking)));
+        let mut passes = PassTracker::default();
+        for (side, small, format) in [
+            (4, 2, Format::Rgba8Unorm),
+            (4, 3, Format::Bgra8Unorm),
+            (9, 7, Format::Bgra8Unorm),
+            (9, 8, Format::Rgba8Unorm),
+        ] {
+            let targets = cleared_targets(&mut k, [small; 3], format, 4);
+            let mut all = three(&targets);
+            all.depth = Some(attachment(&mut k, side, side, Format::Depth32Float, 4));
+            passes.set_targets(&mut k.r, all).unwrap();
+            passes.before_draw(&mut k.r, &[]).unwrap();
+            passes.close(&mut k.r).unwrap();
+            k.healthy();
+            for (n, target) in targets.iter().enumerate() {
+                let held = texture_bytes(&k.r, target.texture).unwrap();
+                let texels = 4 * (small * small) as usize;
+                let want = own_colour(n, format).repeat(texels);
+                assert_eq!(held, want, "target {n} of {small} in {side}, {format:?}");
+            }
+        }
+    }
+}
+
+/// Two targets of one pass never share a temporary, wherever in the pool of earlier passes those they take are.
+#[test]
+fn a_temporary_taken_again_is_one_targets_alone() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let small = cleared_targets(&mut k, [2, 2, 2], Format::Rgba8Unorm, 1);
+    let one = k.target(2, 2, Format::Rgba8Unorm);
+    for side in [5, 6, 7, 7, 6, 7] {
+        let mut targets = if side == 7 {
+            three(&small)
+        } else {
+            colors(one.clone())
+        };
+        targets.depth = Some(attachment(&mut k, side, side, Format::Depth32Float, 1));
+        passes.set_targets(&mut k.r, targets).unwrap();
+        passes.before_draw(&mut k.r, &[]).unwrap();
+        passes.close(&mut k.r).unwrap();
+        holds_its_colour(&k, &small, &format!("a pass of {side}"));
+    }
+    k.healthy();
+}
+
+/// A clear of any one of a pass's targets, with no draw after it, makes a pass that clears that one alone.
+#[test]
+fn a_clear_of_each_target_makes_its_own_pass() {
+    let mut k = Kit::new();
+    let mut targets = colors(k.target(2, 2, Format::Rgba8Unorm));
+    for slot in &mut targets.colors {
+        let target = k.target(2, 2, Format::Rgba8Unorm);
+        *slot = Some(ColorTarget {
+            target,
+            resolve: None,
+        });
+    }
+    let mut passes = PassTracker::default();
+    passes.set_targets(&mut k.r, targets).unwrap();
+    for n in 0..MAX_COLOR_TARGETS {
+        let from = k.r.calls.len();
+        let value = [n as u32; 4];
+        passes.clear_color(&mut k.r, n, value).unwrap();
+        passes.close(&mut k.r).unwrap();
+        let loads = |c: &Call| match c {
+            Call::BeginPass(p) => Some(p.colors.iter().flatten().map(|c| c.3).collect()),
+            _ => None,
+        };
+        let begun: Vec<Vec<_>> = k.r.calls[from..].iter().filter_map(loads).collect();
+        let mut want = vec![LoadOp::Load; MAX_COLOR_TARGETS];
+        want[n] = LoadOp::Clear(value);
+        assert_eq!(begun, [want], "target {n}");
+    }
+    k.healthy();
+}
+
+/// A stencil cleared again is cleared to the later value, and so is its depth.
+#[test]
+fn each_clear_of_depth_and_stencil_has_its_own_values() {
+    let mut k = Kit::new();
+    let mut targets = colors(k.target(2, 2, Format::Rgba8Unorm));
+    targets.depth = Some(attachment(&mut k, 2, 2, Format::Depth24PlusStencil8, 1));
+    let mut passes = PassTracker::default();
+    passes.set_targets(&mut k.r, targets).unwrap();
+    for (depth, stencil) in [(0.25f32, 3), (0.75, 5), (0.5, 0)] {
+        let from = k.r.calls.len();
+        let depth = depth.to_bits();
+        passes
+            .clear_depth_stencil(&mut k.r, Some(depth), Some(stencil))
+            .unwrap();
+        passes.close(&mut k.r).unwrap();
+        let begun = k.r.calls[from..].iter().find_map(|c| match c {
+            Call::BeginPass(p) => p.depth,
+            _ => None,
+        });
+        let (_, of_depth, of_stencil) = begun.expect("a depth attachment");
+        let loads = (of_depth.map(|d| d.load), of_stencil.map(|s| s.load));
+        let want = (Some(LoadOp::Clear(depth)), Some(LoadOp::Clear(stencil)));
+        assert_eq!(loads, want);
+    }
+    k.healthy();
+}
+
+/// The key a shader of a built-in program is made with tells it from every other: two of one key are the same program.
+#[test]
+fn each_built_in_programs_shader_has_a_key_of_its_own() {
+    let mut k = Kit::new();
+    for format in [Format::Rgba8Unorm, Format::Rgba8Uint, Format::Rgba8Sint] {
+        let mut targets = colors(k.target_of(2, 2, format, 4));
+        targets.depth = Some(attachment(&mut k, 4, 4, Format::Depth32Float, 4));
+        let mut passes = PassTracker::default();
+        passes.set_targets(&mut k.r, targets).unwrap();
+        passes.before_draw(&mut k.r, &[]).unwrap();
+        passes.close(&mut k.r).unwrap();
+    }
+    let made = |c: &Call| match c {
+        Call::CreateShader(s, _) => Some(s.0.clone()),
+        _ => None,
+    };
+    let shaders: Vec<_> = k.r.calls.iter().filter_map(made).collect();
+    // A vertex and a fragment shader of each of three.
+    assert_eq!(shaders.len(), 6);
+    for a in &shaders {
+        for b in &shaders {
+            let text = |m: &ShaderModule| format!("{:?} {}", m.module, m.entry_point);
+            assert_eq!(a.key == b.key, text(a) == text(b));
+        }
+    }
+    k.healthy();
+}

@@ -213,6 +213,59 @@ mod tests {
         );
     }
 
+    /// Two targets unlike in all they combine by have each their own value: three words of the colour's source, destination and
+    /// operation, three of the alpha's, the writes, the logic operation and the constant.
+    #[test]
+    fn each_target_has_the_combine_value_of_its_own() {
+        use crate::state::{BlendComponent, BlendFactor, BlendOp, ColorWrites, LogicOp};
+        let of = |src, dst, op| BlendComponent { src, dst, op };
+        let targets = [
+            (
+                of(
+                    BlendFactor::SrcAlpha,
+                    BlendFactor::OneMinusSrcAlpha,
+                    BlendOp::Subtract,
+                ),
+                of(BlendFactor::Dst, BlendFactor::Src, BlendOp::Min),
+                ColorWrites::R | ColorWrites::B,
+                LogicOp::Xor,
+                [[4, 5, 1], [6, 2, 3]],
+                0b0101,
+                6,
+            ),
+            (
+                of(
+                    BlendFactor::Constant,
+                    BlendFactor::DstAlpha,
+                    BlendOp::ReverseSubtract,
+                ),
+                of(
+                    BlendFactor::OneMinusDst,
+                    BlendFactor::ConstantAlpha,
+                    BlendOp::Max,
+                ),
+                ColorWrites::G | ColorWrites::A,
+                LogicOp::Nand,
+                [[11, 8, 2], [7, 13, 4]],
+                0b1010,
+                14,
+            ),
+        ];
+        for (n, (color, alpha, writes, logic, blend, written, by)) in
+            targets.into_iter().enumerate()
+        {
+            let constant = [0, 1, 2, 3].map(|c| (4 * n + c) as f32);
+            let target = crate::state::RenderTargetBlend {
+                blend: Some((color, alpha)),
+                writes,
+            };
+            let value = TargetCombineValue::new(&target, Some(logic), constant);
+            assert_eq!([value.color, value.alpha], blend, "{n}");
+            assert_eq!((value.writes, value.logic_op), (written, by), "{n}");
+            assert_eq!(value.constant, constant, "{n}");
+        }
+    }
+
     /// Every binding of the helper set, each a single one or a range from its base (the clamped
     /// samplers' open-ended), meets no other.
     #[test]

@@ -5205,6 +5205,15 @@ fn passes_stay_within_the_colour_target_limits() {
     d.r.begin_pass(&pass_of([color(&v), color(&other)]));
     d.refused("a colour attachment past the limit");
 
+    // WebGPU's own example of the bytes of a sample ("Calculating color attachment bytes per sample"): 1, from 4 on 4, 8, 16 and 1.
+    let example = [
+        Format::R8Unorm,
+        Format::R32Float,
+        Format::Rgba8Unorm,
+        Format::Rgba32Float,
+        Format::R8Unorm,
+    ];
+    assert_eq!(Format::color_target_bytes(example), Some(33));
     // Bytes a sample counted as `color_target_bytes` counts them: `rgba8unorm` as 8, and
     // `r32float` from a multiple of 4 after `r8unorm`'s 1.
     for (pair, limit) in [
