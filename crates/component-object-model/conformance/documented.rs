@@ -17,8 +17,8 @@ use super::interfaces::{
 use super::otherwise::code;
 use super::said::{Said, told};
 use super::whole::{
-    ANSWERED, Call, FAILED, Found, Leaf, Listed, Shown, bare, calls, differences_from, holds_bytes,
-    methods_of, read_answer, read_arguments,
+    ANSWERED, Call, FAILED, Found, Leaf, Listed, Shown, TRUTHS, bare, calls, differences_from,
+    holds_bytes, methods_of, read_answer, read_arguments,
 };
 use super::{OF_C, is_of_c, logged_lines, place_of};
 
@@ -127,9 +127,6 @@ const RIGHT: &str = "1";
 const NOT_READY: &str = "Ok(false)";
 /// How a negative number starts.
 const NEGATIVE: char = '-';
-/// How an answer shows a Boolean.
-const TRUE: &str = "true";
-const FALSE: &str = "false";
 /// What stands between the names of one address.
 const NAMES_BETWEEN: &str = ", ";
 /// The mark before an element's place in a list.
@@ -931,6 +928,7 @@ pub(crate) fn differences(alias: &str, drives: &[Drive]) -> Vec<String> {
 pub(crate) fn misread(alias: &str, (lines, every): &Drive) -> Found {
     let interfaces = Interfaces::of_every_api();
     // (In a round of another call than the first, each Boolean an implementation answers is false.)
+    let [(falsehood, _), (truth, _)] = TRUTHS;
     let mut answers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (label, answer) in lines
         .iter()
@@ -940,7 +938,7 @@ pub(crate) fn misread(alias: &str, (lines, every): &Drive) -> Found {
         answers
             .entry(key_of(place_of(label)))
             .or_default()
-            .extend([answer.to_string(), answer.replace(TRUE, FALSE)]);
+            .extend([answer.to_string(), answer.replace(truth, falsehood)]);
     }
     let mut reader = Reader {
         interfaces: &interfaces,

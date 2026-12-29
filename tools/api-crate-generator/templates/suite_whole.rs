@@ -24,16 +24,14 @@ const NULLED: &str = " with every object element and optional list none";
 const QUOTES: &[char] = &['"', '\\'];
 
 /// How the log and the answers show a value.
-const NOTHING: &str = "nothing";
+pub(crate) const NOTHING: &str = "nothing";
 const AN_OBJECT: &str = "an object";
 const NO_VALUES: &[&str] = &["None", "none"];
 const SOME: &str = "Some(";
 pub(crate) const SUCCESS: &str = "Ok(";
 pub(crate) const FAILED: &str = "Err(";
-const TRUE_TEXT: &str = "true";
-const FALSE_TEXT: &str = "false";
-/// The numbers C passes for false and for true.
-const TRUTHS: [&str; 2] = ["0", "1"];
+/// How false and true are shown, each with the number C passes for it.
+pub(crate) const TRUTHS: [(&str, &str); 2] = [("false", "0"), ("true", "1")];
 const IDENTITY: char = '#';
 /// What stands before the object a logged call was made on, after its arguments.
 pub(crate) const ON: &str = " on ";
@@ -186,7 +184,7 @@ impl<'a> Shown<'a> {
         }
         let is_truth = ty == BOOL;
         let shown = &before[..before.len() - self.rest.len()];
-        let text = if is_truth { TRUTHS[usize::from(shown == TRUE_TEXT)] } else { shown }.to_string();
+        let text = TRUTHS.iter().find(|(text, _)| is_truth && *text == shown).map_or(shown, |(_, number)| number).to_string();
         self.leaves.push(Leaf { path: self.path_of(part), ty: self.interfaces.passed_as(ty).to_string(), text, is_truth, members: self.members.clone() });
     }
 
@@ -360,10 +358,11 @@ impl<'a> Shown<'a> {
             }
             (LIST, Some(element)) => self.read_elements(part, element, address, true),
             (BOOL, _) => {
-                let is_false = self.pass(FALSE_TEXT).is_some();
+                let [(falsehood, _), (truth, _)] = TRUTHS;
+                let is_false = self.pass(falsehood).is_some();
                 self.told(part, is_false, Said::IsFalse);
                 if !is_false {
-                    self.pass(TRUE_TEXT)?;
+                    self.pass(truth)?;
                 }
                 self.note_leaf(part, BOOL, before);
                 Some(())
@@ -571,8 +570,8 @@ fn hold_values(place: &str, rounds: &[Shown<'_>], arguments: bool, found: &mut F
     }
     let leaves: Vec<Vec<Leaf>> = rounds.iter().map(|shown| shown.leaves.clone()).collect();
     twins(&leaves).iter().for_each(|both| found.say(place, both, Said::OneValue));
-    for leaf in leaves.iter().flatten().filter(|leaf| arguments && leaf.is_truth && leaf.text == TRUTHS[1]) {
-        if !leaves.iter().flatten().any(|other| other.path == leaf.path && other.text == TRUTHS[0]) {
+    for leaf in leaves.iter().flatten().filter(|leaf| arguments && leaf.is_truth && leaf.text == TRUTHS[1].1) {
+        if !leaves.iter().flatten().any(|other| other.path == leaf.path && other.text == TRUTHS[0].1) {
             found.say(place, &leaf.path, Said::NeverFalse);
         }
     }

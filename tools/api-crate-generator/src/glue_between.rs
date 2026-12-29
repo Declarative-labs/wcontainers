@@ -13,7 +13,7 @@ use super::super::{GUID, HEADER, Key, UNKNOWN, enum_integer, integer_argument, n
 use super::{PARTS, UNNAMED, Writer, direct_alias};
 use crate::api::Exception;
 use crate::metadata::{ARRAY, Attribute, BYTES_PARAMETER, COM_OUT_POINTER, COUNT_CONSTANT, COUNT_FIELD, COUNT_PARAMETER, Field, Literal, MEMORY_SIZE, Method, Param, Record, RecordKind, STATUS_TYPE, attribute_named};
-use crate::names::{self, NAME_LIST_SEPARATOR};
+use crate::names::{self, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, RECORDER_FOLDER, TESTS_FOLDER};
 use crate::{c_types, rust_types};
 
@@ -30,8 +30,7 @@ const RESULT: &str = "return";
 const BIT_FIELDS: &str = "NativeBitfield";
 /// The attribute of a method whose structure C returns by the pointer it is written through.
 const RETURNS_POINTER: &str = "ReturnsPointer";
-/// What stands between the parts of a documented name, and the row of COM's one array.
-const PATH: &str = "::";
+/// The row of COM's one array.
 const GUID_LENGTH: &str = "row(\"GUID::Data4\", GUID, Data4, uint8_t)";
 /// C's name of a globally unique identifier, and of a pointer to anything.
 const GUID_IN_C: &str = "GUID";
@@ -442,9 +441,9 @@ fn names_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     // (An array's length by the structure and the field it is of, and what each element is, of all its dimensions; one of a parameter, which C
     // has as a pointer, is no header's to say.)
     let length = |name: &str| {
-        let (of, fields) = name.split_once(PATH)?;
+        let (of, fields) = name.split_once(PATH_SEPARATOR)?;
         let mut record = g.read.records.values().find(|record| record.name == of)?;
-        for part in fields.split(PATH) {
+        for part in fields.split(PATH_SEPARATOR) {
             if let Some(nested) = record.nested.iter().find(|nested| nested.name == part) {
                 record = nested;
                 continue;

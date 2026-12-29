@@ -11,7 +11,7 @@ use super::interfaces::{IN_PART, Interfaces, LIST, Method, NUMBERS, OPTION, RESU
 use super::exceptions::{ANSWER, counted_together, is_long_elsewhere, is_made};
 use super::logged::holds_an_object;
 use super::said::{Finding, Said, told};
-use super::whole::{lists_of, methods_of};
+use super::whole::{NOTHING, lists_of, methods_of};
 
 /// How a row says what it limits: a count of the header's, one its page bounds, or a field of a description.
 const COUNTS: &[&str] = &["count ", "range "];
@@ -20,7 +20,6 @@ const FIELD: &str = "field ";
 /// How an answer's line shows a refusal of a call's arguments (E_INVALIDARG): where the answer holds an object, and where not.
 const REFUSED: &str = "Err(0x80070057)";
 const REFUSED_OF_PLAIN_DATA: &str = "Err(HResult(-2147024809))";
-const NOTHING: &str = "nothing";
 const EMPTY_LIST: &str = "[]";
 const NONE: &str = "None";
 const ZERO: &str = "0";
