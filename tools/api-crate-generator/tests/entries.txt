@@ -791,6 +791,8 @@ in direct3d-12/interface.rs
 # wc_glsl_to_nir answers whether the sources compile, and the log of a compiler where they do not (bridge.h).
 in mesa-compiler/interface.rs
 + fn glsl_to_nir(&self, sources: [Option<&core::ffi::CStr>; 6]) -> Result<GlslProgram<Self::ReceivedVertex, Self::ReceivedFragment, Self::ReceivedCompute, Self::ReceivedGeometry, Self::ReceivedTessControl, Self::ReceivedTessEvaluation>, Vec<u8>>;
+in mesa-compiler/implementation/direct/implementation.rs fn glsl_to_nir
++ if result { Ok(copied) } else { Err(copied.log.unwrap_or_default()) }
 
 # Direct3D 11 takes COM's identifiers, d3dcommon.h's feature levels and DXGI's formats, each of its own crate; COM takes nothing of theirs.
 in direct3d-11/Cargo.toml
@@ -807,3 +809,7 @@ in direct3d-12/implementation/hostile/hostile.rs
 + pub b0: Option<direct3d_12_direct::SystemResource<Api>>,
 + pub b1: Option<direct3d_12_direct::SystemResource<Api>>,
 + b0: None, b1: None,
+
+# The tests of what a recorder lends and refuses are of Direct3D 11's methods, so its recorder has them.
+in direct3d-11/implementation/recorder/tests/lending.rs
++ fn only_a_reading_map_gives_nothing_back_at_unmap() {

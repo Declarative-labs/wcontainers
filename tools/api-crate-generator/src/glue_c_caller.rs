@@ -731,9 +731,9 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Returns whether `param` of the method at `place` is a description an exception line has the glues judge.
+    /// Returns whether `param` of the method at `place` is a description of a length, which the glues judge and refuse where it is of zeros.
     fn checked_param(&self, place: &str, param: &str) -> bool {
-        self.g.checked_rule(place, param).is_some()
+        self.g.checked_rule(place, param).is_some_and(|rule| rule.starts_with(super::write::LENGTHS_RULES))
     }
 
     /// Returns whether a glued entry takes a description an exception line has the glues judge.
@@ -2319,6 +2319,8 @@ mod tests {
         super::super::writing("direct3d-11", |writer| {
             let judged = |place: &str, param: &str| writer.checked_param(place, param);
             assert_eq!([judged("ID3D11Device::CreateBuffer", "pDesc"), judged("ID3D11Device::CreateBuffer", "pInitialData"), judged("ID3D11Device::CreateQuery", "pDesc")], [true, false, false]);
+            // (A view of zeros is of a kind unknown, and passes: only one that holds an address is refused.)
+            assert!(writer.g.checked_rule("ID3D12Device::CreateShaderResourceView", "pDesc").is_some() && !judged("ID3D12Device::CreateShaderResourceView", "pDesc"));
             let described = |name: &str| (glued(vec![Part::StructIn { optional: false, coded: super::super::coded_of(writer, "D3D11_BUFFER_DESC") }]), method(vec![param(name, true, false, false)]));
             let has = |(glued, method): (Glued, Method), place: &str| writer.has_checked(&glued, &method, place);
             assert_eq!([has(described("pDesc"), "ID3D11Device::CreateBuffer"), has(described("pOther"), "ID3D11Device::CreateBuffer"), has((glued(vec![value()]), method(vec![param("pDesc", true, false, false)])), "ID3D11Device::CreateBuffer")], [true, false, false]);
