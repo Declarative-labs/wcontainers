@@ -653,19 +653,38 @@ fn all_made_of_a_deleted_program_goes_from_those_that_live<B: Counted>(gl: &Gl<B
     gl.raster_of(|state| state.point_size_per_vertex = 1);
     let programs = |n: u32, more: usize, size: &str| {
         let at = format!("vec4(0.1, 0.1, 0.0{n}, 1.0)");
+        // Wide points pass on one to three numbers, so that the place in the point goes after another each.
+        let values = if size.is_empty() { 0 } else { n % 3 + 1 };
+        let each = |line: &dyn Fn(u32) -> String| (0..values).map(line).collect::<String>();
+        let given = each(&|k| format!("layout(location = {k}) out float v{k};\n"));
+        let gives = |of: &str| each(&|k| format!("v{k} = float({of} + {k}); "));
+        let taken = each(&|k| format!("layout(location = {k}) in float v{k};\n"));
+        let takes = each(&|k| format!(" + v{k}"));
+        let (last, before) = match more == geometry {
+            true => (String::new(), given.as_str()),
+            false => (given.clone(), ""),
+        };
         let own = [
-            format!("#version 400\nvoid main() {{ gl_Position = {at}; {size} }}"),
             format!(
-                "#version 400\nlayout(location = 0) out vec4 c; void main() {{ c = vec4(0.{n}); }}"
+                "#version 420\n{last}void main() {{ gl_Position = {at}; {size} {} }}",
+                if last.is_empty() {
+                    String::new()
+                } else {
+                    gives("gl_VertexID")
+                }
             ),
             format!(
-                "#version 400
+                "#version 420\n{taken}layout(location = 0) out vec4 c; void main() {{ c = vec4(0.{n}){takes}; }}"
+            ),
+            format!(
+                "#version 420
 layout(points) in;
 layout(points, max_vertices = 1) out;
-void main() {{ gl_Position = {at}; {size} EmitVertex(); }}"
+{before}void main() {{ gl_Position = {at}; {size} {} EmitVertex(); }}",
+                gives("gl_PrimitiveIDIn")
             ),
             format!(
-                "#version 400
+                "#version 420
 layout(vertices = 1) out;
 void main() {{
     gl_TessLevelInner[0] = gl_TessLevelInner[1] = {n}.0;
@@ -673,7 +692,7 @@ void main() {{
 }}"
             ),
             format!(
-                "#version 400
+                "#version 420
 layout(quads) in;
 void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
             ),
@@ -848,20 +867,24 @@ void main() {{ colour = vec4({n}){}; }}",
 
 /// A dispatched program's things go with it, and those of one that lives on stay.
 fn a_deleted_dispatch_leaves_the_others<B: Counted>(gl: &Gl<B>) {
-    let word = PIPE_FORMAT_R32_UINT;
-    let mut template = template_of(PIPE_TEXTURE_2D, [1, 1, 1], 1, word);
-    template.bind = PIPE_BIND_SHADER_IMAGE;
-    let told = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+    // Each program is run for an image of each format, and made for each.
+    let formats = [
+        PIPE_FORMAT_R32_UINT,
+        PIPE_FORMAT_R32G32_UINT,
+        PIPE_FORMAT_R32G32B32A32_UINT,
+    ];
+    let told = formats.map(|format| {
+        let mut template = template_of(PIPE_TEXTURE_2D, [1, 1, 1], 1, format);
+        template.bind = PIPE_BIND_SHADER_IMAGE;
+        Arc::new(gl.driver.resource_create(&template).expect("a texture"))
+    });
     let compute = values::MesaShaderStage::MESA_SHADER_COMPUTE;
-    let image = super::seen::image(&told, word, (0, 0), [0, 0]);
-    gl.context
-        .set_shader_images(compute, 0, 1, 0, Some(&[image]));
     let program = |n: u32| {
         gl.program(&Sources {
             compute: Some(&format!(
                 "#version 430
 layout(local_size_x = 1) in;
-layout(r32ui, binding = 0) writeonly uniform uimage2D told;
+layout(binding = 0) writeonly uniform uimage2D told;
 void main() {{ imageStore(told, ivec2(0), uvec4({n}u)); }}"
             )),
             ..Sources::default()
@@ -871,20 +894,15 @@ void main() {{ imageStore(told, ivec2(0), uvec4({n}u)); }}"
     };
     let run = |shader: &Rc<Shader>| {
         gl.context.bind_compute_state(Some(shader));
-        gl.context.launch_grid(&GridInfo {
-            variable_shared_mem: 0,
-            work_dim: 1,
-            block: [1; 3],
-            last_block: [0; 3],
-            grid: [1; 3],
-            grid_base: [0; 3],
-            indirect: None,
-            indirect_offset: 0,
-            indirect_stride: 0,
-            draw_count: 0,
-            indirect_draw_count_offset: 0,
-            indirect_draw_count: None,
-        });
+        for (told, format) in told.iter().zip(formats) {
+            let image = ImageView {
+                shader_access: PIPE_IMAGE_ACCESS_WRITE as u16,
+                ..super::seen::image(told, format, (0, 0), [0, 0])
+            };
+            gl.context
+                .set_shader_images(compute, 0, 1, 0, Some(&[image]));
+            super::kept::dispatched(gl);
+        }
         gl.context.bind_compute_state(None);
     };
     let held = || gl.driver.shared.backend().held_objects();

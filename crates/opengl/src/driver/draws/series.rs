@@ -20,6 +20,7 @@ on_each_device! {
     each_level_of_three_is_mapped_as_its_own
     a_square_behind_the_near_end_is_cut_as_its_state_says
     a_target_is_told_of_as_the_part_it_is
+    units_emptied_after_those_given_lack_no_image
     a_map_that_keeps_what_is_there_follows_one_that_does_not
     inputs_no_stage_writes_are_nought_past_the_second;
     each_of_four_attributes_is_fetched_from_where_it_lies
@@ -1342,5 +1343,31 @@ fn a_target_is_told_of_as_the_part_it_is<B: HostWindows>(gl: &Gl<B>) {
         assert_eq!(told, want);
     }
     gl.framebuffer(&[&gl.target()], None);
+    gl.ok();
+}
+
+/// Of three units given, those with no image lack one the program may name; the units emptied after them lack none.
+fn units_emptied_after_those_given_lack_no_image<B: HostWindows>(gl: &Gl<B>) {
+    let word = PIPE_FORMAT_R32_UINT;
+    let held = gl.buffer(&[0; 16]);
+    let stage = S::MESA_SHADER_COMPUTE;
+    let given = || image(&held, word, (0, 0), [0, 16]);
+    let none = || ImageView {
+        resource: None,
+        ..given()
+    };
+    for (images, trailing, lacks) in [
+        ([given(), given(), given()], 3, 0),
+        ([given(), none(), none()], 3, 0b110),
+        ([none(), given(), given()], 0, 0b001),
+        ([given(), given(), none()], 2, 0b100),
+    ] {
+        gl.context
+            .set_shader_images(stage, 0, 3, trailing, Some(&images));
+        let set = gl.context.set.borrow();
+        assert_eq!(set.bound.without_image[Stage::Compute as usize], lacks);
+        drop(set);
+        gl.context.set_shader_images(stage, 0, 0, 6, None);
+    }
     gl.ok();
 }
