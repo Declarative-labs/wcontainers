@@ -321,6 +321,9 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
     let judged = |name: &str| report.lines().find(|line| line.starts_with(&format!("  {name} ("))).unwrap_or_else(|| panic!("{name} is judged"));
     let named = |line: &str| ["D3D11_CREATE_DEVICE_SINGLETHREADED", "D3D11_CREATE_DEVICE_DEBUG", "DXGI_CREATE_FACTORY_DEBUG"].map(|value| line.contains(value));
     assert_eq!(["D3D11_CREATE_DEVICE_FLAG", "DXGI_CREATE_FACTORY_FLAGS", "D3D11_MAP"].map(|name| named(judged(name))), [[true, true, false], [false, false, true], [false; 3]]);
+    // The system checks every other enumeration's values itself: these alone decide how the glue lends memory or calls a device.
+    let of_declared_values: Vec<&str> = section(&report, "ENUMERATIONS met", "EFFECTS").into_iter().filter(|line| line.contains("): Declared")).filter_map(|line| line.trim_start().split(" (").next()).collect();
+    assert_eq!(of_declared_values, ["D3D11_CREATE_DEVICE_FLAG", "D3D11_MAP", "DXGI_CREATE_FACTORY_FLAGS"]);
     let owed = section(&report, "TESTS OWED ", "\u{0}");
     let owed_by = |place: &str| -> Vec<&str> { owed.iter().filter_map(|line| line.trim_start().split_once(": hostile test ")).filter(|(what, _)| what.ends_with(&format!(" on {place}")) || *what == format!("the row of {place}")).map(|(_, test)| test).collect() };
     assert_eq!(owed_by("D3D11CreateDevice"), ["a_single_threaded_device_is_asked_free_threaded", "the_debug_layer_is_refused", "a_module_is_never_handed_to_the_system"]);
