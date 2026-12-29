@@ -24,6 +24,10 @@ on_each_device! {
     targets_that_change_places_go_on_each_from_its_own
     what_no_target_takes_is_not_streamed
     targets_that_cannot_be_bound_are_refused
+    each_range_of_three_is_streamed
+    each_program_streams_the_attributes_it_reads
+    the_third_target_alone_is_filled_from_its_own_place
+    each_count_of_three_that_run_at_once_is_its_own
 }
 
 /// Which stage of a program streams.
@@ -721,5 +725,145 @@ fn targets_that_cannot_be_bound_are_refused<B: HostWindows>(gl: &Gl<B>) {
         assert_eq!(other.context.get_device_reset_status(), guilty);
         other.context.destroy();
     }
+    gl.ok();
+}
+
+/// A program that streams a number, and a fragment program that reads it.
+fn one_number<B: HostWindows>(gl: &Gl<B>, vertex: &str, buffer: u32) {
+    let fragment = white(1);
+    let sources = Sources {
+        vertex: Some(vertex),
+        fragment: Some(&fragment),
+        ..Sources::default()
+    };
+    let mut strides = [0; 4];
+    strides[buffer as usize] = 4;
+    let told = value(buffer, 0, Some(0), 0, 1);
+    streaming(gl, &sources, Streams::Vertex, &[told], strides);
+}
+
+const COUNTED: &str = "#version 410
+layout(location = 0) out float told;
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); told = float(gl_VertexID); }";
+
+/// Every range of a draw of three is streamed, one after another.
+fn each_range_of_three_is_streamed<B: HostWindows>(gl: &Gl<B>) {
+    let shown = gl.target();
+    gl.framebuffer(&[&shown], None);
+    gl.vertices(&[], &[]);
+    one_number(gl, COUNTED, 0);
+    let buffer = gl.buffer(&floats(&[-9.0; 8]));
+    let whole = target(gl, &buffer, 0, 32);
+    bind(gl, &[Some(&whole)], Some(0));
+    // Triangles, which a program streams as three vertices each: points go one draw at a time.
+    let ranges = [(3, 3, 0), (0, 0, 0), (7, 3, 0)];
+    gl.draw(&drawn(P::MESA_PRIM_TRIANGLES), &ranges);
+    bind(gl, &[], None);
+    let want = [3.0, 4.0, 5.0, 7.0, 8.0, 9.0, -9.0, -9.0];
+    assert_eq!(numbers(gl, &buffer), want);
+    gl.ok();
+}
+
+/// Two programs that stream one after the other each read their own attributes, constants and textures, of other places, formats and
+/// numbers.
+fn each_program_streams_the_attributes_it_reads<B: HostWindows>(gl: &Gl<B>) {
+    let shown = gl.target();
+    gl.framebuffer(&[&shown], None);
+    let held = gl.buffer(&floats(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]));
+    let buffer = gl.buffer(&floats(&[-9.0; 4]));
+    let whole = target(gl, &buffer, 0, 16);
+    let (single, pair) = (PIPE_FORMAT_R32_FLOAT, PIPE_FORMAT_R32G32_FLOAT);
+    let points = drawn(P::MESA_PRIM_POINTS);
+    bind(gl, &[Some(&whole)], Some(0));
+    for (declared, read, elements, stride) in [
+        (
+            "layout(location = 0) in float a;",
+            "a",
+            vec![(0, 0, single, 0)],
+            4,
+        ),
+        (
+            "layout(location = 0) in vec2 a; layout(location = 1) in float b;",
+            "a.y * 100.0 + b",
+            vec![(0, 0, pair, 0), (0, 12, single, 0)],
+            16,
+        ),
+        (
+            "layout(location = 0) in float a;",
+            "a * 1000.0",
+            vec![(0, 4, single, 0)],
+            8,
+        ),
+    ] {
+        let vertex = format!(
+            "#version 410
+{declared}
+layout(location = 0) out float told;
+void main() {{ gl_Position = vec4(0.0, 0.0, 0.0, 1.0); told = {read}; }}"
+        );
+        one_number(gl, &vertex, 0);
+        gl.vertices(&[(&held, 0, stride)], &elements);
+        gl.draw(&points, &[(1, 1, 0)]);
+    }
+    bind(gl, &[], None);
+    // The second number; the sixth hundreds and the eighth; and the fourth thousands.
+    assert_eq!(numbers(gl, &buffer), [2.0, 608.0, 4000.0, -9.0]);
+    gl.ok();
+}
+
+/// Of three targets the third alone is bound, from a place of its own: it is filled from there, and drawn beside.
+fn the_third_target_alone_is_filled_from_its_own_place<B: HostWindows>(gl: &Gl<B>) {
+    let shown = gl.target();
+    gl.framebuffer(&[&shown], None);
+    gl.vertices(&[], &[]);
+    one_number(gl, COUNTED, 2);
+    let buffer = gl.buffer(&floats(&[-9.0; 6]));
+    let whole = target(gl, &buffer, 0, 24);
+    let targets = [None, None, Some(&whole)];
+    gl.context
+        .set_stream_output_targets(&targets, &[0, 4, 8], P::MESA_PRIM_POINTS);
+    gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(5, 2, 0)]);
+    bind(gl, &[], None);
+    assert_eq!(numbers(gl, &buffer), [-9.0, -9.0, 5.0, 6.0, -9.0, -9.0]);
+    gl.ok();
+}
+
+/// Samples, the primitives made and those streamed are counted at once, whichever is begun last, of a draw that streams and of one that
+/// does not.
+fn each_count_of_three_that_run_at_once_is_its_own<B: HostWindows>(gl: &Gl<B>) {
+    let shown = gl.target();
+    gl.framebuffer(&[&shown], None);
+    gl.vertices(&[], &[]);
+    one_number(gl, COUNTED, 0);
+    let buffer = gl.buffer(&floats(&[-9.0; 8]));
+    let whole = target(gl, &buffer, 0, 8);
+    let kinds = [
+        Q::PIPE_QUERY_OCCLUSION_COUNTER,
+        Q::PIPE_QUERY_PRIMITIVES_GENERATED,
+        Q::PIPE_QUERY_PRIMITIVES_EMITTED,
+    ];
+    for streams in [true, false] {
+        for first in 0..kinds.len() {
+            let mut kinds = kinds;
+            kinds.rotate_left(first);
+            let targets = [Some(&whole)];
+            bind(gl, if streams { &targets } else { &[] }, Some(0));
+            let running = kinds.map(|kind| gl.begun(kind));
+            // Three points over one pixel, of which the target holds two.
+            gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 3, 0)]);
+            for (kind, query) in kinds.into_iter().zip(running) {
+                let query = gl.ended(query);
+                let want = match kind {
+                    Q::PIPE_QUERY_PRIMITIVES_EMITTED if streams => 2,
+                    Q::PIPE_QUERY_PRIMITIVES_EMITTED => 0,
+                    _ => 3,
+                };
+                let what = format!("{kind:?} of {kinds:?}, streams {streams}");
+                assert_eq!(gl.result(&query), want, "{what}");
+                gl.context.destroy_query(query);
+            }
+        }
+    }
+    bind(gl, &[], None);
     gl.ok();
 }

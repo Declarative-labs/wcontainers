@@ -60,6 +60,7 @@ fn a_timer_run_again_tells_its_own_time<B: HostWindows>(gl: &Gl<B>) {
         query = gl.ended(running);
         let after = stamped(gl);
         let told = gl.result(&query);
+        assert_eq!(gl.result(&query), told, "asked again of {draws} draws");
         let [before, first, last, after] = [before, first, last, after].map(|stamp| {
             let mut bytes = [0; 8];
             assert!(c.get_query_result_end_only_query(&stamp, true, &mut bytes));

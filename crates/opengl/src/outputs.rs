@@ -446,6 +446,108 @@ mod tests {
         assert_eq!(second.map(|s| s.kind), Some(ScalarKind::Sint));
     }
 
+    /// Of four outputs each is of the kind of its own target, whichever places the targets come in, and what it lacks is a nought or an
+    /// alpha of one of that kind; two programs one after the other each have their own.
+    #[test]
+    fn each_of_four_outputs_is_of_its_own_targets_kind() {
+        use ScalarKind::{Float, Sint, Uint};
+        let source = "struct Out {
+    @location(0) a: f32, @location(1) b: vec2<f32>, @location(2) c: vec3<u32>, @location(3) d: vec2<i32>,
+}
+@fragment fn main() -> Out { return Out(1.0, vec2<f32>(2.0), vec3<u32>(3u), vec2<i32>(4)); }";
+        for kinds in [[Sint, Float, Float, Uint], [Float, Uint, Sint, Float]] {
+            let mut module = naga::front::wgsl::parse_str(source).expect("a program");
+            let mut targets: Targets = (0..).zip(kinds).collect();
+            targets.reverse();
+            fit(&mut module, &targets);
+            valid(&module);
+            let function = &module.entry_points[0].function;
+            let result = function.result.as_ref().expect("a result").ty;
+            let TypeInner::Struct { members, .. } = &module.types[result].inner else {
+                panic!("no structure");
+            };
+            let given: Vec<_> = members
+                .iter()
+                .map(|m| {
+                    let inner = &module.types[m.ty].inner;
+                    let TypeInner::Vector { size, scalar } = *inner else {
+                        panic!("{inner:?}");
+                    };
+                    assert_eq!(size, VectorSize::Quad);
+                    scalar.kind
+                })
+                .collect();
+            assert_eq!(given, kinds);
+            // What fills an output is of its kind: the last of it a one, and the others noughts.
+            let Some(naga::Statement::Return { value: Some(value) }) = function.body.last() else {
+                panic!("{:?}", function.body);
+            };
+            let Expression::Compose { components, .. } = &function.expressions[*value] else {
+                panic!("{:?}", function.expressions[*value]);
+            };
+            for ((output, kind), own) in components.iter().zip(kinds).zip([1usize, 2, 3, 2]) {
+                let Expression::Compose { components, .. } = &function.expressions[*output] else {
+                    panic!("{:?}", function.expressions[*output]);
+                };
+                let fills: Vec<_> = components
+                    .iter()
+                    .filter_map(|c| match function.expressions[*c] {
+                        Expression::Literal(literal) => Some(literal),
+                        _ => None,
+                    })
+                    .collect();
+                let of = |one: bool| match kind {
+                    Sint => Literal::I32(one.into()),
+                    Uint => Literal::U32(one.into()),
+                    _ => Literal::F32(if one { 1.0 } else { 0.0 }),
+                };
+                let want: Vec<_> = (own..4).map(|c| of(c == 3)).collect();
+                assert_eq!(fills, want, "{own} numbers of {kind:?}");
+            }
+        }
+    }
+
+    /// A second source is found beside a colour that comes after two values that are none, which are given as they were.
+    #[test]
+    fn a_colour_after_two_others_takes_a_second_source() {
+        let source = "struct Out {
+    @builtin(frag_depth) depth: f32,
+    @builtin(sample_mask) mask: u32,
+    @location(1) other: vec4<f32>,
+    @location(0) colour: vec4<f32>,
+}
+@fragment fn main() -> Out { return Out(0.5, 3u, vec4<f32>(0.0), vec4<f32>(1.0)); }";
+        let mut module = naga::front::wgsl::parse_str(source).expect("a program");
+        second_source(&mut module, 0.75f32.to_bits()).expect("a second source");
+        valid(&module);
+        let (got, _) = members(&module);
+        let colours = got.iter().map(|(_, _, binding)| match binding {
+            naga::Binding::Location {
+                location,
+                blend_src,
+                ..
+            } => Some((*location, *blend_src)),
+            _ => None,
+        });
+        let want = [None, None, Some((0, Some(0))), Some((0, Some(1)))];
+        assert_eq!(colours.collect::<Vec<_>>(), want);
+        let function = &module.entry_points[0].function;
+        let Some(naga::Statement::Return { value: Some(value) }) = function.body.last() else {
+            panic!("{:?}", function.body);
+        };
+        let Expression::Compose { components, .. } = &function.expressions[*value] else {
+            panic!("{:?}", function.expressions[*value]);
+        };
+        let taken: Vec<_> = components
+            .iter()
+            .map(|c| match function.expressions[*c] {
+                Expression::AccessIndex { index, .. } => Some(index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(taken, [Some(0), Some(1), Some(3), None]);
+    }
+
     /// Every return gives the new result, in whichever branch, case or loop it is.
     #[test]
     fn each_return_gives_the_result_that_is_fitted() {

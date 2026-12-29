@@ -471,6 +471,18 @@ mod tests {
                 }
             }
         }
+        // Points are themselves, and the fourth and fifth of a list lie as the first.
+        for (mode, each) in [
+            (MESA_PRIM_POINTS, 1),
+            (MESA_PRIM_LINES, 2),
+            (MESA_PRIM_TRIANGLES, 3),
+            (MESA_PRIM_LINES_ADJACENCY, 4),
+            (MESA_PRIM_TRIANGLES_ADJACENCY, 6),
+        ] {
+            let own: Vec<u32> = (0..5 * each).collect();
+            let own: Vec<_> = own.chunks(each as usize).map(<[u32]>::to_vec).collect();
+            assert_eq!(lists(mode, 5 * each, First, First), own, "five of {mode}");
+        }
         let strip = lists(MESA_PRIM_TRIANGLE_STRIP_ADJACENCY, 6, First, First);
         assert_eq!(strip, [[0, 1, 2, 5, 4, 3]], "a strip of one");
     }
@@ -538,6 +550,9 @@ mod tests {
         let cut = [1, 2, 3, 9, 4, 5, 9, 9, 6, 7, 8, 5];
         let pieces = Some((MESA_PRIM_TRIANGLES, vec![1, 2, 3, 6, 7, 8, 8, 7, 5]));
         assert_eq!(made(strip, &cut, Some(9), false), pieces);
+        let twice = [1, 2, 3, 9, 4, 5, 6, 9, 6, 7, 8];
+        let three = Some((MESA_PRIM_TRIANGLES, vec![1, 2, 3, 4, 5, 6, 6, 7, 8]));
+        assert_eq!(made(strip, &twice, Some(9), false), three);
         let list = [1, 2, 3, 4, 9, 5, 6, 9, 6, 7, 8, 5];
         let lists = Some((MESA_PRIM_TRIANGLES, vec![1, 2, 3, 6, 7, 8]));
         assert_eq!(made(MESA_PRIM_TRIANGLES, &list, Some(9), false), lists);

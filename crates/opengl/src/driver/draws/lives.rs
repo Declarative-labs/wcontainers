@@ -354,15 +354,21 @@ fn a_condition_skips_draws_and_clears_by_its_querys_answer<B: HostWindows>(gl: &
         assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64]);
     }
     gl.ok();
-    let primitives = ended(Q::PIPE_QUERY_PRIMITIVES_GENERATED, true);
-    gl.context.render_condition(Some(&primitives), false, wait);
-    filled(gl, &target, [3; 4]);
-    square(gl);
-    assert_eq!(gl.texels(&target, 0, 0, 4), [3; 64], "refused");
-    gl.context.render_condition(None, false, wait);
-    square(gl);
-    assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64], "lifted");
-    gl.context.destroy_query(primitives);
+    let of_no_sample = [
+        Q::PIPE_QUERY_PRIMITIVES_GENERATED,
+        Q::PIPE_QUERY_TIME_ELAPSED,
+    ];
+    for kind in of_no_sample {
+        let query = ended(kind, true);
+        gl.context.render_condition(Some(&query), false, wait);
+        filled(gl, &target, [3; 4]);
+        square(gl);
+        assert_eq!(gl.texels(&target, 0, 0, 4), [3; 64], "{kind:?} refused");
+        gl.context.render_condition(None, false, wait);
+        square(gl);
+        assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64], "{kind:?} lifted");
+        gl.context.destroy_query(query);
+    }
 }
 
 /// A clear of a framebuffer of several layers reaches each of them in every target and aspect it names, and none beside them,

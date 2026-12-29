@@ -17,6 +17,7 @@ on_each_device! {
     a_wide_point_is_filled_and_faces_front_whatever_the_state_says
     a_wide_point_keeps_to_the_sample_mask
     a_size_an_evaluation_programs_triangles_have_is_nothing_to_them
+    a_point_of_a_patch_is_as_wide_in_every_viewport
     layers_drawn_apart_read_a_buffers_image_from_where_it_starts
 }
 
@@ -374,6 +375,55 @@ void main() {
         gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 1, 0)]);
         let got = gl.texels(&target, 0, 0, 4);
         assert_eq!(got, picture(rows, [255; 4]), "{mode}");
+    }
+    gl.ok();
+}
+
+/// A point an evaluation program places is as many pixels wide as it says in the viewport set then.
+fn a_point_of_a_patch_is_as_wide_in_every_viewport<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.context.set_patch_vertices(1);
+    gl.program(&Sources {
+        vertex: Some("#version 410\nvoid main() { gl_Position = vec4(0.0); }"),
+        control: Some(
+            "#version 410
+layout(vertices = 1) out;
+void main() {
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
+}",
+        ),
+        evaluation: Some(
+            "#version 410
+layout(quads, point_mode) in;
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 2.0; }",
+        ),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    // The middle of the picture, then of its lower left quarter.
+    for (half, rows) in [
+        (2.0, ["....", ".##.", ".##.", "...."]),
+        (1.0, ["##..", "##..", "....", "...."]),
+        (2.0, ["....", ".##.", ".##.", "...."]),
+    ] {
+        gl.context.set_viewport_states(
+            0,
+            &[ViewportState {
+                scale: [half, half, 0.5],
+                translate: [half, half, 0.5],
+                swizzle_x: values::ViewportSwizzle(0),
+                swizzle_y: values::ViewportSwizzle(2),
+                swizzle_z: values::ViewportSwizzle(4),
+                swizzle_w: values::ViewportSwizzle(6),
+            }],
+        );
+        filled(gl, &target, [0; 4]);
+        gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 1, 0)]);
+        let got = gl.texels(&target, 0, 0, 4);
+        assert_eq!(got, picture(rows, [255; 4]), "a viewport of half {half}");
     }
     gl.ok();
 }

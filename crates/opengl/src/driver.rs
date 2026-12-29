@@ -1619,6 +1619,17 @@ pub(crate) mod tests {
         context.destroy();
     }
 
+    /// Each screen has the name of its own GPU.
+    #[test]
+    fn each_screen_has_its_own_name() {
+        let screens = ["first", "second"].map(|name| {
+            let name = CString::new(name).expect("a name");
+            Driver::new(Device::new().backend, name)
+        });
+        let names = screens.each_ref().map(|screen| screen.get_device_vendor());
+        assert_eq!(names, [b"first".as_slice(), b"second"]);
+    }
+
     /// Draws into level and layer nought of `texture` from now on, and clears it to `colour`.
     pub(crate) fn cleared(
         context: &DriverContext<Recorder>,

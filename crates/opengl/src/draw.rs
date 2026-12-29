@@ -4960,8 +4960,9 @@ pub(crate) mod tests {
     use super::{
         BlendKey, Conversion, Deleted, Framebuffer, KEPT_DELETED, NearestSampler,
         PIPE_MAX_SHADER_IMAGES, PositionTransform, ProgramKey, Programs, RasterKey, ShaderId,
-        SquaresKey, StagedKey, TessellatedKey, Variant, early_tests_matter, elements,
-        second_source_alpha, slots_of, uniform_sizes, unit_of, viewport, written_storage,
+        SquaresKey, StagedKey, TessellatedKey, Topology, Variant, binds_arrays, early_tests_matter,
+        elements, flat_inputs, holds_largest, second_source_alpha, slots_of, triangles,
+        uniform_sizes, unit_of, viewport, written_storage,
     };
     use crate::states::LayoutKey;
     use std::collections::HashMap;
@@ -4969,7 +4970,8 @@ pub(crate) mod tests {
     use wcontainers_gpu::caps::Features;
     use wcontainers_gpu::reflect::{AddedBinding, ReflectedBinding, SlotKind};
     use wcontainers_gpu::state::{
-        BlendComponent, BlendDesc, BlendFactor, BlendOp, ColorWrites, RenderTargetBlend,
+        BlendComponent, BlendDesc, BlendFactor, BlendOp, ColorWrites, IndexFormat,
+        RenderTargetBlend,
     };
     use wcontainers_gpu::{Gpu, MAX_COLOR_TARGETS, StandaloneGpu};
     use wcontainers_gpu_conformance::apart_by_field;
@@ -5047,6 +5049,86 @@ pub(crate) mod tests {
         assert_eq!(uniform_sizes(&module, 1), HashMap::from([(1, 64)]));
         assert_eq!(written_storage(&module, 0), [10, 11, 12]);
         assert_eq!(written_storage(&module, 1), [8, 13]);
+    }
+
+    /// A program reads flat values where any one input is flat, whichever it is.
+    #[test]
+    fn any_input_may_be_the_flat_one() {
+        use naga::Interpolation as I;
+        let inputs = |flat: [bool; 4]| {
+            let of = |(location, flat)| {
+                let way = if flat { I::Flat } else { I::Perspective };
+                (location, Some(way), None)
+            };
+            (0..).zip(flat).map(of).collect::<Vec<_>>()
+        };
+        assert!(!flat_inputs(&inputs([false; 4])));
+        for flat in 0..4 {
+            let one = std::array::from_fn(|n| n == flat);
+            assert!(flat_inputs(&inputs(one)), "input {flat}");
+        }
+    }
+
+    /// Indices hold the largest of their own width, and not that of another.
+    #[test]
+    fn the_largest_index_is_that_of_its_width() {
+        let [byte, short, word] = [0xff, 0xffff, u32::MAX];
+        for (format, size, own) in [
+            (IndexFormat::U8, 1, byte),
+            (IndexFormat::U16, 2, short),
+            (IndexFormat::U32, 4, word),
+        ] {
+            for largest in [7, byte, short, word].into_iter().filter(|n| *n <= own) {
+                for place in 0..4 {
+                    let numbers = (0..4u32).map(|n| if n == place { largest } else { n });
+                    let bytes: Vec<u8> = numbers
+                        .flat_map(|n| n.to_le_bytes().into_iter().take(size))
+                        .collect();
+                    let held = holds_largest(&bytes, format);
+                    assert_eq!(held, largest == own, "{largest} at {place}, {format:?}");
+                }
+            }
+        }
+    }
+
+    /// Lists, strips and fans of triangles are triangles, and no other primitive is.
+    #[test]
+    fn triangles_are_drawn_three_ways() {
+        for (topology, are) in [
+            (Topology::PointList, false),
+            (Topology::LineList, false),
+            (Topology::LineStrip, false),
+            (Topology::LineLoop, false),
+            (Topology::TriangleList, true),
+            (Topology::TriangleStrip, true),
+            (Topology::TriangleFan, true),
+        ] {
+            assert_eq!(triangles(topology), are, "{topology:?}");
+        }
+    }
+
+    /// A program binds arrays of resources where any one of its variables is such an array.
+    #[test]
+    fn any_variable_may_be_the_array_of_resources() {
+        let kinds = [
+            "texture_2d<f32>",
+            "texture_3d<f32>",
+            "binding_array<texture_2d<f32>, 3>",
+        ];
+        let binds = |count: usize| {
+            let declared: String = kinds[..count]
+                .iter()
+                .enumerate()
+                .map(|(n, kind)| format!("@group(0) @binding({n}) var v{n}: {kind};\n"))
+                .collect();
+            let source = format!(
+                "enable wgpu_binding_array;\n{declared}@compute @workgroup_size(1) fn main() {{}}"
+            );
+            let module = naga::front::wgsl::parse_str(&source).expect("a program");
+            binds_arrays(&module)
+        };
+        assert!(!binds(2));
+        assert!(binds(3));
     }
 
     /// The constant's alpha goes to a blend as the program's second source where one target weighs colours by both, the device

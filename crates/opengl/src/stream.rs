@@ -170,6 +170,34 @@ mod tests {
         assert_eq!(made.entries.iter().map(entry).collect::<Vec<_>>(), want);
     }
 
+    /// Each of four buffers has its own gaps, as many as four of them have values in.
+    #[test]
+    fn each_buffer_of_four_has_its_own_gaps() {
+        let of = |buffer: u32, offset| StreamedOutput {
+            buffer,
+            offset,
+            location: buffer,
+            position: false,
+            first_component: 0,
+            components: 1,
+        };
+        // Of buffer n, one value after n words and one after two more.
+        let outputs = (0..4).flat_map(|n| [of(n, 4 * n), of(n, 4 * n + 12)]);
+        let made = declaration(&StreamedOutputs {
+            outputs: outputs.collect(),
+            strides: [32; 4],
+        });
+        for slot in 0..4u8 {
+            let own = made.entries.iter().filter(|e| e.slot == slot);
+            let own = own.map(|e| (e.semantic.is_some(), e.component_count));
+            let mut want = vec![(true, 1), (false, 2), (true, 1)];
+            if slot != 0 {
+                want.insert(0, (false, slot));
+            }
+            assert_eq!(own.collect::<Vec<_>>(), want, "buffer {slot}");
+        }
+    }
+
     /// A program's outputs are named by their locations, but the position, with the components and the kind of each; a geometry
     /// program's, named otherwise, are given the same names.
     #[test]
@@ -197,6 +225,8 @@ mod tests {
             place(LOCATION_SEMANTIC, 6),
         ];
         assert_eq!(named(&values), want);
+        let places: Vec<_> = values.iter().map(|v| (v.register, v.location)).collect();
+        assert_eq!(places, [(3, 3), (0, 0), (1, 1), (6, 6)]);
         let shapes: Vec<_> = values.iter().map(|v| (v.mask, v.scalar)).collect();
         let shape = |mask, scalar| (mask, scalar);
         assert_eq!(

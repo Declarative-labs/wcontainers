@@ -175,6 +175,7 @@ mod rare;
 mod refused;
 mod routes;
 mod seen;
+mod series;
 mod settings;
 mod shapes;
 mod short;

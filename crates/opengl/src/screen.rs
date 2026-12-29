@@ -57,15 +57,21 @@ mod tests {
             backend.record_slow_path(SlowPath::FanConverted);
         }
         backend.record_slow_path(SlowPath::PointsAsQuads);
+        backend.record_slow_path(SlowPath::ReadBackWait);
         assert_eq!(
             backend.take_slow_path_warnings(),
-            [SlowPath::FanConverted, SlowPath::PointsAsQuads]
+            [
+                SlowPath::FanConverted,
+                SlowPath::PointsAsQuads,
+                SlowPath::ReadBackWait
+            ]
         );
         assert!(backend.take_slow_path_warnings().is_empty());
         assert_eq!(
             slow_path_counts(&mut backend),
             [
                 (SLOW_PATH_REASONS[SlowPath::FanConverted as usize], FANS),
+                (SLOW_PATH_REASONS[SlowPath::ReadBackWait as usize], 1),
                 (SLOW_PATH_REASONS[SlowPath::PointsAsQuads as usize], 1)
             ]
         );

@@ -367,6 +367,46 @@ mod tests {
         assert_eq!(backend.inner().violations(), [""; 0]);
     }
 
+    /// Of five windows three are closed, whichever they are: their surfaces are given back together when the next is made, and the
+    /// other two go on.
+    #[test]
+    fn every_closed_window_gives_its_surface_back() {
+        let caps = presenting(&[Format::Rgba8Unorm]).backend.caps().clone();
+        for closed in [[1u64, 2, 3], [3, 4, 5], [1, 3, 5]] {
+            HOST.with_borrow_mut(|host| *host = Host::default());
+            let caps = Some(caps.clone());
+            let inner = RecorderConfig { caps };
+            let config = TracedConfig { inner, file: None };
+            let Ok(device) = <Traced<Recorder> as StandaloneGpu>::new(config) else {
+                panic!("no device");
+            };
+            let driver = Driver::new(device, CString::new("traced").expect("a name"));
+            let context = driver.context_create(0, 0).expect("a context");
+            let mut template =
+                template_of(PIPE_TEXTURE_2D, [4, 2, 1], 1, PIPE_FORMAT_R8G8B8A8_UNORM);
+            template.bind = PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW;
+            let held = Arc::new(driver.resource_create(&template).expect("a texture"));
+            let show = |handle| {
+                driver.flush_frontbuffer(Some(&context), &held, 0, 0, handle, &[]);
+                driver.shared().backend().held()
+            };
+            // What is held once a window of its own is shown; each of four more adds its surface.
+            let one = show(1);
+            for handle in 2..=5 {
+                assert_eq!(show(handle), one + handle as usize - 1);
+            }
+            HOST.with_borrow_mut(|host| host.closed.extend(closed));
+            assert_eq!(show(6), one + 5 - 3, "{closed:?} closed");
+            let open: Vec<_> = (1..=5).filter(|n| !closed.contains(n)).collect();
+            for handle in open {
+                assert_eq!(show(handle), one + 2, "{handle} of {closed:?} closed");
+            }
+            let shown = driver.shared().backend().inner().shown().count();
+            assert_eq!(shown, 8);
+            HOST.with_borrow(|host| assert_eq!(host.registered.len(), 6));
+        }
+    }
+
     /// A window shows each frame in the picture's format, one after another of its size.
     #[test]
     fn a_window_takes_the_format_of_each_frame() {

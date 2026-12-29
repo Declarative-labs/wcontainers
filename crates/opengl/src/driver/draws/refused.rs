@@ -152,6 +152,21 @@ fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
     gl.context.blit(&info);
 }
 
+/// Draws a square of what a texture of `format` holds, turned, into it.
+fn fetching<B: HostWindows>(gl: &Gl<B>, format: u32) {
+    let held = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+    into(gl, &held, format);
+    over(
+        gl,
+        "0.0",
+        "#version 330
+#extension GL_EXT_shader_framebuffer_fetch_non_coherent : require
+layout(noncoherent, location = 0) inout vec4 colour;
+void main() { colour = colour.gbra; }",
+    );
+    square(gl);
+}
+
 fn stream<'a, B: Gpu>(buffer: &'a Held<B>, user: bool) -> VertexBuffer<'a, Resource<B>> {
     VertexBuffer {
         is_user_buffer: user,
@@ -196,7 +211,7 @@ void main() {{ colour = last + gl_PointCoord.xyxy; }}"
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 67] = [
+    let calls: [(&str, Call<B>); 70] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -387,6 +402,12 @@ layout(noncoherent, location = 0) inout vec4 colour;
 void main() { colour = colour.gbra; }",
             );
             square(gl);
+        }),
+        ("a fetched target of whole numbers", |gl, _, _| {
+            fetching(gl, PIPE_FORMAT_R8G8B8A8_UINT);
+        }),
+        ("a fetched target of signed whole numbers", |gl, _, _| {
+            fetching(gl, PIPE_FORMAT_R8G8B8A8_SINT);
         }),
         ("a fetched target there is none of", |gl, _, _| {
             gl.framebuffer(&[], None);
@@ -635,6 +656,10 @@ void main() { colour = colour.gbra; }",
                     .set_vertex_buffers(&[false, true].map(|user| stream(buffer, user)));
             },
         ),
+        ("a third stream of the program's memory", |gl, _, buffer| {
+            gl.context
+                .set_vertex_buffers(&[false, false, true].map(|user| stream(buffer, user)));
+        }),
         ("a first stream of the program's memory", |gl, _, buffer| {
             gl.context
                 .set_vertex_buffers(&[true, false].map(|user| stream(buffer, user)));

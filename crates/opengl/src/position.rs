@@ -336,6 +336,50 @@ struct Out {{ {} }}
         }
     }
 
+    /// Of three distances each that is enabled is given and the others are noughts, whichever is enabled alone, after three other values.
+    #[test]
+    fn each_distance_that_is_enabled_is_given() {
+        let source = "enable clip_distances;
+struct Out {
+    @builtin(position) place: vec4<f32>,
+    @location(0) first: f32,
+    @location(1) second: f32,
+    @builtin(clip_distances) far: array<f32, 3>,
+}
+@vertex fn main() -> Out { var own: Out; return own; }";
+        for enabled in 0..3u32 {
+            let mut module = naga::front::wgsl::parse_str(source).expect("a program");
+            unclipped(&mut module, 0b111 & !(1 << enabled));
+            let function = &module.entry_points[0].function;
+            let at = |e: Handle<Expression>| &function.expressions[e];
+            let given = returns(&function.body);
+            let [value] = given[..] else {
+                panic!("{given:?}");
+            };
+            let Expression::Compose { components, .. } = at(value) else {
+                panic!("{:?}", at(value));
+            };
+            for (n, member) in (0..3).zip(components) {
+                let own =
+                    matches!(at(*member), Expression::AccessIndex { index, .. } if *index == n);
+                assert!(own, "member {n}: {:?}", at(*member));
+            }
+            let Expression::Compose { components, .. } = at(components[3]) else {
+                panic!("{:?}", at(components[3]));
+            };
+            for (n, distance) in (0..3).zip(components) {
+                match at(*distance) {
+                    Expression::AccessIndex { base, index } => {
+                        assert_eq!((n, *index), (enabled, n));
+                        let from = matches!(at(*base), Expression::AccessIndex { index: 3, .. });
+                        assert!(from, "distance {n} of {:?}", at(*base));
+                    }
+                    _ => assert_ne!(n, enabled),
+                }
+            }
+        }
+    }
+
     /// Every return gives a position made anew of the one it gave, in whichever branch, case or loop it is, and the other values it
     /// gave as they were, whichever place the position has among them.
     #[test]

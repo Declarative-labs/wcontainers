@@ -69,11 +69,11 @@ fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
         if twins && !std::any::type_name::<B>().contains("WebGpu") {
             continue;
         }
-        let level = |of: usize| [1u32, 0][of];
+        let level = |of: usize| [2u32, 0][of];
         let made = |of: usize| {
             let side = SIDE << level(of);
             let size = [side, side, 3];
-            let t = gl.texture(PIPE_TEXTURE_2D_ARRAY, held[of], size, 2, 0);
+            let t = gl.texture(PIPE_TEXTURE_2D_ARRAY, held[of], size, 3, 0);
             for layer in 0..3 {
                 let given = bytes(40 * layer + 100 * of as u32, 64);
                 gl.write(
@@ -521,10 +521,10 @@ fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
         ("another's format", whole, whole, bgra, [format; 2], false),
         ("seen as another", whole, whole, format, [srgb; 2], false),
     ] {
-        for (level, layer) in [(0, 0), (1, 2)] {
+        for (level, layer) in [(0, 0), (1, 2), (2, 1)] {
             let side = SIDE << level;
-            let to = gl.texture(PIPE_TEXTURE_2D_ARRAY, into, [side, side, 3], 2, 0);
-            for (level, layer) in (0..2).flat_map(|l| (0..3).map(move |z| (l, z))) {
+            let to = gl.texture(PIPE_TEXTURE_2D_ARRAY, into, [side, side, 3], 3, 0);
+            for (level, layer) in (0..3).flat_map(|l| (0..3).map(move |z| (l, z))) {
                 let side = side >> level;
                 let beside = vec![9; (4 * side * side) as usize];
                 gl.write(&to, level, [0, 0, layer, side, side, 1], &beside, 4 * side);
@@ -877,6 +877,28 @@ fn a_blit_of_layers_of_samples_goes_layer_by_layer<B: HostWindows>(gl: &Gl<B>) {
     assert_eq!(covered(&gl.texels(&to, 0, 0, 4)), diagonal());
     assert_eq!(gl.texels(&to, 0, 1, 4), [153, 0, 0, 255].repeat(16));
     assert_eq!(gl.texels(&to, 0, 2, 4), [9; 64]);
+    // Of one sample each, a layer of its own goes to every sample of the layer it names.
+    let (plain, all) = (into(), gl.texture(array, format, [SIDE, SIDE, 4], 1, 4));
+    for layer in 0..4u8 {
+        let own = [10 * layer + 1, 0, 0, 255].repeat(16);
+        gl.write(&plain, 0, [0, 0, layer.into(), 4, 4, 1], &own, 16);
+    }
+    gl.context.blit(&blit(
+        (&plain, 0, boxed(1, 3)),
+        (&all, 0, boxed(0, 3)),
+        PIPE_MASK_RGBA,
+    ));
+    let resolved = into();
+    gl.context.blit(&blit(
+        (&all, 0, boxed(0, 3)),
+        (&resolved, 0, boxed(0, 3)),
+        PIPE_MASK_RGBA,
+    ));
+    for layer in 0..3u8 {
+        let want = [10 * layer + 11, 0, 0, 255].repeat(16);
+        let got = gl.texels(&resolved, 0, layer.into(), 4);
+        assert_eq!(got, want, "layer {layer} of one sample");
+    }
     // Among the samples themselves, layer 1 over layer 2.
     gl.context.blit(&blit(
         (&samples, 0, boxed(1, 1)),

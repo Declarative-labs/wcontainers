@@ -1135,14 +1135,30 @@ fn an_image_one_stage_reads_and_another_writes_is_both<B: HostWindows>(gl: &Gl<B
     }
     let target = gl.target();
     gl.framebuffer(&[&target], None);
-    let word = PIPE_FORMAT_R32_UINT;
-    let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, word);
+    // Of a format a device changes in place, and of one it only reads or only writes.
+    for (format, name, stored) in [
+        (PIPE_FORMAT_R32_UINT, "r32ui", [7, 0, 0, 0]),
+        (PIPE_FORMAT_R8G8B8A8_UINT, "rgba8ui", [7; 4]),
+    ] {
+        read_beside_written(gl, &target, (format, name), stored);
+    }
+    gl.ok();
+}
+
+/// Draws into `target` with one stage reading texel 1 of an image of `format` and the other writing its texel 0, which then holds
+/// `written`.
+fn read_beside_written<B: HostWindows>(
+    gl: &Gl<B>,
+    target: &Held<B>,
+    (format, name): (u32, &str),
+    written: [u8; 4],
+) {
+    let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, format);
     template.bind = PIPE_BIND_SHADER_IMAGE;
     let held = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
-    let (reads, writes) = (
-        "layout(r32ui, binding = 0) readonly uniform uimage2D held;",
-        "layout(r32ui, binding = 0) writeonly uniform uimage2D held;",
-    );
+    let [reads, writes] = ["readonly", "writeonly"]
+        .map(|access| format!("layout({name}, binding = 0) {access} uniform uimage2D held;"));
+    let [reads, writes] = [&reads, &writes];
     let (load, store) = (
         "float(imageLoad(held, ivec2(1, 0)).x) / 255.0",
         "imageStore(held, ivec2(0), uvec4(7u));",
@@ -1188,18 +1204,16 @@ void main() {{ {stored} colour = vec4({more} + red * 0.0, 0.0, 0.0, 1.0); }}"
             };
             let view = ImageView {
                 shader_access: access as u16,
-                ..image(&held, word, (0, 0), [0, 0])
+                ..image(&held, format, (0, 0), [0, 0])
             };
             gl.context.set_shader_images(stage, 0, 1, 0, Some(&[view]));
         }
         gl.draw(&drawn(values::MesaPrim::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
         let want = [60, 0, 0, 255].repeat(16);
-        assert_eq!(
-            gl.texels(&target, 0, 0, 4),
-            want,
-            "the vertices read: {early}"
-        );
-        assert_eq!(gl.texels(&held, 0, 0, 4), [7, 0, 0, 0, 60, 0, 0, 0]);
+        let what = format!("{name}, the vertices read: {early}");
+        assert_eq!(gl.texels(target, 0, 0, 4), want, "{what}");
+        let want = [written, [60, 0, 0, 0]].concat();
+        assert_eq!(gl.texels(&held, 0, 0, 4), want, "{what}");
     }
     for stage in stages {
         gl.context.set_shader_images(stage, 0, 0, 1, None);
