@@ -197,18 +197,26 @@ impl Reader {
         });
         if self.next_is(CURLY[0]) {
             if kind == ENUMERATION {
-                let values = self.group(CURLY[1]);
-                let named = values
-                    .split(|word| word == COMMA)
-                    .filter_map(|value| value.first().cloned())
-                    .collect();
-                self.declared.enumerations.insert(tag.clone(), named);
+                let values = self.values();
+                self.declared.enumerations.insert(tag.clone(), values);
             } else {
                 let members = self.members(&tag);
                 self.declared.structures.insert(tag.clone(), members);
             }
         }
         tag
+    }
+
+    /// Reads the names of an enumeration's values to the end of its body.
+    fn values(&mut self) -> Vec<String> {
+        let mut values = Vec::new();
+        while let Some(value) = self.next_name() {
+            values.push(value);
+            self.pass_to(&[COMMA, CURLY[1]]);
+            self.next_is(COMMA);
+        }
+        self.next_is(CURLY[1]);
+        values
     }
 
     /// Reads the members of the structure `tag` to the end of its body.
@@ -255,13 +263,7 @@ impl Reader {
             given
                 .extend(Some(self.declarator(&base)).filter(|(member, _)| !member.name.is_empty()));
             if self.next_is(VALUE) {
-                while self
-                    .words
-                    .peek()
-                    .is_some_and(|word| ![COMMA, SEMICOLON].contains(&word.as_str()))
-                {
-                    self.pass();
-                }
+                self.pass_to(&[COMMA, SEMICOLON]);
             }
             if self.next_is(COMMA) {
                 continue;
@@ -269,6 +271,17 @@ impl Reader {
             // (A function's body ends its declaration.)
             self.pass();
             return (base, is_a_name_of_it, given);
+        }
+    }
+
+    /// Passes every word before the first of `ends` that stands in no group.
+    fn pass_to(&mut self, ends: &[&str]) {
+        while self
+            .words
+            .peek()
+            .is_some_and(|word| !ends.contains(&word.as_str()))
+        {
+            self.pass();
         }
     }
 
@@ -511,6 +524,13 @@ impl Declared {
             .collect()
     }
 
+    /// Returns whether the structure `tag` is one of values: no table or object of an interface, and nothing that only stands behind a handle.
+    fn is_of_values(&self, tag: &str) -> bool {
+        !tag.ends_with(TABLE)
+            && !tag.ends_with(HANDLE)
+            && !self.structures.contains_key(&[tag, TABLE].concat())
+    }
+
     /// Returns every structure C passes to or from the functions of `here`, or that lies in one, by its tag.
     fn passed(&self, here: &Here<'_>) -> Vec<String> {
         let entries = here
@@ -531,13 +551,10 @@ impl Declared {
         let (mut met, mut passed) = (BTreeSet::new(), Vec::new());
         while let Some(ty) = pending.pop() {
             let tag = split(&self.resolved(&ty)).0.to_string();
-            let is_an_object = self
-                .structures
-                .contains_key(&[tag.as_str(), TABLE].concat());
             if let Some(members) = self
                 .structures
                 .get(&tag)
-                .filter(|_| !is_an_object && !tag.ends_with(HANDLE))
+                .filter(|_| self.is_of_values(&tag))
                 && met.insert(tag.clone())
             {
                 pending.extend(members.iter().map(|member| member.ty.clone()));
@@ -565,9 +582,6 @@ impl Declared {
         // (What one of the headers declares may be in the crate of another API.)
         let every: Vec<&str> = every_alias().collect();
         let constants = || every.iter().flat_map(|alias| constants_of(alias));
-        let is_an_object = |tag: &str| {
-            tag.ends_with(TABLE) || self.structures.contains_key(&[tag, TABLE].concat())
-        };
         let tables = here.tables();
         let (rows, laid_out) = (
             || here.entries.iter().copied().flatten(),
@@ -667,7 +681,7 @@ impl Declared {
                 of_these(
                     self.structures
                         .keys()
-                        .filter(|tag| !is_an_object(tag))
+                        .filter(|tag| self.is_of_values(tag))
                         .collect(),
                 ),
                 tags_of_the_crates,
