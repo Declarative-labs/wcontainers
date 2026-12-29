@@ -2223,7 +2223,7 @@ const ARGS_BYTES: u64 = size_of::<wgpu::util::DrawIndirectArgs>() as u64;
 const INDEXED_ARGS_BYTES: u64 = size_of::<wgpu::util::DrawIndexedIndirectArgs>() as u64;
 
 /// Whether `blend` reads what a target holds in any of the colour slots of `slots`.
-fn reads_target(blend: &wcontainers_gpu::state::BlendDesc, slots: u32) -> bool {
+pub(crate) fn reads_target(blend: &wcontainers_gpu::state::BlendDesc, slots: u32) -> bool {
     use wcontainers_gpu::{state::BlendComponent, state::BlendFactor as F, state::BlendOp};
     let reads = |c: BlendComponent| {
         c.dst != F::Zero

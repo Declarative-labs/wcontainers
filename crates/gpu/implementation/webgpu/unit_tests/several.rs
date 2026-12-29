@@ -33,14 +33,14 @@ use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
-type Buffer = <WebGpu as Gpu>::Buffer;
-type Texture = <WebGpu as Gpu>::Texture;
-type TextureView = <WebGpu as Gpu>::TextureView;
-type BindingSet = <WebGpu as Gpu>::BindingSet;
+pub(super) type Buffer = <WebGpu as Gpu>::Buffer;
+pub(super) type Texture = <WebGpu as Gpu>::Texture;
+pub(super) type TextureView = <WebGpu as Gpu>::TextureView;
+pub(super) type BindingSet = <WebGpu as Gpu>::BindingSet;
 
 /// The side of every target here.
-const SIDE: u32 = 4;
-const COVER: &str = "
+pub(super) const SIDE: u32 = 4;
+pub(super) const COVER: &str = "
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(f32(i % 2) * 4.0 - 1.0, f32(i / 2) * 4.0 - 1.0, 0.5, 1.0);
 }
@@ -51,15 +51,15 @@ const TARGET: TextureUsage = TextureUsage::RENDER
     .union(TextureUsage::SAMPLE);
 
 /// The blocks of a draw that tests nothing and blends nothing, its layout and its program.
-struct Kit {
-    program: <WebGpu as Gpu>::Program,
-    blend: <WebGpu as Gpu>::Blend,
-    depth_stencil: <WebGpu as Gpu>::DepthStencil,
-    raster: <WebGpu as Gpu>::Raster,
-    layout: <WebGpu as Gpu>::VertexLayout,
+pub(super) struct Kit {
+    pub(super) program: <WebGpu as Gpu>::Program,
+    pub(super) blend: <WebGpu as Gpu>::Blend,
+    pub(super) depth_stencil: <WebGpu as Gpu>::DepthStencil,
+    pub(super) raster: <WebGpu as Gpu>::Raster,
+    pub(super) layout: <WebGpu as Gpu>::VertexLayout,
 }
 
-fn kit(b: &mut WebGpu, source: &str) -> Kit {
+pub(super) fn kit(b: &mut WebGpu, source: &str) -> Kit {
     Kit {
         program: draw::program(b, source).unwrap(),
         blend: b.create_blend(&draw::opaque()).unwrap(),
@@ -70,7 +70,7 @@ fn kit(b: &mut WebGpu, source: &str) -> Kit {
 }
 
 /// One triangle by a kit's program.
-fn triangle(k: &Kit) -> DrawCall<'_, WebGpu> {
+pub(super) fn triangle(k: &Kit) -> DrawCall<'_, WebGpu> {
     DrawCall {
         program: &k.program,
         blend: &k.blend,
@@ -97,7 +97,9 @@ fn triangle(k: &Kit) -> DrawCall<'_, WebGpu> {
 }
 
 /// A pass into `views`, each in the slot it is given with, cleared to nothing.
-fn pass<'a>(views: impl IntoIterator<Item = (usize, &'a TextureView)>) -> PassDesc<'a, WebGpu> {
+pub(super) fn pass<'a>(
+    views: impl IntoIterator<Item = (usize, &'a TextureView)>,
+) -> PassDesc<'a, WebGpu> {
     let mut pass = PassDesc {
         colors: Default::default(),
         depth: None,
@@ -116,11 +118,11 @@ fn pass<'a>(views: impl IntoIterator<Item = (usize, &'a TextureView)>) -> PassDe
     pass
 }
 
-fn target(b: &mut WebGpu, format: Format) -> (Texture, TextureView) {
+pub(super) fn target(b: &mut WebGpu, format: Format) -> (Texture, TextureView) {
     draw::texture_2d(b, format, SIDE, SIDE, TARGET).unwrap()
 }
 
-fn region(texture: &Texture) -> TextureRegion<'_, WebGpu> {
+pub(super) fn region(texture: &Texture) -> TextureRegion<'_, WebGpu> {
     TextureRegion {
         texture,
         mip: 0,
@@ -130,7 +132,7 @@ fn region(texture: &Texture) -> TextureRegion<'_, WebGpu> {
     }
 }
 
-fn extent(width: u32, height: u32) -> Extent {
+pub(super) fn extent(width: u32, height: u32) -> Extent {
     Extent {
         width,
         height,
@@ -139,7 +141,7 @@ fn extent(width: u32, height: u32) -> Extent {
 }
 
 /// Every byte of a target of `texel` bytes a texel.
-fn texels(b: &mut WebGpu, texture: &Texture, texel: usize) -> Vec<u8> {
+pub(super) fn texels(b: &mut WebGpu, texture: &Texture, texel: usize) -> Vec<u8> {
     let read = b
         .read_back(&ReadSource::Texture {
             region: region(texture),
@@ -151,7 +153,7 @@ fn texels(b: &mut WebGpu, texture: &Texture, texel: usize) -> Vec<u8> {
 }
 
 /// The set of `entries`, seen by both stages.
-fn set<'a>(
+pub(super) fn set<'a>(
     b: &mut WebGpu,
     entries: impl IntoIterator<Item = (u32, BindingResource<'a, WebGpu>)>,
 ) -> Result<BindingSet, GpuError> {
@@ -166,7 +168,7 @@ fn set<'a>(
     b.create_binding_set(&entries)
 }
 
-fn uniform(buffer: &Buffer, offset: u64) -> BindingResource<'_, WebGpu> {
+pub(super) fn uniform(buffer: &Buffer, offset: u64) -> BindingResource<'_, WebGpu> {
     BindingResource::UniformBuffer(BufferRange {
         buffer,
         offset,
@@ -175,7 +177,7 @@ fn uniform(buffer: &Buffer, offset: u64) -> BindingResource<'_, WebGpu> {
 }
 
 /// A buffer of blocks 256 bytes apart, each of four floats, all `values[n]`.
-fn blocks_of(b: &mut WebGpu, values: &[f32]) -> Buffer {
+pub(super) fn blocks_of(b: &mut WebGpu, values: &[f32]) -> Buffer {
     let size = 256 * values.len() as u64;
     let buffer = buffer(b, size, BufferUsage::UNIFORM, MapIntent::Rarely);
     for (n, v) in values.iter().enumerate() {
@@ -807,34 +809,38 @@ fn a_page_of_spare_slots_gives_each_once() {
 }
 
 /// A stream converted for the device is refused where it holds no element the draw is sure to read, by how that stream
-/// steps, whichever slot it is in: of an indexed draw, the instances' alone.
+/// steps, whichever of three slots it is in: of an indexed draw, the instances' alone.
 #[test]
 fn a_converted_stream_too_short_is_judged_by_its_own_step() {
     let source = "
-@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) a: vec4u, @location(1) b: vec4u) -> @builtin(position) vec4f {
-    return vec4f(f32(i % 2) * 4.0 - 1.0, f32(i / 2) * 4.0 - 1.0, 0.5, 1.0) + vec4f(a + b) * 0.0;
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) a: vec4u, @location(1) b: vec4u, @location(2) c: vec4u) -> @builtin(position) vec4f {
+    return vec4f(f32(i % 2) * 4.0 - 1.0, f32(i / 2) * 4.0 - 1.0, 0.5, 1.0) + vec4f(a + b + c) * 0.0;
 }
 @fragment fn ps() -> @location(0) vec4f { return vec4f(1.0); }";
-    for short in 0..2 {
+    for short in 0..3 {
         for steps in [
-            [StepMode::Vertex, StepMode::Instance(1)],
-            [StepMode::Instance(1), StepMode::Vertex],
+            [StepMode::Vertex, StepMode::Instance(1), StepMode::Vertex],
+            [
+                StepMode::Instance(1),
+                StepMode::Vertex,
+                StepMode::Instance(1),
+            ],
         ] {
             let mut b = device();
             let mut k = kit(&mut b, source);
-            let attributes = [(0, 0, VertexFormat::Uint8x3), (1, 0, VertexFormat::Uint8x3)];
+            let attributes = [0, 1, 2].map(|location| (location, 0, VertexFormat::Uint8x3));
             let streams = steps.map(|step| (4, step));
             k.layout = b
                 .create_vertex_layout(&draw::layout(&streams, &attributes))
                 .unwrap();
-            let held: [Buffer; 2] =
+            let held: [Buffer; 3] =
                 from_fn(|_| draw::buffer(&mut b, &[1; 16], BufferUsage::VERTEX).unwrap());
             let indices: Vec<u8> = [0u32, 1, 2].iter().flat_map(|i| i.to_le_bytes()).collect();
             let indices = draw::buffer(&mut b, &indices, BufferUsage::INDEX).unwrap();
             let (_t, view) = target(&mut b, Format::Rgba8Unorm);
             b.begin_pass(&pass([(0, &view)]));
             // The short stream begins where its buffer ends.
-            let bound = [0, 1].map(|n| {
+            let bound = [0, 1, 2].map(|n| {
                 Some(VertexBinding {
                     buffer: &held[n],
                     offset: if n == short { 16 } else { 0 },
