@@ -5,6 +5,7 @@
 //! A shortage no list here names is told, and one a list names that is not found (whole.rs `differences_from`).
 
 use super::arguments::{NO_BREAK, NO_MODULE};
+use super::declared::{CONSTANTS, EXPORTS, ID, INTERFACES, LAYOUTS};
 use super::interfaces::key_of;
 use super::said::Said;
 
@@ -731,7 +732,7 @@ const OF_NO_METHOD: &str =
 pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     (
         EVERY,
-        "constant",
+        CONSTANTS,
         &[
             "DXGI_ADAPTER_FLAG_FORCE_DWORD",
             "DXGI_ADAPTER_FLAG3_FORCE_DWORD",
@@ -742,7 +743,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         OF_COMMON,
-        "constant",
+        CONSTANTS,
         &[
             "D3D_CBF_FORCE_DWORD",
             "D3D_INCLUDE_FORCE_DWORD",
@@ -756,7 +757,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         EVERY,
-        "constant",
+        CONSTANTS,
         &[
             "DXGI_DDI_ERR_NONEXCLUSIVE",
             "DXGI_DDI_ERR_UNSUPPORTED",
@@ -776,7 +777,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         DEVICES,
-        "constant",
+        CONSTANTS,
         &[
             "D3D11_ERROR_DEFERRED_CONTEXT_MAP_WITHOUT_INITIAL_DISCARD",
             "D3D11_ERROR_FILE_NOT_FOUND",
@@ -787,7 +788,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        "constant",
+        CONSTANTS,
         &[
             "D3D12_ERROR_ADAPTER_NOT_FOUND",
             "D3D12_ERROR_DRIVER_VERSION_MISMATCH",
@@ -796,19 +797,19 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         OF_COMMON,
-        "constant",
+        CONSTANTS,
         &["D3D_COMPILER_VERSION"],
         OF_THE_COMPILER,
     ),
     (
         DEVICES,
-        "constant",
+        CONSTANTS,
         &["D3D11_OMAC_SIZE"],
         "MinGW-w64's own name for the length of D3D11_OMAC's one array",
     ),
     (
         COMMANDS,
-        "constant",
+        CONSTANTS,
         &[
             "D3D12_BARRIER_SYNC_INPUT_ASSEMBLER",
             "D3D12_PIPELINE_STATE_FLAG_DEBUG",
@@ -817,13 +818,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         EVERY,
-        "export",
+        EXPORTS,
         &["DXGIGetDebugInterface"],
         "dxgidebug.dll's, another library",
     ),
     (
         COMMANDS,
-        "export",
+        EXPORTS,
         &[
             "D3D12CreateRootSignatureDeserializer",
             "D3D12CreateVersionedRootSignatureDeserializer",
@@ -837,13 +838,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         OF_COMMON,
-        "interface",
+        INTERFACES,
         &["ID3DInclude"],
         "it is no interface of COM's, but the shader compiler's callback",
     ),
     (
         DEVICES,
-        "interface",
+        INTERFACES,
         &[
             "ID3D11Linker",
             "ID3D11Module",
@@ -857,13 +858,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        "interface",
+        INTERFACES,
         &["ID3DDeviceContextState", "ID3DUserDefinedAnnotation"],
         "Direct3D 11's own, whose crate has it",
     ),
     (
         COMMANDS,
-        "interface",
+        INTERFACES,
         &[
             "ID3D12FunctionParameterReflection",
             "ID3D12FunctionReflection",
@@ -877,7 +878,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        "interface",
+        INTERFACES,
         &[
             "ID3D12RootSignatureDeserializer",
             "ID3D12VersionedRootSignatureDeserializer",
@@ -886,7 +887,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        "interface",
+        INTERFACES,
         &[
             "ID3D12CommandSignature",
             "ID3D12Debug",
@@ -948,13 +949,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         EVERY,
-        "layout",
-        &["GUID"],
+        LAYOUTS,
+        &[ID],
         "it is passed as its sixteen bytes, and each id C reads is held",
     ),
     (
         DEVICES,
-        "layout",
+        LAYOUTS,
         &[
             "D3D11_INFO_QUEUE_FILTER",
             "D3D11_INFO_QUEUE_FILTER_DESC",
@@ -970,13 +971,13 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         COMMANDS,
-        "layout",
+        LAYOUTS,
         &["D3D12_CPU_DESCRIPTOR_HANDLE", "D3D12_GPU_DESCRIPTOR_HANDLE"],
         "it is passed as the one number it holds, which C reads",
     ),
     (
         COMMANDS,
-        "layout",
+        LAYOUTS,
         &[
             "D3D12_BUFFER_UAV",
             "D3D12_CONSTANT_BUFFER_VIEW_DESC",
@@ -1010,7 +1011,7 @@ pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
     ),
     (
         EVERY,
-        "layout",
+        LAYOUTS,
         &[
             "DXGI_INFO_QUEUE_FILTER",
             "DXGI_INFO_QUEUE_FILTER_DESC",

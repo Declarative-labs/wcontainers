@@ -2721,6 +2721,8 @@ mod placed_tests {
     use super::super::{Glued, Writer, coded_of, writing};
     use super::{Slot, table_entry};
     use crate::metadata::Method;
+    use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+    use crate::rust_types::SLICE_START;
 
     /// Returns the method at `place` as the metadata has it, with the interface that declares it.
     fn method_at<'g>(writer: &Writer<'g, '_>, place: &str) -> (crate::emit::Key, &'g Method) {
@@ -2915,8 +2917,9 @@ mod placed_tests {
         });
     }
 
-    /// Checks what the serving glue does with an object an implementation makes: it serves it as its own kind, asks it for the interface the caller named,
-    /// and refuses one of another implementation; a heap of descriptors is entered where it is made, no other object.
+    /// Checks that the serving glue serves an object an implementation makes as its own kind, and asks it for the interface the caller named.
+    ///
+    /// It refuses one of another implementation. A heap of descriptors is entered where it is made, and no other object is.
     ///
     /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createdescriptorheap>)
     #[test]
@@ -2946,7 +2949,7 @@ mod placed_tests {
             let api_in = |folder: &str| super::super::api_in(writer, folder);
             let text = super::interface_answers(writer, api_in("direct3d-12")).expect("a test");
             let fence = text.lines().find(|line| line.contains("answers_as_listed(\"Fence\", ")).unwrap_or_else(|| panic!("no fence: {text}"));
-            let ids: Vec<&str> = fence.split("&[").nth(1).and_then(|ids| ids.split(']').next()).unwrap_or_default().split(", ").map(|id| id.rsplit("::").next().unwrap_or_default()).collect();
+            let ids: Vec<&str> = fence.split(SLICE_START).nth(1).and_then(|ids| ids.split(']').next()).unwrap_or_default().split(NAME_LIST_SEPARATOR).map(|id| id.rsplit(PATH_SEPARATOR).next().unwrap_or_default()).collect();
             assert_eq!(ids, ["IID_ID3D12_DEVICE_CHILD", "IID_ID3D12_FENCE", "IID_ID3D12_OBJECT", "IID_ID3D12_PAGEABLE"]);
             assert_eq!(text.matches("    answers_as_listed(").count(), 10);
             assert_eq!(super::interface_answers(writer, api_in("component-object-model")), None);

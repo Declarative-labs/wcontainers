@@ -1,15 +1,14 @@
 //! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
 //!
-//! What the Windows headers declare, read from their own text, and everything of it that no list here has.
+//! What the Windows headers declare, read from their own text, and what of it no list here has.
 //!
-//! C says what each name it is given is (facts.h), and nothing of a name it is not given. So the text of the headers, as the C preprocessor leaves it, is read
-//! here for every name it declares. The reader shares no code with the generator.
+//! C says what each name it is given is (facts.h), and nothing of one it is not given. The reader shares no code with the generator.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::Peekable;
 use std::vec::IntoIter;
 
-use super::documented::{Entry, Layout};
+use super::documented::{Entry, Layout, RETURNED};
 use super::interfaces::{
     COMMA, CURLY, Constant, GROUPS, IN_PART, PATH, ROUND, SEMICOLON, SQUARE, constants_of,
     ends_a_word, enumerations_of, every_alias, exports_of, part_of, structures_of, words,
@@ -35,29 +34,33 @@ const OF_NO_TYPE: &[&str] = &[
 ];
 /// What a C compiler is told of a name, in brackets of its own.
 const TOLD_THE_COMPILER: &[&str] = &["__attribute__", "__asm__"];
-/// The words that C's own types are made of.
+/// The words that C's own types are made of, the first of what is no value.
 const BASIC: &[&str] = &[
     "void", "char", "short", "int", "long", "signed", "unsigned", "float", "double",
 ];
-/// The type of a whole number, which C says of it in either way.
-const SIGNED_NUMBER: [&str; 2] = ["signed int", "int"];
-const TYPEDEF: &str = "typedef";
-const ENUMERATION: &str = "enum";
-const TAGGED: &[&str] = &["struct", "union", ENUMERATION];
+const NOTHING: &str = BASIC[0];
+const UNSIGNED: &str = BASIC[6];
+/// The types C has two names of its own for, each with the shorter.
+const OF_TWO_NAMES: &[(&str, &str)] = &[("signed int", "int")];
+/// The word that gives a type a name, and those a type of its own body starts with, the last of an enumeration.
+const NAMES_A_TYPE: &[&str] = &["typedef"];
+const TAGGED: &[&str] = &["struct", "union", "enum"];
 const POINTER: &str = "*";
 const OF_BITS: &str = ":";
 const VALUE: &str = "=";
-const NOTHING: &str = "void";
+/// What stands between two words, and what a tag may start with.
+const SPACE: &str = " ";
+const BEFORE_A_TAG: char = '_';
 /// How the name made up here for a type without one starts, which no name of C's does.
 const UNNAMED: &str = "unnamed ";
-/// The type of an id, and what the name of an interface's table of entries ends with.
-const ID: &str = "GUID";
-const TABLE: &str = "Vtbl";
-/// What the name of an interface's id starts with, and what stands for the name of what a function returns.
+/// The type of an id, and what the name of an interface's id starts with.
+pub(crate) const ID: &str = "GUID";
 pub(crate) const ID_OF: &str = "IID_";
-const RETURNED: &str = "return";
-/// What the name of a structure ends with that only stands behind a handle.
-const HANDLE: &str = "__";
+/// What the name of a structure ends with that is an interface's table of entries, and one that only stands behind a handle.
+const OF_NO_VALUES: &[&str] = &["Vtbl", "__"];
+const TABLE: &str = OF_NO_VALUES[0];
+/// The integer an enumeration is of whose values the headers pass as an unsigned number.
+const UNSIGNED_INTEGER: &str = "u32";
 /// The entries every table starts with, which are COM's.
 const OF_EVERY_TABLE: &[&str] = &["QueryInterface", "AddRef", "Release"];
 
@@ -91,9 +94,12 @@ pub(crate) struct Declared {
     pub(crate) ids: BTreeSet<String>,
 }
 
+/// The words and marks of a text, the next of which is looked at before it is passed.
+type Words = Peekable<IntoIter<String>>;
+
 /// A reader of C's declarations, which passes at least one word at each step.
 struct Reader {
-    words: Peekable<IntoIter<String>>,
+    words: Words,
     declared: Declared,
     /// How many types without a name were met.
     unnamed: usize,
@@ -110,13 +116,17 @@ fn typed(base: &str, rest: &str) -> String {
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(SPACE)
 }
 
 /// Returns the name `ty` starts with, and the marks after it.
 fn split(ty: &str) -> (&str, String) {
-    let (base, rest) = ty.split_at(ty.find(['*', '[']).unwrap_or(ty.len()));
-    (base.trim(), rest.replace(' ', ""))
+    let end = [POINTER, SQUARE[0]]
+        .iter()
+        .filter_map(|mark| ty.find(mark))
+        .min();
+    let (base, rest) = ty.split_at(end.unwrap_or(ty.len()));
+    (base.trim(), rest.replace(SPACE, ""))
 }
 
 impl Reader {
@@ -140,8 +150,8 @@ impl Reader {
         within
     }
 
-    /// Passes what says nothing of a type, and returns whether it did.
-    fn passes(&mut self) -> bool {
+    /// Returns whether what is next says nothing of a type, and passes it where it does.
+    fn is_of_no_type(&mut self) -> bool {
         if self
             .words
             .next_if(|word| OF_NO_TYPE.contains(&word.as_str()))
@@ -163,10 +173,14 @@ impl Reader {
     fn base(&mut self) -> (String, bool) {
         let (mut base, mut is_a_name_of_it): (Vec<String>, bool) = (Vec::new(), false);
         loop {
-            if self.passes() {
+            if self.is_of_no_type() {
                 continue;
             }
-            if self.next_is(TYPEDEF) {
+            if self
+                .words
+                .next_if(|word| NAMES_A_TYPE.contains(&word.as_str()))
+                .is_some()
+            {
                 is_a_name_of_it = true;
             } else if let Some(kind) = self.words.next_if(|word| TAGGED.contains(&word.as_str())) {
                 base.push(self.tagged(&kind));
@@ -175,13 +189,12 @@ impl Reader {
             }) {
                 base.push(word);
             } else {
-                let base = base.join(" ");
+                let base = base.join(SPACE);
                 return (
-                    if base == SIGNED_NUMBER[0] {
-                        SIGNED_NUMBER[1].to_string()
-                    } else {
-                        base
-                    },
+                    OF_TWO_NAMES
+                        .iter()
+                        .find(|(name, _)| *name == base)
+                        .map_or(base, |(_, name)| (*name).to_string()),
                     is_a_name_of_it,
                 );
             }
@@ -190,13 +203,13 @@ impl Reader {
 
     /// Reads a structure, a union or an enumeration (`kind`) after that word, with its body where it has one, and returns its tag.
     fn tagged(&mut self, kind: &str) -> String {
-        while self.passes() {}
+        while self.is_of_no_type() {}
         let tag = self.next_name().unwrap_or_else(|| {
             self.unnamed += 1;
             format!("{UNNAMED}{}", self.unnamed)
         });
         if self.next_is(CURLY[0]) {
-            if kind == ENUMERATION {
+            if TAGGED.last() == Some(&kind) {
                 let values = self.values();
                 self.declared.enumerations.insert(tag.clone(), values);
             } else {
@@ -234,7 +247,7 @@ impl Reader {
                 );
             }
             for (member, takes) in given {
-                self.function([tag, &member.name].join(PATH), &member, takes);
+                self.keep([tag, &member.name].join(PATH), &member, takes);
                 members.push(member);
             }
         }
@@ -242,7 +255,7 @@ impl Reader {
     }
 
     /// Keeps the function `name`, which returns what `of` is of, by what it `takes`; what takes nothing is none.
-    fn function(&mut self, name: String, of: &Member, takes: Option<Vec<Member>>) {
+    fn keep(&mut self, name: String, of: &Member, takes: Option<Vec<Member>>) {
         if let Some(takes) = takes {
             let returned = Member {
                 name: String::new(),
@@ -299,7 +312,7 @@ impl Reader {
     /// Reads one name of a declaration of type `base`, which may be left out, with its pointers, its array and what it takes.
     fn declarator(&mut self, base: &str) -> Given {
         let mut rest = String::new();
-        while self.passes() || self.words.peek().is_some_and(|word| word == POINTER) {
+        while self.is_of_no_type() || self.words.peek().is_some_and(|word| word == POINTER) {
             if self.next_is(POINTER) {
                 rest.push_str(POINTER);
             }
@@ -325,14 +338,19 @@ impl Reader {
             );
         }
         if !lengths.is_empty() {
-            rest.push_str(&format!("[{}]", lengths.iter().product::<usize>()));
+            rest += &[
+                SQUARE[0],
+                &lengths.iter().product::<usize>().to_string(),
+                SQUARE[1],
+            ]
+            .concat();
         }
         let is_bits = self.next_is(OF_BITS);
         if is_bits {
             self.words.next();
         }
         let takes = self.next_is(ROUND[0]).then(|| self.parameters());
-        while self.passes() {}
+        while self.is_of_no_type() {}
         (
             Member {
                 name,
@@ -403,6 +421,20 @@ pub(crate) struct Here<'a> {
     pub(crate) layouts: &'a [&'a [Layout<'a>]],
 }
 
+/// A list: what it is of, each name the headers declare that belongs in it, and each it has.
+type List = (&'static str, Vec<String>, BTreeSet<String>);
+
+/// What each list is of.
+pub(crate) const INTERFACES: &str = "interface";
+const ENTRIES: &str = "entry";
+pub(crate) const LAYOUTS: &str = "layout";
+const FIELDS: &str = "field";
+pub(crate) const EXPORTS: &str = "export";
+const STRUCTURES: &str = "structure";
+pub(crate) const CONSTANTS: &str = "constant";
+const IDS: &str = "id";
+const LENGTHS: &str = "length";
+
 impl Here<'_> {
     fn has(&self, alias: Option<&str>) -> bool {
         alias.is_some_and(|alias| self.aliases.contains(&alias))
@@ -424,9 +456,14 @@ impl Declared {
         let (directives, declarations): (Vec<&str>, Vec<&str>) =
             text.lines().partition(|line| line.starts_with(DIRECTIVE));
         let mut reader = Reader {
-            words: words(&declarations.join("\n")).into_iter().peekable(),
+            words: declarations
+                .into_iter()
+                .flat_map(words)
+                .collect::<Vec<String>>()
+                .into_iter()
+                .peekable(),
             declared: Declared::default(),
-            unnamed: 0,
+            unnamed: usize::MIN,
         };
         while reader.words.peek().is_some() {
             let (base, is_a_name_of_it, given) = reader.declaration();
@@ -436,7 +473,7 @@ impl Declared {
                         reader.declared.names.insert(member.name, member.ty);
                     }
                 } else if takes.is_some() {
-                    reader.function(member.name.clone(), &member, takes);
+                    reader.keep(member.name.clone(), &member, takes);
                 } else if base == ID {
                     reader.declared.ids.insert(member.name);
                 }
@@ -450,7 +487,7 @@ impl Declared {
             }
             let Some((name, value)) = line
                 .strip_prefix(DEFINE)
-                .and_then(|line| line.split_once(' '))
+                .and_then(|line| line.split_once(SPACE))
             else {
                 continue;
             };
@@ -526,8 +563,7 @@ impl Declared {
 
     /// Returns whether the structure `tag` is one of values: no table or object of an interface, and nothing that only stands behind a handle.
     fn is_of_values(&self, tag: &str) -> bool {
-        !tag.ends_with(TABLE)
-            && !tag.ends_with(HANDLE)
+        !OF_NO_VALUES.iter().any(|end| tag.ends_with(end))
             && !self.structures.contains_key(&[tag, TABLE].concat())
     }
 
@@ -564,188 +600,188 @@ impl Declared {
         passed
     }
 
-    /// Returns each name the headers declare of the APIs `here` that no list of theirs has, by the list: `super::exceptions::LEFT_OUT` says which are meant to be.
+    /// Returns the names among `names` that are of the APIs `here`.
+    fn of_these<'n>(here: &Here<'_>, names: impl IntoIterator<Item = &'n String>) -> Vec<String> {
+        names
+            .into_iter()
+            .filter(|name| here.has(api_of(name)))
+            .cloned()
+            .collect()
+    }
+
+    /// Returns the tag of each structure of `names`.
+    fn tags<'n>(&self, names: impl IntoIterator<Item = &'n str>) -> BTreeSet<String> {
+        names
+            .into_iter()
+            .map(|name| split(&self.resolved(name)).0.to_string())
+            .collect()
+    }
+
+    /// Returns each name the headers declare of the APIs `here` that no list has, by the list; `LEFT_OUT` (exceptions.rs) says which are meant to be.
     pub(crate) fn left_out(&self, here: &Here<'_>) -> Found {
-        let of_these = |names: Vec<&String>| {
-            names
-                .into_iter()
-                .filter(|name| here.has(api_of(name)))
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        let by_tag = |names: BTreeSet<String>| {
-            names
-                .iter()
-                .map(|name| split(&self.resolved(name)).0.to_string())
-                .collect::<BTreeSet<_>>()
-        };
-        // (What one of the headers declares may be in the crate of another API.)
-        let every: Vec<&str> = every_alias().collect();
-        let constants = || every.iter().flat_map(|alias| constants_of(alias));
+        let mut found = Found::default();
+        for (list, declared, had) in self
+            .of_the_glues(here)
+            .into_iter()
+            .chain(self.of_the_crates(here))
+        {
+            let is_left_out = declared.iter().filter(|name| !had.contains(*name));
+            is_left_out.for_each(|name| {
+                found.say(name.trim_start_matches(BEFORE_A_TAG), list, Said::LeftOut)
+            });
+        }
+        found
+    }
+
+    /// Returns what the headers declare of the tables, structures and exports the glues of `here` have, and what those have, by the list.
+    fn of_the_glues(&self, here: &Here<'_>) -> Vec<List> {
         let tables = here.tables();
-        let (rows, laid_out) = (
-            || here.entries.iter().copied().flatten(),
-            || here.layouts.iter().copied().flatten(),
-        );
-        let of_the_crates: Vec<&str> = here
+        let is_a_table = |tag: &&String| tag.ends_with(TABLE);
+        let rows = here.entries.iter().copied().flatten();
+        let laid_out = || here.layouts.iter().copied().flatten();
+        let members = |name: &str| {
+            self.structures
+                .get(split(&self.resolved(name)).0)
+                .into_iter()
+                .flatten()
+                .filter(|member| !member.is_bits)
+        };
+        let exports = here
             .aliases
             .iter()
-            .flat_map(|alias| structures_of(alias))
+            .flat_map(|alias| exports_of(alias))
+            .map(str::to_string)
             .collect();
-        let tags_of_the_crates = by_tag(
-            every
-                .iter()
-                .flat_map(|alias| structures_of(alias))
-                .map(str::to_string)
+        vec![
+            (
+                INTERFACES,
+                Self::of_these(here, self.structures.keys().filter(is_a_table))
+                    .iter()
+                    .map(|tag| tag.trim_end_matches(TABLE).to_string())
+                    .collect(),
+                tables.iter().map(ToString::to_string).collect(),
+            ),
+            (
+                ENTRIES,
+                tables
+                    .iter()
+                    .flat_map(|table| {
+                        self.entries_of(table)
+                            .into_iter()
+                            .map(move |(entry, _)| [*table, &entry].join(PATH))
+                    })
+                    .collect(),
+                rows.filter_map(|(table, method, _)| {
+                    Some([*table, method.rsplit(PATH).next()?].join(PATH))
+                })
                 .collect(),
-        );
+            ),
+            (
+                LAYOUTS,
+                self.passed(here),
+                self.tags(laid_out().map(|(name, ..)| *name)),
+            ),
+            (
+                FIELDS,
+                laid_out()
+                    .flat_map(|(name, ..)| {
+                        members(name).map(move |member| part_of(name, &member.name))
+                    })
+                    .collect(),
+                laid_out()
+                    .flat_map(|(name, _, fields)| {
+                        fields.iter().map(move |(field, _)| part_of(name, field))
+                    })
+                    .collect(),
+            ),
+            (
+                EXPORTS,
+                Self::of_these(
+                    here,
+                    self.functions.keys().filter(|name| !name.contains(PATH)),
+                ),
+                exports,
+            ),
+        ]
+    }
+
+    /// Returns what the headers declare of the structures and constants of `here`, and what the crates have of those, by the list.
+    ///
+    /// What one API's header declares may be in the crate of another.
+    fn of_the_crates(&self, here: &Here<'_>) -> Vec<List> {
+        let tables = here.tables();
+        let constants = every_alias().flat_map(constants_of).collect::<Vec<_>>();
+        let documented = |is_one: fn(&Constant<'_>) -> bool| {
+            constants
+                .iter()
+                .filter(move |constant| is_one(constant))
+                .map(|constant| constant.documented.to_string())
+                .collect::<BTreeSet<_>>()
+        };
         let enumerated = self.enumerations.iter().flat_map(|(tag, values)| {
             values
                 .iter()
                 .filter(move |value| here.has(api_of(tag).or(api_of(value))))
         });
-        let elements = |structure: &&str| {
-            self.members_of(structure)
-                .into_iter()
-                .filter(|member| member.dimensions > 0)
-                .map(|member| {
-                    [
-                        structure,
-                        member.name.rsplit(IN_PART).next().unwrap_or_default(),
-                    ]
-                    .join(PATH)
-                })
-                .collect::<Vec<_>>()
+        // (An interface left out is so with its id.)
+        let is_of_an_interface_left_out = |id: &&String| {
+            id.strip_prefix(ID_OF).is_some_and(|of| {
+                !tables.contains(of) && self.structures.contains_key(&[of, TABLE].concat())
+            })
         };
-        // (A length of an array in a member without a name has the metadata's name for that between the two.)
-        let ends = |name: &str| {
-            name.split_once(PATH)
-                .map(|(of, field)| [of, field.rsplit(PATH).next().unwrap_or(field)].join(PATH))
-        };
-
-        let lists: [(&str, Vec<String>, BTreeSet<String>); 9] = [
-            (
-                "interface",
-                of_these(
-                    self.structures
-                        .keys()
-                        .filter(|tag| tag.ends_with(TABLE))
-                        .collect(),
-                )
-                .iter()
-                .map(|tag| tag.trim_end_matches(TABLE).to_string())
-                .collect(),
-                here.tables().into_iter().map(str::to_string).collect(),
-            ),
-            (
-                "entry",
-                here.tables()
+        let last = |path: &str, mark: &str| path.rsplit(mark).next().unwrap_or(path).to_string();
+        let arrays = here
+            .aliases
+            .iter()
+            .flat_map(|alias| structures_of(alias))
+            .flat_map(|structure| {
+                self.members_of(structure)
                     .into_iter()
-                    .flat_map(|table| {
-                        self.entries_of(table)
-                            .into_iter()
-                            .map(move |(entry, _)| [table, &entry].join(PATH))
-                    })
-                    .collect(),
-                rows()
-                    .filter_map(|(table, method, _)| {
-                        Some([*table, method.rsplit(PATH).next()?].join(PATH))
-                    })
-                    .collect(),
-            ),
+                    .filter(|member| member.dimensions > 0)
+                    .map(move |member| (structure, member.name))
+            });
+        vec![
             (
-                "layout",
-                self.passed(here),
-                by_tag(laid_out().map(|(name, ..)| (*name).to_string()).collect()),
-            ),
-            (
-                "field",
-                laid_out()
-                    .flat_map(|(name, ..)| {
-                        self.structures
-                            .get(split(&self.resolved(name)).0)
-                            .into_iter()
-                            .flatten()
-                            .filter(|member| !member.is_bits)
-                            .map(|member| part_of(name, &member.name))
-                    })
-                    .collect(),
-                laid_out()
-                    .flat_map(|(name, _, fields)| {
-                        fields.iter().map(|(field, _)| part_of(name, field))
-                    })
-                    .collect(),
-            ),
-            (
-                "structure",
-                of_these(
-                    self.structures
-                        .keys()
-                        .filter(|tag| self.is_of_values(tag))
-                        .collect(),
+                STRUCTURES,
+                Self::of_these(
+                    here,
+                    self.structures.keys().filter(|tag| self.is_of_values(tag)),
                 ),
-                tags_of_the_crates,
+                self.tags(every_alias().flat_map(structures_of)),
             ),
             (
-                "constant",
+                CONSTANTS,
                 enumerated
                     .cloned()
-                    .chain(of_these(self.constants.iter().collect()))
+                    .chain(Self::of_these(here, &self.constants))
                     .collect(),
-                constants()
-                    .map(|constant| constant.documented.to_string())
-                    .collect(),
+                documented(|_| true),
             ),
-            // (An interface left out is so with its id.)
             (
-                "id",
-                of_these(
+                IDS,
+                Self::of_these(
+                    here,
                     self.ids
                         .iter()
-                        .filter(|id| {
-                            id.strip_prefix(ID_OF).is_none_or(|of| {
-                                tables.contains(of)
-                                    || !self.structures.contains_key(&[of, TABLE].concat())
-                            })
-                        })
-                        .collect(),
+                        .filter(|id| !is_of_an_interface_left_out(id)),
                 ),
-                constants()
-                    .filter(|constant| constant.id().is_some())
-                    .map(|constant| constant.documented.to_string())
-                    .collect(),
+                documented(|constant| constant.id().is_some()),
             ),
+            // (The length of an array in a member without a name has the metadata's name for that between the two.)
             (
-                "export",
-                of_these(
-                    self.functions
-                        .keys()
-                        .filter(|name| !name.contains(PATH))
-                        .collect(),
-                ),
-                here.aliases
+                LENGTHS,
+                arrays
+                    .map(|(structure, member)| {
+                        [structure, &last(&member, &IN_PART.to_string())].join(PATH)
+                    })
+                    .collect(),
+                documented(|constant| constant.is_a_length())
                     .iter()
-                    .flat_map(|alias| exports_of(alias))
-                    .map(str::to_string)
+                    .filter_map(|name| name.split_once(PATH))
+                    .map(|(of, field)| [of, &last(field, PATH)].join(PATH))
                     .collect(),
             ),
-            (
-                "length",
-                of_the_crates.iter().flat_map(elements).collect(),
-                constants()
-                    .filter(|constant| constant.is_a_length())
-                    .filter_map(|constant| ends(constant.documented))
-                    .collect(),
-            ),
-        ];
-        let mut found = Found::default();
-        for (list, declared, had) in lists {
-            declared
-                .iter()
-                .filter(|name| !had.contains(*name))
-                .for_each(|name| found.say(name.trim_start_matches('_'), list, Said::LeftOut));
-        }
-        found
+        ]
     }
 
     /// Returns what is wrong of the types that `given` says the functions and fields of `here` have, each by its documented path.
@@ -781,7 +817,7 @@ impl Declared {
                     Said::TypeOtherwise,
                 );
             }
-            if theirs.starts_with("unsigned") {
+            if theirs.starts_with(UNSIGNED) {
                 unsigned.extend(
                     enumerations
                         .get_key_value(split(&ty).0)
@@ -792,7 +828,7 @@ impl Declared {
         let entries = here.tables().into_iter().flat_map(|table| {
             self.entries_of(table)
                 .into_iter()
-                .map(move |(entry, function)| ([table, &entry].join(PATH), function, 1))
+                .map(move |(entry, function)| ([table, &entry].join(PATH), function, true))
         });
         let exports = here
             .aliases
@@ -802,18 +838,18 @@ impl Declared {
                 Some((
                     export.to_string(),
                     self.functions.get(export)?.as_slice(),
-                    0,
+                    false,
                 ))
             });
-        for (place, function, own) in entries.chain(exports) {
+        for (place, function, is_a_method) in entries.chain(exports) {
             let Some(types) = given.get(&place) else {
                 continue;
             };
-            // (The object it is called on is the first thing a method takes.)
+            // (The object it is called on is the first thing a method takes, after what it returns.)
             let theirs = function
                 .iter()
                 .enumerate()
-                .filter(|(at, _)| *at == 0 || *at > own);
+                .filter(|(at, _)| !is_a_method || *at != 1);
             for (ty, (at, member)) in types
                 .split(COMMA)
                 .filter(|ty| !ty.trim().is_empty())
@@ -841,7 +877,7 @@ impl Declared {
         }
         // An enumeration is an `int` to the compiler Windows has, and a set of flags the unsigned number the headers pass it as.
         for (enumeration, integer) in &enumerations {
-            if (*integer == "u32") != unsigned.contains(enumeration) {
+            if (*integer == UNSIGNED_INTEGER) != unsigned.contains(enumeration) {
                 found.say(enumeration, integer, Said::OfAnotherInteger);
             }
         }

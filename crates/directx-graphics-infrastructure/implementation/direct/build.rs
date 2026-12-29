@@ -39,6 +39,9 @@ const DECLARED: &str =
     "../../../component-object-model/implementation/direct/tests/documented/declared.c";
 #[cfg(feature = "c-caller")]
 const HEADERS_TEXT: &str = "headers.txt";
+/// How the text keeps the line of each constant, and leaves out where each line is from.
+#[cfg(feature = "c-caller")]
+const AS_TEXT: [&str; 2] = ["-dD", "-P"];
 
 /// The headers the Windows headers include that none of the names used here are in.
 #[cfg(feature = "c-caller")]
@@ -125,10 +128,8 @@ fn c_tests() {
             .flag(&headers);
         build
     };
-    // (`-dD` keeps each constant's line, and `-P` says nothing of where a line is from.)
     let text = against_the_headers()
-        .flag("-dD")
-        .flag("-P")
+        .flags(AS_TEXT)
         .file(DECLARED)
         .try_expand()
         .map_err(|error| error.to_string());

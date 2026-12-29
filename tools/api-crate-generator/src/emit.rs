@@ -2349,8 +2349,9 @@ mod named_tests {
         assert_eq!([of("Graphics.Direct3D11", "D3D11_MAX_DEPTH"), of("Graphics.Direct3D11", "D3DX11_DEFAULT")], [Some("direct3d-11"), None]);
     }
 
-    /// Checks the structures that stand for a descriptor and for an address: the heap or the buffer a call holds, and a place in it; only Direct3D 12 has
-    /// them.
+    /// Checks the structures that stand for a descriptor and for an address, which only Direct3D 12 has.
+    ///
+    /// Each is the heap or the buffer a call holds, and a place in it.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_descriptor_and_an_address_name_what_they_are_in() {
@@ -2370,10 +2371,9 @@ mod named_tests {
         });
     }
 
-    /// Checks an interface's id, with its page, and that it is listed for the headers' check: d3d11.h's `ID3D11Buffer` is
-    /// 48570b85-d1ee-4fcd-a250-eb350722b037.
+    /// Checks an interface's id, with its page, and that it is listed for the headers' check.
     ///
-    /// (<https://learn.microsoft.com/windows/win32/api/d3d11/nn-d3d11-id3d11buffer>)
+    /// D3d11.h's `ID3D11Buffer` is 48570b85-d1ee-4fcd-a250-eb350722b037 (<https://learn.microsoft.com/windows/win32/api/d3d11/nn-d3d11-id3d11buffer>)
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_interfaces_id_is_written_with_its_page_and_listed() {
@@ -2388,8 +2388,9 @@ mod named_tests {
         });
     }
 
-    /// Checks the name of an array's length, which a parameter points at: its interface's, its method's and its own, and that it is listed with what C
-    /// names it by.
+    /// Checks the name of the length of an array a parameter points at: its interface's, its method's and its own.
+    ///
+    /// It is listed with what C names it by.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_arrays_length_is_named_by_its_parameter() {
@@ -2431,7 +2432,7 @@ mod named_tests {
             assert_eq!(names.map(|name| generator.kind_named(name).map(|kind| generator.kinds[kind].name.as_str())), [Some("Device"), Some("Device"), Some("Fence"), None]);
             assert_eq!(names.map(|name| generator.trait_named(name)), [Some("Device"), Some("Device5"), Some("Fence"), None]);
             let twelve = generator.apis.iter().position(|api| api.folder == "direct3d-12").expect("the API");
-            assert_eq!(generator.kinds_of(twelve).map(|kind| generator.kinds[kind].name.as_str()).collect::<std::collections::BTreeSet<_>>(), ["CommandAllocator", "CommandQueue", "DescriptorHeap", "Device", "Fence", "GraphicsCommandList", "PipelineState", "QueryHeap", "Resource", "RootSignature"].into());
+            assert_eq!(generator.kinds_of(twelve).map(|kind| generator.kinds[kind].name.as_str()).collect::<std::collections::BTreeSet<_>>(), super::KINDS_OF_TWELVE.into());
             let described = |place: &str, param: &str| generator.described_by(place, param);
             assert_eq!(described("ID3D12Device::CreateDescriptorHeap", "pDescriptorHeapDesc"), Some(key("Windows.Win32.Graphics.Direct3D12", "D3D12_DESCRIPTOR_HEAP_DESC")));
             assert_eq!(described("ID3D12Device::CreateCommittedResource", "pDesc"), Some(key("Windows.Win32.Graphics.Direct3D12", "D3D12_RESOURCE_DESC")));
@@ -3112,6 +3113,10 @@ fn returned_structures_through_pointers(read: &mut metadata::Namespaces) {
         }
     }
 }
+
+/// The kinds of object the first version of Direct3D 12 has, as its pages name them (<https://learn.microsoft.com/windows/win32/api/d3d12>).
+#[cfg(test)]
+pub(crate) const KINDS_OF_TWELVE: [&str; 10] = ["CommandAllocator", "CommandQueue", "DescriptorHeap", "Device", "Fence", "GraphicsCommandList", "PipelineState", "QueryHeap", "Resource", "RootSignature"];
 
 #[cfg(test)]
 mod returned_structure_tests {

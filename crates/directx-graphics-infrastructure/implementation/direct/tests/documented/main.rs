@@ -153,7 +153,9 @@ fn every_value_that_crosses_is_what_its_documented_name_reads() {
     );
 }
 
-/// Each object C holds is asked for each interface there is, and for one there is not: it answers S_OK with an object, and E_NOINTERFACE without one.
+/// Asks each object C holds for each interface there is, and for one there is not.
+///
+/// It answers S_OK with an object, and E_NOINTERFACE without one.
 #[test]
 fn every_interface_is_answered_or_refused_by_its_status() {
     let _turn = turn();

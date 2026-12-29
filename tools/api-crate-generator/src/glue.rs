@@ -113,6 +113,9 @@ fn mirror_name(ident: &str) -> String {
     name
 }
 
+/// How a type of Rust's is laid out as C lays it out.
+const AS_C: &str = "C";
+
 /// Returns the identifier of the byte form of the record `record_key`, which no other record's is.
 fn codec_ident(record_key: &Key) -> String {
     format!("{}_{}", snake(&record_key.0.replace('.', "_")), snake(&record_key.1)).to_ascii_lowercase()
@@ -637,7 +640,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             let _ = writeln!(text, "    pub(crate) {name}: {ty},");
             fields.push(MirrorField { documented: field.name.clone(), name, holds: Holds::Itself });
         }
-        self.codecs.borrow_mut().push_str(&mirror_text(&record.name, "C", crate::cheader::STRUCT, &mirror, &text));
+        self.codecs.borrow_mut().push_str(&mirror_text(&record.name, AS_C, crate::cheader::STRUCT, &mirror, &text));
         self.mirrors.borrow_mut().push(Mirror { record: record.name.clone(), is_nested: false, name: mirror.clone(), fields });
         Some(mirror)
     }
@@ -883,7 +886,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         let mut text = String::new();
         // The mirror: the record's fields in C's types and order, laid out by Rust's `repr(C)` with the record's packing. The C between
         // the glues holds it to the header's own structure (src/glue_between.rs `LAID_OUT`).
-        let repr = record.packing.map_or_else(|| "C".to_string(), |pack| format!("C, packed({pack})"));
+        let repr = record.packing.map_or_else(|| AS_C.to_string(), |pack| format!("{AS_C}, packed({pack})"));
         let keyword = if union { crate::cheader::UNION } else { crate::cheader::STRUCT };
         text.push_str(&mirror_text(&record.name, &repr, keyword, &mirror, &mirror_fields));
         let mut fields = Vec::new();

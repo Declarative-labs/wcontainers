@@ -1,8 +1,8 @@
 //! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
 //!
-//! Where each entry of each table of direct3d-12 and each field of each of its structures lies, as its glues have them, by documented names.
+//! Where the glues of direct3d-12 have each entry of a table and each field of a structure, by documented names.
 //!
-//! The crate's own files are compiled again here, so that it ships no list a test alone reads. The C between the glues says where the header has each.
+//! The crate's own files are compiled again here, so that it ships no list a test alone reads.
 
 #[expect(dead_code, reason = "the tables alone are read here")]
 #[path = "../../abi.rs"]
@@ -27,7 +27,7 @@ macro_rules! layouts {
     };
 }
 
-/// Each entry of each table: the table's interface, the method's documented path, and how many bytes into the table it is.
+/// Each entry of each table: the table's interface, the method's path, and how many bytes into the table it is.
 pub const ENTRIES: &[(&str, &str, usize)] = entries! {
     CommandAllocatorTable of ID3D12CommandAllocator {
         ID3D12Object::GetPrivateData is object_get_private_data,

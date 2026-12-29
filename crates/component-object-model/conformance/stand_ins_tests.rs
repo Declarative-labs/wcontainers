@@ -5,6 +5,7 @@
 //! The checks are listed by the type of what they say (said.rs): one with no arm here, or a variant no check makes, does not compile.
 #![cfg(test)]
 
+use super::declared::ID_OF;
 use super::drives::{
     Design, NotCompared, answers_not_compared, answers_not_known, differences_through_both_glues,
     every_method_answers,
@@ -216,12 +217,12 @@ fn plain(told: &[String]) -> Vec<String> {
 /// Returns C's notes of an object asked for the interface `id`, which answers with `status` and `object`.
 fn asks(id: &str, status: &str, object: &str) -> [String; 4] {
     [
-        "in IUnknown::QueryInterface This=object 7".to_string(),
-        format!("in IUnknown::QueryInterface riid={id}"),
-        format!("out IUnknown::QueryInterface return={status}"),
-        format!("out IUnknown::QueryInterface ppvObject={object}"),
+        ("in", "This", "object 7"),
+        ("in", "riid", id),
+        ("out", "return", status),
+        ("out", "ppvObject", object),
     ]
-    .map(|note| format!("C {note}"))
+    .map(|(of, name, value)| format!("C {of} {} {name}={value}", documented::ASKS))
 }
 
 /// Returns what is told of an object of Direct3D 12 for each interface, each answered but those `unanswered` and refused but those `unrefused`.
@@ -229,11 +230,12 @@ fn answers(unanswered: &[&str], unrefused: &[&str]) -> Vec<String> {
     let ids = ["direct3d_common", "direct3d_12"]
         .into_iter()
         .flat_map(constants_of)
-        .filter(|constant| constant.documented.starts_with("IID_"));
+        .filter(|constant| constant.documented.starts_with(ID_OF));
     let of = |documented: &str, id: &str| {
         [
             Some(asks(id, "0", "object 8")).filter(|_| !unanswered.contains(&documented)),
-            Some(asks(id, "-2147467262", "null")).filter(|_| !unrefused.contains(&documented)),
+            Some(asks(id, documented::E_NOINTERFACE, "null"))
+                .filter(|_| !unrefused.contains(&documented)),
         ]
         .into_iter()
         .flatten()

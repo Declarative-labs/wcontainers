@@ -24,8 +24,11 @@ const TEXTS: &[(&str, &str)] = &[("PSTR", "note_text"), ("PCSTR", "note_text"), 
 /// The fields of a texture's description that say how many subresources it has.
 const MIP_LEVELS: &str = "MipLevels";
 const ARRAY_SIZE: &str = "ArraySize";
-/// How the number a parameter points at is read (between.h).
+/// How the number a parameter points at is read (between.h), and the room for one value.
 const COUNT_AT: &str = "COUNT_AT(";
+const ONE: &str = "1";
+/// What stands before the name of a field, after what it is a field of.
+const OF_IT: &str = ".";
 /// What a function returns is noted as.
 const RESULT: &str = "return";
 /// The attribute of a structure whose fields are parts of one integer.
@@ -33,7 +36,7 @@ const BIT_FIELDS: &str = "NativeBitfield";
 /// The attribute of a method whose structure C returns by the pointer it is written through.
 const RETURNS_POINTER: &str = "ReturnsPointer";
 /// The rows of COM's one structure written by hand (src/emit.rs), an id: of its fields, and of the one that is an array.
-const GUID_FIELDS: &[&str] = &["row(GUID, Data1, uint32_t)", "row(GUID, Data2, uint16_t)", "row(GUID, Data3, uint16_t)", "row(GUID, Data4, uint8_t [8])"];
+const GUID_FIELDS: &[(&str, &str)] = &[("Data1", c_types::U32), ("Data2", c_types::U16), ("Data3", c_types::U16), ("Data4", "uint8_t [8]")];
 const GUID_LENGTH: &str = "row(\"GUID::Data4\", GUID, Data4, uint8_t)";
 /// C's name of a globally unique identifier, and of a pointer to anything.
 const GUID_IN_C: &str = "GUID";
@@ -251,7 +254,7 @@ impl Calls<'_, '_, '_> {
             };
         }
         if let Some(nested) = nested {
-            let of_its_own = self.fields(nested, &format!("{within}{}.", field.name), in_a_union)?;
+            let of_its_own = self.fields(nested, &[within, &field.name, OF_IT].concat(), in_a_union)?;
             return Some(format!("VALUE(\"{}\",\n{});\n", field.name, indented(&of_its_own)));
         }
         let bits: Vec<&Attribute> = field.attributes.iter().filter(|attribute| attribute.name == BIT_FIELDS).collect();
@@ -305,7 +308,7 @@ impl Calls<'_, '_, '_> {
         let name = &param.name;
         let at = Place { value: name, name, in_a_union: false };
         let count = self.count_of(place, method, param);
-        let room = || format!("ROOM(\"{name}\", {name}, {});\n", count.as_deref().unwrap_or("1"));
+        let room = || format!("ROOM(\"{name}\", {name}, {});\n", count.as_deref().unwrap_or(ONE));
         if pointee(&param.ty).is_none() {
             let what = self.what(&param.ty)?;
             let noted = format!("VALUE(\"{name}\", {});\n", self.note(&what, at)?);
@@ -324,7 +327,7 @@ impl Calls<'_, '_, '_> {
         let before = if param.is_in || is_of_no_length { followed.clone() } else { room() };
         // (A call that fails hands out no object, and says nothing of what else it wrote.)
         let is_of_objects = pointee(ty).is_some_and(|(inner, depth, _)| depth > 1 || self.what(inner) == Some(What::Object)) && !count.as_ref().is_some_and(|count| count.starts_with(COUNT_AT));
-        let adopted = self.interface_handed_out(method, param).map(|id| format!("ADOPT({name}, {}, {id});\n", count.as_deref().unwrap_or("1"))).unwrap_or_default();
+        let adopted = self.interface_handed_out(method, param).map(|id| format!("ADOPT({name}, {}, {id});\n", count.as_deref().unwrap_or(ONE))).unwrap_or_default();
         Some([before, if is_of_objects { followed.clone() } else { String::new() }, followed + &adopted])
     }
 
@@ -429,7 +432,7 @@ fn fields_of(writer: &Writer<'_, '_>, record: &Record, within: &str) -> Option<V
     let of_field = |field: &Field| {
         let path = format!("{within}{}", field.name);
         if let Some(nested) = named(&field.ty).and_then(|name| record.nested.iter().find(|nested| nested.name == name.1)) {
-            let within = if field.name.starts_with(UNNAMED) { within.to_string() } else { path + "." };
+            let within = if field.name.starts_with(UNNAMED) { within.to_string() } else { path + OF_IT };
             return fields_of(writer, nested, &within);
         }
         if field.name.starts_with(PARTS) {
@@ -474,7 +477,7 @@ fn names_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     }
     let structure = |(name, fields): &super::Structure| [vec![format!("size({name})")], fields.iter().map(|field| format!("field({name}, {field})")).collect()].concat();
     let structures = writer.structures.borrow().get(&api).map(|of| of.iter().flat_map(structure).collect::<Vec<String>>()).unwrap_or_default();
-    let mut fields: Vec<String> = if api == 0 { GUID_FIELDS.iter().map(ToString::to_string).collect() } else { Vec::new() };
+    let mut fields: Vec<String> = if api == 0 { GUID_FIELDS.iter().map(|(field, ty)| format!("{ROW}({GUID_IN_C}, {field}, {ty})")).collect() } else { Vec::new() };
     for name in g.structures.borrow().get(&api).into_iter().flatten() {
         let typed = fields_of(writer, &g.read.records[name], "").ok_or_else(|| format!("C BETWEEN: a field of {} is of a type no header has", name.1))?;
         fields.extend(typed.into_iter().map(|(field, ty)| format!("{ROW}({}, {field}, {ty})", name.1)));
@@ -929,21 +932,20 @@ mod tests {
     /// The same of COM's own three (<https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>).
     const STATED_OF_COM: [&str; 3] = ["IUnknown::QueryInterface: riid in, ppvObject out", "IUnknown::AddRef:", "IUnknown::Release:"];
 
-    /// Returns each of `stated`'s functions that C, whose text is `c`, has no function for or that notes less than it is given and answers; and each
-    /// function C has that is none of those.
+    /// Returns each function of C's text `c` that notes less than it is given and answers, or is none of `stated`, and each stated that C has not.
     ///
     /// Each argument is noted before the call. The value returned is noted after it, and so is what is written through each pointer the pages say is
     /// written or that is noted before as mere room; where a call may fail, no object handed out is noted of a failure alone.
     fn unnoted(c: &str, stated: &[&str]) -> Vec<String> {
         const NOTES: [&str; 4] = ["VALUE(\"", "ONE(\"", "EACH(\"", "ROOM(\""];
         let noted = |text: &str, notes: &[&str], name: &str| notes.iter().any(|note| text.lines().any(|line| line.trim_start().starts_with(&format!("{note}{name}\", "))));
-        let mut stated: std::collections::BTreeMap<String, &str> = stated.iter().filter_map(|line| line.rsplit_once(':')).map(|(place, parameters)| (place.replace("::", "_"), parameters)).collect();
+        let mut stated: std::collections::BTreeMap<String, &str> = stated.iter().filter_map(|line| line.rsplit_once(':')).map(|(place, parameters)| (place.replace(PATH_SEPARATOR, "_"), parameters)).collect();
         let mut wrong = Vec::new();
         for definition in c.split("\n}\n").filter_map(|text| Some(&text[text.rfind(" STDMETHODCALLTYPE between_")? + 1..])) {
             let (head, body) = definition.split_once(" {\n").expect("a body");
             let (name, parameters) = head["STDMETHODCALLTYPE between_".len()..].split_once('(').expect("its parameters");
             let returns_nothing = c.contains(&format!("void {head} {{")) && !c.contains(&format!("void * {head} {{"));
-            let names = parameters.trim_end_matches(')').split(", ").filter(|parameter| *parameter != "void").filter_map(|parameter| parameter.rsplit([' ', '*']).next());
+            let names = parameters.trim_end_matches(')').split(NAME_LIST_SEPARATOR).filter(|parameter| *parameter != c_types::VOID).filter_map(|parameter| parameter.rsplit([' ', '*']).next());
             let call = body.lines().find(|line| line.contains("of_the_glue(This))->") || line.contains(")exports_")).expect("a call of the glue");
             let (before, after) = body.split_once(call).expect("the call");
             let mut say = |what: &str| wrong.push(format!("{name}: {what}"));
@@ -952,7 +954,7 @@ mod tests {
                     say(&format!("{parameter} is not noted before the call"));
                 }
                 let is_mere_room = noted(before, &NOTES[3..], parameter) && !noted(before, &NOTES[..3], parameter);
-                let is_written = stated.get(name).is_some_and(|stated| stated.split(", ").any(|of| of.trim().split(' ').next().is_some_and(|of| of.eq_ignore_ascii_case(parameter)) && of.split(' ').any(|word| word == "out")));
+                let is_written = stated.get(name).is_some_and(|stated| stated.split(NAME_LIST_SEPARATOR).any(|of| of.trim().split(' ').next().is_some_and(|of| of.eq_ignore_ascii_case(parameter)) && of.split(' ').any(|word| word == "out")));
                 if (is_mere_room || is_written) && !noted(after, &NOTES[..3], parameter) {
                     say(&format!("{parameter} is not noted after the call"));
                 }

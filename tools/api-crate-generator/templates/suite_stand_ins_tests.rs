@@ -4,6 +4,7 @@
 #![cfg(test)]
 
 use super::drives::{Design, answers_not_compared, answers_not_known, differences_through_both_glues, every_method_answers, NotCompared};
+use super::declared::ID_OF;
 use super::interfaces::{Interfaces, constants_of, key_of};
 use super::logged::logged_tests::RECORDED;
 use super::made_up::{CERTIFICATE, DATA, EXTRA, LOGS, MadeUp, PRIORITY, Wrong, forget, suite};
@@ -95,13 +96,13 @@ fn plain(told: &[String]) -> Vec<String> {
 
 /// Returns C's notes of an object asked for the interface `id`, which answers with `status` and `object`.
 fn asks(id: &str, status: &str, object: &str) -> [String; 4] {
-    ["in IUnknown::QueryInterface This=object 7".to_string(), format!("in IUnknown::QueryInterface riid={id}"), format!("out IUnknown::QueryInterface return={status}"), format!("out IUnknown::QueryInterface ppvObject={object}")].map(|note| format!("C {note}"))
+    [("in", "This", "object 7"), ("in", "riid", id), ("out", "return", status), ("out", "ppvObject", object)].map(|(of, name, value)| format!("C {of} {} {name}={value}", documented::ASKS))
 }
 
 /// Returns what is told of an object of Direct3D 12 for each interface, each answered but those `unanswered` and refused but those `unrefused`.
 fn answers(unanswered: &[&str], unrefused: &[&str]) -> Vec<String> {
-    let ids = ["direct3d_common", "direct3d_12"].into_iter().flat_map(constants_of).filter(|constant| constant.documented.starts_with("IID_"));
-    let of = |documented: &str, id: &str| [Some(asks(id, "0", "object 8")).filter(|_| !unanswered.contains(&documented)), Some(asks(id, "-2147467262", "null")).filter(|_| !unrefused.contains(&documented))].into_iter().flatten().flatten().collect::<Vec<_>>();
+    let ids = ["direct3d_common", "direct3d_12"].into_iter().flat_map(constants_of).filter(|constant| constant.documented.starts_with(ID_OF));
+    let of = |documented: &str, id: &str| [Some(asks(id, "0", "object 8")).filter(|_| !unanswered.contains(&documented)), Some(asks(id, documented::E_NOINTERFACE, "null")).filter(|_| !unrefused.contains(&documented))].into_iter().flatten().flatten().collect::<Vec<_>>();
     plain(&documented::answered_otherwise("direct3d_12", &ids.flat_map(|constant| of(constant.documented, &constant.noted().unwrap_or_default())).collect::<Vec<_>>()))
 }
 

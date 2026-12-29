@@ -1673,8 +1673,9 @@ mod identity_tests {
         });
     }
 
-    /// Checks the types the recorder gives each trait of an API, and what makes a swap chain's buffer: a surface by itself, a texture where Direct3D 11 is
-    /// built on it.
+    /// Checks the types the recorder gives each trait of an API, and what makes a swap chain's buffer.
+    ///
+    /// It is a surface by itself, and a texture where Direct3D 11 is built on it.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn each_kind_is_recorded_by_its_own_apis_recorder() {
@@ -1689,7 +1690,7 @@ mod identity_tests {
         };
         let graphics = "directx_graphics_infrastructure::DirectXGraphicsInfrastructure";
         let (own, extended, twelve) = (recorder("directx-graphics-infrastructure"), recorder("direct3d-11"), recorder("direct3d-12"));
-        let kinds = ["CommandAllocator", "CommandQueue", "DescriptorHeap", "Device", "Fence", "GraphicsCommandList", "PipelineState", "QueryHeap", "Resource", "RootSignature"];
+        let kinds = crate::emit::KINDS_OF_TWELVE;
         assert_eq!(std::collections::BTreeSet::from_iter(types(&twelve, "direct3d_12::Direct3D12")), kinds.map(|kind| format!("{kind} = Recorded{kind}<Self>")).into_iter().chain(["Mapped = RecordedBytes".to_string()]).collect());
         assert!(types(&own, graphics).contains(&"Buffer = RecordedSurface<Self>".to_string()) && own.contains("    fn made_buffer() -> Option<RecordedSurface<Self>> {\n        answering_bound().then(RecordedSurface::new)\n    }\n"), "{own}");
         let of_graphics = types(&extended, graphics);

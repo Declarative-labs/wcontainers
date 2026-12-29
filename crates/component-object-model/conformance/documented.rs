@@ -122,7 +122,7 @@ const BEFORE_A_VALUE: char = '=';
 /// The object a method is called on, which each call's notes start with.
 const THIS: &str = "This";
 /// What a function returns, noted before what it hands out through its pointers.
-const RETURNED: &str = "return";
+pub(crate) const RETURNED: &str = "return";
 /// The pointer C writes a structure through that a method returns: C notes that it returns that pointer.
 const RETURNED_THROUGH: &str = "retval";
 /// The one field of a descriptor's handle.
@@ -173,7 +173,7 @@ fn note_of(line: &str) -> Option<Note<'_>> {
     })
 }
 
-/// Returns `notes` with each object's address as its place among those of the others, in the order they are met: what is noted is then the same each time.
+/// Returns `notes` with each object's address as its place in the order they are met, so that what is noted is the same each time.
 pub fn by_order(notes: Vec<String>) -> Vec<String> {
     let mut met: Vec<String> = Vec::new();
     let named = |line: String| {
@@ -222,9 +222,9 @@ pub fn words_differing(noted: &[String]) -> Vec<String> {
     )
 }
 
-/// Where an entry of a table lies: the table's interface, the method's documented path, and the bytes before it (`ENTRIES` of its tests/documented/laid_out.rs).
+/// Where an entry of a table lies: the table's interface, the method's documented path, and the bytes before it.
 pub(crate) type Entry<'a> = (&'a str, &'a str, usize);
-/// How a structure is laid out: its name, its size and alignment, and where each field lies (`LAYOUTS` there).
+/// How a structure is laid out: its name, its size and alignment, and where each field lies.
 pub(crate) type Layout<'a> = (&'a str, [usize; 2], &'a [(&'a str, usize)]);
 
 /// Returns the number `text` is, in as many bits as C passes it in: 32 where they hold it, whatever its sign; none of what is no number.
@@ -296,9 +296,8 @@ impl Facts {
 
 /// Returns each thing both glues take from the generator's table that the headers have otherwise, and each they have that is of nothing here.
 ///
-/// It is of the APIs `aliases`, the last the one tested: their constants, their tables' `entries`, their functions' and fields' types and their
-/// structures' `layouts`. `noted` is what C notes of the names it is given (between_facts), and `headers` the headers' own text, whose every name is
-/// one of these.
+/// It is of the APIs `aliases`, the last the one tested. `noted` is what C notes of the names it is given (between_facts), and `headers` the
+/// headers' own text, whose every name is one of those.
 pub fn facts_differing(
     aliases: &[&str],
     entries: &[&[Entry<'_>]],
@@ -657,16 +656,16 @@ fn status_of(place: &str, answer: &str) -> Option<String> {
     Some(if is_not_ready { S_FALSE } else { S_OK }.to_string())
 }
 
-/// COM's own methods, which every object has (<https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>): the first asks for another of
-/// its interfaces, the others count its references.
-const ASKS: &str = "IUnknown::QueryInterface";
+/// COM's own methods, which every object has: the first asks for another of its interfaces, the others count its references.
+///
+/// (<https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>)
+pub(crate) const ASKS: &str = "IUnknown::QueryInterface";
 const COUNTS: &[&str] = &["IUnknown::AddRef", "IUnknown::Release"];
-/// The object an interface is asked for, the pointer it is answered through, and how many references C holds of an object.
-const ID_ASKED: &str = "riid";
+/// The pointer an interface is answered through, and how many references C holds of an object.
 const ANSWERED_THROUGH: &str = "ppvobject";
 const REFERENCES: &str = "references";
 /// The status E_NOINTERFACE (<https://learn.microsoft.com/windows/win32/com/com-error-codes-1>).
-const E_NOINTERFACE: &str = "-2147467262";
+pub(crate) const E_NOINTERFACE: &str = "-2147467262";
 
 /// Returns whether `one` is a call of COM's own methods, whose answer is held here, and tells what is wrong of it by `say`.
 ///
@@ -717,7 +716,11 @@ pub fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
         if !is_of_com(one, |part, said| found.say(one.place, part, said)) {
             others.push(one.place);
         }
-        for id in one.given.iter().filter(|read| read.key == ID_ASKED) {
+        for id in one
+            .given
+            .iter()
+            .filter(|read| read.after(Word::Id).is_some())
+        {
             answers.entry(id.value).or_default().insert(
                 one.handed_out
                     .iter()

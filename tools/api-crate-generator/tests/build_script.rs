@@ -14,6 +14,7 @@ impl Build {
     pub fn new() -> Build { Build(Vec::new()) }
     fn told(&mut self, what: &str, with: &OsStr) -> &mut Build { self.0.push(format!("{what}={}", with.display())); self }
     pub fn flag(&mut self, flag: impl AsRef<OsStr>) -> &mut Build { self.told("flag", flag.as_ref()) }
+    pub fn flags<Flag: AsRef<OsStr>>(&mut self, flags: impl IntoIterator<Item = Flag>) -> &mut Build { flags.into_iter().for_each(|flag| drop(self.flag(flag))); self }
     pub fn include(&mut self, folder: impl AsRef<Path>) -> &mut Build { self.told("include", folder.as_ref().as_os_str()) }
     pub fn file(&mut self, file: impl AsRef<Path>) -> &mut Build { self.told("file", file.as_ref().as_os_str()) }
     pub fn files<File: AsRef<Path>>(&mut self, files: impl IntoIterator<Item = File>) -> &mut Build { files.into_iter().for_each(|file| drop(self.file(file))); self }
