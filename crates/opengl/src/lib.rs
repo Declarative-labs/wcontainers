@@ -27,8 +27,6 @@ mod guest;
 mod images;
 #[cfg(mesa)]
 mod indices;
-#[cfg(all(mesa, test))]
-mod keys;
 #[cfg(mesa)]
 mod outputs;
 #[cfg(mesa)]

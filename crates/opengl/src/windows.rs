@@ -1,8 +1,6 @@
 //! Frames shown in the host's windows: each window's surface on the back end, made at its first
 //! frame, and the picture drawn over it texel for pixel.
 
-use std::collections::HashMap;
-
 use wcontainers_gpu::{
     Gpu, MAX_COLOR_TARGETS, Object, caps::FormatUse, draw::ColorAttachment, draw::LoadOp,
     draw::PassDesc, draw::StoreOp, format::Format, passes::PassTracker, resource::TextureViewDesc,
@@ -15,21 +13,25 @@ use crate::passing::Passing;
 use crate::resources::Resource;
 use crate::states::Retired;
 
-/// The host windows frames were shown in, by the handle the frontend names each with.
-pub struct Windows<B: Gpu> {
-    shown: HashMap<u64, Window<B>>,
+/// The host windows frames were shown in and that were open at the last one's making.
+pub struct Windows<B: HostWindows> {
+    shown: Vec<Window<B>>,
+    /// How many windows were ever registered, which numbers the next.
+    registered: u32,
 }
 
-impl<B: Gpu> Default for Windows<B> {
+impl<B: HostWindows> Default for Windows<B> {
     fn default() -> Self {
         Windows {
-            shown: HashMap::new(),
+            shown: Vec::new(),
+            registered: 0,
         }
     }
 }
 
 /// A host window the driver presents to.
-struct Window<B: Gpu> {
+struct Window<B: HostWindows> {
+    host: B::Window,
     surface: B::Surface,
     /// Width, height and format the surface is configured for.
     configured: Option<(u32, u32, Format)>,
@@ -42,7 +44,35 @@ fn window_format<B: Gpu>(backend: &B, format: Format) -> Option<Format> {
         .find(|f| backend.caps().formats.uses[*f as usize].contains(FormatUse::PRESENT))
 }
 
-/// One level and layer of `resource` to be shown in the window the frontend names `handle`.
+impl<B: HostWindows> Windows<B> {
+    /// Where `host` is among the windows, a surface made for it now where it has none; those the program has closed give theirs back.
+    fn at(&mut self, backend: &mut B, host: B::Window) -> Result<usize, String> {
+        if let Some(at) = self.shown.iter().position(|w| w.host == host) {
+            return Ok(at);
+        }
+        let closed = self
+            .shown
+            .extract_if(.., |w| !backend.is_open(&w.host))
+            .collect::<Vec<_>>();
+        for closed in closed {
+            backend.destroy(Object::Surface(closed.surface));
+        }
+        let id = self.registered;
+        if !backend.register(id, host.clone()) {
+            return Err("a window the back end cannot present to".into());
+        }
+        self.registered += 1;
+        let surface = backend.create_surface(id).map_err(|e| format!("{e:?}"))?;
+        self.shown.push(Window {
+            host,
+            surface,
+            configured: None,
+        });
+        Ok(self.shown.len() - 1)
+    }
+}
+
+/// One level and layer of `resource` to be shown in the window that the device context the frontend names `handle` draws into.
 pub struct Frame<'a, B: Gpu> {
     pub resource: &'a Resource<B>,
     pub level: u32,
@@ -63,7 +93,7 @@ pub fn show<B: HostWindows>(
         resource,
         level,
         layer,
-        handle: key,
+        handle,
     } = frame;
     let mut passing = Passing::new(retired);
     tracker.close(backend).map_err(|e| format!("{e:?}"))?;
@@ -73,22 +103,11 @@ pub fn show<B: HostWindows>(
         .ok_or("a frame of a format the device lacks")?;
     let shown = window_format(backend, format).ok_or("no format the window shows")?;
     let (width, height) = ((desc.width >> level).max(1), (desc.height >> level).max(1));
-    if !windows.shown.contains_key(&key) {
-        let id = windows.shown.len() as u32;
-        // The handle is the host's name of the window, never dereferenced here.
-        if !backend.add_window_of(id, std::ptr::without_provenance_mut(key as usize)) {
-            return Err("a window the back end cannot present to".into());
-        }
-        let surface = backend.create_surface(id).map_err(|e| format!("{e:?}"))?;
-        windows.shown.insert(
-            key,
-            Window {
-                surface,
-                configured: None,
-            },
-        );
-    }
-    let window = windows.shown.get_mut(&key).ok_or("the window")?;
+    // Asked at each frame: a device context may draw into another window than it did, and its number may be used again.
+    let host = backend.window_of(handle);
+    let host = host.ok_or("a frame for a device context that draws into no window")?;
+    let at = windows.at(backend, host)?;
+    let window = &mut windows.shown[at];
     if window.configured != Some((width, height, shown)) {
         backend
             .configure_surface(&window.surface, shown, width, height, false)
@@ -136,15 +155,17 @@ pub fn show<B: HostWindows>(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::CString;
     use std::sync::Arc;
 
     use wcontainers_gallium::{Gallium, GalliumContext, values};
     use wcontainers_gpu::StandaloneGpu;
     use wcontainers_gpu::error::DeviceStatus;
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+    use wcontainers_gpu_trace::{Traced, TracedConfig};
 
     use super::*;
-    use crate::driver::tests::{ADDED, context};
+    use crate::driver::tests::{HOST, Host, context};
     use crate::driver::{Driver, DriverContext};
     use crate::pipe::*;
     use crate::resources::tests::{Device, pipe_box, template_of};
@@ -236,6 +257,10 @@ mod tests {
             (1, 0, 1, 7, 0),
             (1, 2, 2, 9, 1),
             (1, 1, 0, 9, 1),
+            // A third window is none of the first two, and neither is it.
+            (0, 1, 0, 11, 2),
+            (0, 0, 1, 9, 1),
+            (0, 0, 0, 11, 2),
             // Of another width alone than the one before, and of another height.
             (0, 0, 0, 7, 0),
             (2, 0, 0, 7, 0),
@@ -250,7 +275,7 @@ mod tests {
         }
         assert_eq!(shown(&driver), want);
         // Each window once, by the number its surface is made with.
-        ADDED.with_borrow(|added| assert_eq!(*added, [(0, 7), (1, 9)]));
+        HOST.with_borrow(|host| assert_eq!(host.registered, [(0, 7), (1, 9), (2, 11)]));
         assert_eq!(driver.backend().status(), DeviceStatus::Ok);
         assert_eq!(driver.backend().violations(), [""; 0]);
     }
@@ -286,6 +311,62 @@ mod tests {
         }
     }
 
+    /// A frame goes to the window its device context draws into then: one that two device contexts draw into is one window, a device
+    /// context may come to draw into another, and the surface of one the program closed is given back when the next is made.
+    #[test]
+    fn a_frame_goes_to_the_window_drawn_into_then() {
+        let own = Format::Rgba8Unorm;
+        let caps = presenting(&[own]).backend.caps().clone();
+        let config = TracedConfig {
+            inner: RecorderConfig { caps: Some(caps) },
+            file: None,
+        };
+        let Ok(device) = <Traced<Recorder> as StandaloneGpu>::new(config) else {
+            panic!("no device");
+        };
+        let driver = Driver::new(device, CString::new("traced").expect("a name"));
+        let context = driver.context_create(0, 0).expect("a context");
+        let mut template = template_of(PIPE_TEXTURE_2D, [4, 2, 1], 1, PIPE_FORMAT_R8G8B8A8_UNORM);
+        template.bind = PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW;
+        let held = Arc::new(driver.resource_create(&template).expect("a texture"));
+        // Each frame of a number of its own, and the windows they went to.
+        let mut frames: Vec<(u32, u8)> = Vec::new();
+        let mut show = |handle, window: Option<u32>| {
+            let number = 20 * frames.len() as u8 + 9;
+            let (usage, area) = (
+                values::MapFlags(PIPE_MAP_WRITE),
+                pipe_box([0, 0, 0, 4, 2, 1]),
+            );
+            context.texture_subdata(&held, 0, usage, &area, &[number; 32], 16, 0);
+            driver.flush_frontbuffer(Some(&context), &held, 0, 0, handle, &[]);
+            frames.extend(window.map(|w| (w, number)));
+            let backend = driver.shared().backend();
+            let shown = backend.inner().shown().map(|(window, .., texels)| {
+                assert!(texels.iter().all(|t| *t == texels[0]));
+                (window, texels[0])
+            });
+            assert_eq!(shown.collect::<Vec<_>>(), frames, "device context {handle}");
+            backend.held()
+        };
+        let host = |change: fn(&mut Host)| HOST.with_borrow_mut(change);
+        let one = show(5, Some(0));
+        host(|host| _ = host.drawn_into.insert(6, 5));
+        assert_eq!(show(6, Some(0)), one, "two device contexts of one window");
+        assert_eq!(show(5, Some(0)), one);
+        host(|host| _ = host.drawn_into.insert(5, 8));
+        assert_eq!(show(5, Some(1)), one + 1, "a window more");
+        assert_eq!(show(6, Some(0)), one + 1);
+        host(|host| _ = host.closed.insert(5));
+        assert_eq!(show(6, None), one + 1, "a closed window");
+        host(|host| _ = host.drawn_into.insert(6, 9));
+        assert_eq!(show(6, Some(2)), one + 1, "another for the closed one");
+        assert_eq!(show(5, Some(1)), one + 1);
+        HOST.with_borrow(|host| assert_eq!(host.registered, [(0, 5), (1, 8), (2, 9)]));
+        let mut backend = driver.shared().backend();
+        assert_eq!(backend.status(), DeviceStatus::Ok);
+        assert_eq!(backend.inner().violations(), [""; 0]);
+    }
+
     /// A window shows each frame in the picture's format, one after another of its size.
     #[test]
     fn a_window_takes_the_format_of_each_frame() {
@@ -312,6 +393,8 @@ mod tests {
         driver.flush_frontbuffer(None, &held, 0, 0, 7, &[]);
         driver.flush_frontbuffer(Some(&context), &buffer, 0, 0, 7, &[]);
         driver.flush_frontbuffer(Some(&context), &held, 0, 0, 0, &[]);
+        HOST.with_borrow_mut(|host| _ = host.unpresentable.insert(8));
+        driver.flush_frontbuffer(Some(&context), &held, 0, 0, 8, &[]);
         assert_eq!(shown(&driver), []);
         driver.flush_frontbuffer(Some(&context), &held, 1, 1, 7, &[]);
         let texels = part(1, 1, 2);

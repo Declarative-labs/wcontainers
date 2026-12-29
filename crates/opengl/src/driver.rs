@@ -53,7 +53,7 @@ pub struct Flushed<B: Gpu> {
 type Passes<B> = Arc<Mutex<PassTracker<B>>>;
 
 /// What the screen and every context made on it share: the back end and what is given back to it.
-pub struct Shared<B: Gpu> {
+pub struct Shared<B: HostWindows> {
     backend: Mutex<B>,
     /// Objects whose holders went, given back to the back end when it is next used.
     retired: Retired<B>,
@@ -68,7 +68,7 @@ pub struct Shared<B: Gpu> {
     name: CString,
 }
 
-impl<B: Gpu> Shared<B> {
+impl<B: HostWindows> Shared<B> {
     /// The back end, for one call of the driver's. Once its device is lost the call is refused
     /// here, so that no call of any context records work for a lost device.
     pub fn backend(&self) -> MutexGuard<'_, B> {
@@ -1510,7 +1510,7 @@ mod draws;
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::ffi::c_void;
+    use std::collections::{HashMap, HashSet};
 
     use wcontainers_gpu_recording::Recorder;
 
@@ -1520,17 +1520,69 @@ pub(crate) mod tests {
         Device, bytes, copied, copied_bytes, numbered, pipe_box, texels,
     };
 
-    thread_local! {
-        /// The windows the test of this thread was asked to add, by number and handle.
-        pub(crate) static ADDED: RefCell<Vec<(u32, usize)>> = const { RefCell::new(Vec::new()) };
+    /// The windows of a host as a test has them: a device context draws into the window of its own number unless it is said to draw
+    /// into another, that of nought into none.
+    #[derive(Default)]
+    pub(crate) struct Host {
+        pub(crate) drawn_into: HashMap<u64, u64>,
+        pub(crate) closed: HashSet<u64>,
+        /// Those no back end presents to.
+        pub(crate) unpresentable: HashSet<u64>,
+        /// Those the driver registered, by the number it gave each.
+        pub(crate) registered: Vec<(u32, u64)>,
     }
 
-    /// The recorder shows a window of any handle but nought.
-    impl HostWindows for Recorder {
-        fn add_window_of(&mut self, number: u32, handle: *mut c_void) -> bool {
-            ADDED.with_borrow_mut(|added| added.push((number, handle.addr())));
-            !handle.is_null()
+    thread_local! {
+        /// The host of the test of this thread.
+        pub(crate) static HOST: RefCell<Host> = RefCell::default();
+    }
+
+    impl Host {
+        pub(crate) fn window_of(device_context: u64) -> Option<u64> {
+            let window = HOST.with_borrow(|host| {
+                let other = host.drawn_into.get(&device_context);
+                *other.unwrap_or(&device_context)
+            });
+            (window != 0 && Host::is_open(window)).then_some(window)
         }
+
+        pub(crate) fn is_open(window: u64) -> bool {
+            HOST.with_borrow(|host| !host.closed.contains(&window))
+        }
+
+        pub(crate) fn register(number: u32, window: u64) -> bool {
+            HOST.with_borrow_mut(|host| {
+                let shown = !host.unpresentable.contains(&window);
+                if shown {
+                    host.registered.push((number, window));
+                }
+                shown
+            })
+        }
+    }
+
+    /// Has a back end's windows be those of the test's [`Host`].
+    macro_rules! windows_of_the_test {
+        () => {
+            type Window = u64;
+
+            fn window_of(&self, device_context: u64) -> Option<u64> {
+                crate::driver::tests::Host::window_of(device_context)
+            }
+
+            fn is_open(&self, window: &u64) -> bool {
+                crate::driver::tests::Host::is_open(*window)
+            }
+
+            fn register(&mut self, number: u32, window: u64) -> bool {
+                crate::driver::tests::Host::register(number, window)
+            }
+        };
+    }
+    pub(crate) use windows_of_the_test;
+
+    impl HostWindows for Recorder {
+        windows_of_the_test!();
     }
 
     /// The driver over `device`'s recorder and a context of it.
@@ -1539,6 +1591,13 @@ pub(crate) mod tests {
         let driver = Driver::new(device.backend, name);
         let context = driver.context_create(0, 0).expect("a context");
         (driver, context)
+    }
+
+    impl<B: HostWindows> Driver<B> {
+        /// What the driver's contexts share, for what a test reads of it.
+        pub(crate) fn shared(&self) -> &Shared<B> {
+            &self.shared
+        }
     }
 
     impl Driver<Recorder> {

@@ -51,7 +51,8 @@ use crate::resources::Resource;
 use crate::shaders::{Drawn, Live, MadeShader, Shader, ShaderId};
 use crate::stage::{Constant, Stage, StageState, Stages as Bindings};
 use crate::states::{
-    self, Blend, COLOR_CHANNELS, DepthStencil, Elements, Raster, Retired, VERTEX_ALIGNMENT, retire,
+    self, Blend, BlendKey, COLOR_CHANNELS, DepthStencil, Elements, Raster, RasterKey, Retired,
+    VERTEX_ALIGNMENT, retire,
 };
 use crate::streams::Streams;
 use crate::views::IDENTITY;
@@ -59,6 +60,8 @@ use crate::{indices, outputs, stream};
 use wcontainers_gallium::{
     DrawIndirectInfo, DrawInfo, DrawStartCountBias, ScissorState, ViewportState,
 };
+#[cfg(test)]
+use wcontainers_gpu_conformance::keys::made as made_for;
 
 /// What a draw or dispatch reads of its context, and what it changes there.
 pub(crate) struct Context<'s, B: Gpu> {
@@ -227,9 +230,63 @@ pub(crate) struct Built<B: Gpu> {
 /// number of the host's objects.
 pub(crate) const KEPT_DELETED: usize = 64;
 
-/// A tessellated draw's stage helper by its vertex, control, evaluation and geometry programs and
-/// variants (no geometry program: zero), and whether it has a stream stage.
-type TessellatedKey = ([(ShaderId, Variant); TESSELLATED_GEOMETRY + 1], bool);
+/// A program as it is converted: its content, and what it is converted for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Conversion {
+    shader: ShaderId,
+    variant: Variant,
+}
+
+impl Conversion {
+    pub(crate) fn of(shader: &Drawn, variant: &Variant) -> Conversion {
+        Conversion {
+            shader: shader.id(),
+            variant: variant.clone(),
+        }
+    }
+}
+
+/// What a render program is found by: the program drawn first and the fragment program.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ProgramKey {
+    first: Conversion,
+    fragment: Conversion,
+}
+
+/// What a tessellated draw's stage helper is found by: its programs, and whether it has a stream stage.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TessellatedKey {
+    vertex: Conversion,
+    control: Conversion,
+    evaluation: Conversion,
+    geometry: Option<Conversion>,
+    streams: bool,
+}
+
+impl TessellatedKey {
+    /// Whether a program of content `id` is among its own.
+    fn has(&self, id: ShaderId) -> bool {
+        let own = [&self.vertex, &self.control, &self.evaluation];
+        own.into_iter()
+            .chain(&self.geometry)
+            .any(|c| c.shader == id)
+    }
+}
+
+/// What a vertex program's stage helper is found by: it, the geometry program after it, and whether it has a stream stage.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct StagedKey {
+    vertex: Conversion,
+    geometry: Option<Conversion>,
+    streams: bool,
+}
+
+/// What the programs drawing a program's points as squares are found by: it, and the location their size and `gl_PointCoord` pass at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SquaresKey {
+    program: ShaderId,
+    at: u32,
+}
 
 /// `gl_PointCoord` at a point's centre, as a point of one pixel reads it.
 const POINT_CENTRE: f32 = 0.5;
@@ -243,13 +300,6 @@ const HALF_PIXEL: f32 = 0.5;
 const COORD_T_DOWN: f32 = 1.0;
 /// The stages a draw through tessellation runs before a geometry program, in that order.
 const TESSELLATED: &[Stage] = &[Stage::Vertex, Stage::TessControl, Stage::TessEvaluation];
-
-/// Where a [`TessellatedKey`] holds the geometry program, after the tessellated stages.
-const TESSELLATED_GEOMETRY: usize = TESSELLATED.len();
-
-/// A vertex program's stage helper by it and the geometry program after it (none: zero), their
-/// variants, and whether it has a stream stage.
-type StagedKey = (ShaderId, Variant, ShaderId, Variant, bool);
 
 /// The stream output declaration of a stage helper that only counts what a draw made.
 fn counted_only() -> StreamOutput {
@@ -357,10 +407,15 @@ impl<B: Gpu> Programs<B> {
         shader: &Drawn,
         variant: &Variant,
     ) -> Result<&Built<B>, String> {
-        let key = (shader.id(), variant.clone());
+        let key = Conversion::of(shader, variant);
         let built = match self.built.entry(key) {
             Entry::Occupied(built) => built.into_mut(),
-            Entry::Vacant(slot) => slot.insert(convert(backend, shader, variant)?),
+            Entry::Vacant(slot) => {
+                let built = convert(backend, shader, variant)?;
+                #[cfg(test)]
+                made_for(slot.key());
+                slot.insert(built)
+            }
         };
         for &path in &built.slow_paths {
             backend.record_slow_path(path);
@@ -371,17 +426,15 @@ impl<B: Gpu> Programs<B> {
 
 /// The programs and blocks made so far, by what they were made from.
 pub struct Programs<B: Gpu> {
-    built: HashMap<(ShaderId, Variant), Built<B>>,
-    programs: HashMap<(ShaderId, Variant, ShaderId, Variant), B::Program>,
-    pub(crate) compute: HashMap<(ShaderId, Variant), B::Program>,
+    built: HashMap<Conversion, Built<B>>,
+    programs: HashMap<ProgramKey, B::Program>,
+    pub(crate) compute: HashMap<Conversion, B::Program>,
     /// The stage helpers of vertex programs and the geometry programs after them.
     staged: HashMap<StagedKey, Staged<B>>,
     /// The stage helpers of vertex programs and the tessellation and geometry programs after them.
     tessellated: HashMap<TessellatedKey, Staged<B>>,
-    /// The programs drawing a vertex or evaluation program's points as squares, by it and the
-    /// location their size and `gl_PointCoord` pass at; `None` for one whose every point is a
-    /// pixel.
-    squares: HashMap<(ShaderId, u32), Option<Box<Squares>>>,
+    /// The programs drawing a program's points as squares; `None` for one whose every point is a pixel.
+    squares: HashMap<SquaresKey, Option<Box<Squares>>>,
     deleted: Deleted,
 }
 
@@ -508,7 +561,12 @@ impl<B: Gpu> Programs<B> {
 
     /// Drops everything made from shader states of one content.
     fn forget(&mut self, backend: &mut B, id: ShaderId) {
-        let squares: Vec<_> = self.squares.keys().filter(|k| k.0 == id).copied().collect();
+        let squares: Vec<_> = self
+            .squares
+            .keys()
+            .filter(|k| k.program == id)
+            .copied()
+            .collect();
         for key in squares {
             let Some(squares) = self.squares.remove(&key).flatten() else {
                 continue;
@@ -520,7 +578,12 @@ impl<B: Gpu> Programs<B> {
                 }
             }
         }
-        let built: Vec<_> = self.built.keys().filter(|k| k.0 == id).cloned().collect();
+        let built: Vec<_> = self
+            .built
+            .keys()
+            .filter(|k| k.shader == id)
+            .cloned()
+            .collect();
         for key in built {
             if let Some(shader) = self.built.remove(&key).and_then(|b| b.shader) {
                 backend.destroy(Object::Shader(shader));
@@ -529,7 +592,7 @@ impl<B: Gpu> Programs<B> {
         let programs: Vec<_> = self
             .programs
             .keys()
-            .filter(|k| k.0 == id || k.2 == id)
+            .filter(|k| [&k.first, &k.fragment].iter().any(|c| c.shader == id))
             .cloned()
             .collect();
         for key in programs {
@@ -537,7 +600,12 @@ impl<B: Gpu> Programs<B> {
                 backend.destroy(Object::Program(p));
             }
         }
-        let compute: Vec<_> = self.compute.keys().filter(|k| k.0 == id).cloned().collect();
+        let compute: Vec<_> = self
+            .compute
+            .keys()
+            .filter(|k| k.shader == id)
+            .cloned()
+            .collect();
         for key in compute {
             if let Some(p) = self.compute.remove(&key) {
                 backend.destroy(Object::Program(p));
@@ -546,7 +614,12 @@ impl<B: Gpu> Programs<B> {
         let staged: Vec<_> = self
             .staged
             .keys()
-            .filter(|k| k.0 == id || k.2 == id)
+            .filter(|k| {
+                [&k.vertex]
+                    .into_iter()
+                    .chain(&k.geometry)
+                    .any(|c| c.shader == id)
+            })
             .cloned()
             .collect();
         for key in staged {
@@ -557,7 +630,7 @@ impl<B: Gpu> Programs<B> {
         let tessellated: Vec<_> = self
             .tessellated
             .keys()
-            .filter(|(k, _)| k.iter().any(|(shader, _)| *shader == id))
+            .filter(|k| k.has(id))
             .cloned()
             .collect();
         for key in tessellated {
@@ -1509,12 +1582,17 @@ fn blend_for<B: Gpu>(
     if desc.targets.iter().any(|t| t != &desc.targets[0]) {
         desc.same_for_all = false;
     }
-    let key = (blending, second_source);
+    let key = BlendKey {
+        blending,
+        second_source,
+    };
     if let Some(block) = blend.blocks.borrow().get(&key) {
         return (block.clone(), alpha_constant);
     }
     match backend.create_blend(&desc) {
         Ok(block) => {
+            #[cfg(test)]
+            made_for(&key);
             blend.blocks.borrow_mut().insert(key, block.clone());
             (block, alpha_constant)
         }
@@ -2569,7 +2647,6 @@ fn draw<B: Gpu>(
         (None, Some(tes)) => (tes, evaluation.clone(), Stage::TessEvaluation),
         (None, None) => (&vs, vertex.clone(), Stage::Vertex),
     };
-    let first_id = first_shader.id();
     let written = &programs
         .built_for(backend, first_shader, &first_variant)?
         .outputs;
@@ -2721,7 +2798,7 @@ fn draw<B: Gpu>(
             counting: true,
             ..fragment.clone()
         };
-        let first = (first_id, &first_variant);
+        let first = Conversion::of(first_shader, &first_variant);
         let made = counting_program(context.programs, backend, first, fragment_shader, counting);
         Some(made?)
     } else {
@@ -2729,10 +2806,11 @@ fn draw<B: Gpu>(
     };
     let bound = &context.bound;
     let programs = &mut *context.programs;
-    let built = [
-        &programs.built[&(first_id, first_variant.clone())],
-        &programs.built[&(fragment_shader.id(), fragment.clone())],
-    ];
+    let program_key = ProgramKey {
+        first: Conversion::of(first_shader, &first_variant),
+        fragment: Conversion::of(fragment_shader, &fragment),
+    };
+    let built = [&program_key.first, &program_key.fragment].map(|key| &programs.built[key]);
     // Flat values from the vertex OpenGL names where the host takes the other: indices rewritten
     // (the stage helper turned what it made already).
     let flat_from_other = raster.provoking != raster.host_provoking
@@ -2743,8 +2821,9 @@ fn draw<B: Gpu>(
         host: raster.host_provoking,
     });
     let fragment_second_source = fragment.second_source.is_some();
-    let program_key = (first_id, first_variant, fragment_shader.id(), fragment);
     if let Entry::Vacant(slot) = programs.programs.entry(program_key.clone()) {
+        #[cfg(test)]
+        made_for(slot.key());
         slot.insert(
             backend
                 .create_program(&Program::Render {
@@ -3132,12 +3211,15 @@ fn passthrough_helper_size<B: Gpu>(built: &Built<B>) -> Result<u32, String> {
 fn counting_program<B: Gpu>(
     programs: &mut Programs<B>,
     backend: &mut B,
-    (first_id, first_variant): (ShaderId, &Variant),
+    first: Conversion,
     fragment: &Drawn,
     counting: Variant,
 ) -> Result<B::Program, String> {
     programs.built_for(backend, fragment, &counting)?;
-    let key = (first_id, first_variant.clone(), fragment.id(), counting);
+    let key = ProgramKey {
+        first,
+        fragment: Conversion::of(fragment, &counting),
+    };
     if let Some(program) = programs.programs.get(&key) {
         return Ok(program.clone());
     }
@@ -3147,14 +3229,16 @@ fn counting_program<B: Gpu>(
             .clone()
             .ok_or("a counted program without its shader")
     };
-    let vertex = shader(&programs.built[&(first_id, first_variant.clone())])?;
-    let counting = shader(&programs.built[&(fragment.id(), key.3.clone())])?;
+    let vertex = shader(&programs.built[&key.first])?;
+    let counting = shader(&programs.built[&key.fragment])?;
     let program = backend
         .create_program(&Program::Render {
             vertex: &vertex,
             fragment: Some(&counting),
         })
         .map_err(|e| format!("a counting program: {e:?}"))?;
+    #[cfg(test)]
+    made_for(&key);
     programs.programs.insert(key, program.clone());
     Ok(program)
 }
@@ -3365,9 +3449,15 @@ fn squares_for<B: Gpu>(
 ) -> Result<Option<(Drawn, Drawn, u32)>, String> {
     // After every generic location either program uses.
     let at = vs.prepared.generic_end.max(fs.prepared.generic_end);
-    let made = match programs.squares.entry((vs.prepared.key, at)) {
+    let key = SquaresKey {
+        program: vs.prepared.key,
+        at,
+    };
+    let made = match programs.squares.entry(key) {
         Entry::Occupied(made) => made.into_mut(),
         Entry::Vacant(slot) => {
+            #[cfg(test)]
+            made_for(&key);
             let largest = crate::caps::largest_point_size(backend.caps());
             let made = vs.prepared.points_as_squares(at, largest);
             slot.insert(squares_made(made.map_err(|e| e.to_string())?, vs.stage)?)
@@ -3472,9 +3562,15 @@ fn geometry_squares_for<B: Gpu>(
 ) -> Result<Option<(Drawn, u32, u32)>, String> {
     let at = gs.prepared.generic_end.max(fs.prepared.generic_end);
     let block = crate::caps::uniform_blocks(backend.caps());
-    let made = match programs.squares.entry((gs.prepared.key, at)) {
+    let key = SquaresKey {
+        program: gs.prepared.key,
+        at,
+    };
+    let made = match programs.squares.entry(key) {
         Entry::Occupied(made) => made.into_mut(),
         Entry::Vacant(slot) => {
+            #[cfg(test)]
+            made_for(&key);
             let largest = crate::caps::largest_point_size(backend.caps());
             let made = gs.prepared.geometry_points_as_squares(at, largest, block);
             slot.insert(squares_made(made.map_err(|e| e.to_string())?, gs.stage)?)
@@ -3606,13 +3702,13 @@ fn run_stages<B: Gpu>(
     }
     let programs = &mut *context.programs;
     programs.built_for(backend, vs, &variant)?;
-    let vertex_key = (vs.id(), variant);
-    let geometry_key = geometry.map(|(gs, v)| (gs.id(), v.clone()));
-    let built_vertex = &programs.built[&vertex_key];
-    let built_geometry = match &geometry_key {
-        Some(key) => Some(&programs.built[key]),
-        None => None,
+    let key = StagedKey {
+        vertex: Conversion::of(vs, &variant),
+        geometry: geometry.map(|(gs, v)| Conversion::of(gs, v)),
+        streams: declared.is_some(),
     };
+    let built_vertex = &programs.built[&key.vertex];
+    let built_geometry = key.geometry.as_ref().map(|key| &programs.built[key]);
     if built_geometry.is_some_and(|g| g.helper_size != 0) {
         return refused(format_args!(
             "helper constants in a geometry program (not built)"
@@ -3640,14 +3736,6 @@ fn run_stages<B: Gpu>(
         )?,
         None => [const { None }; MAX_BINDING_SETS],
     };
-    let (geometry_id, geometry_variant) = geometry_key.unwrap_or_default();
-    let key = (
-        vertex_key.0,
-        vertex_key.1.clone(),
-        geometry_id,
-        geometry_variant,
-        declared.is_some(),
-    );
     if !programs.staged.contains_key(&key) {
         let vertex_forms = built_vertex
             .converted
@@ -3664,6 +3752,8 @@ fn run_stages<B: Gpu>(
         let stages = Stages::new(backend, vertex_forms, geometry_forms, declared.as_ref())
             .map_err(|e| format!("the stage helper: {e:?}"))?;
         let desc = stages.vertex_layout();
+        #[cfg(test)]
+        made_for(&key);
         programs
             .staged
             .insert(key.clone(), Staged::new(backend, stages, desc)?);
@@ -3807,20 +3897,16 @@ fn run_tessellated<B: Gpu>(
         ..evaluation.clone()
     };
     programs.built_for(backend, tes, &computed)?;
-    let id = |shader: &Drawn| shader.id();
-    let geometry_key = geometry.map_or_else(Default::default, |(gs, v)| (id(gs), v.clone()));
-    let key = (
-        [
-            (id(vs), variant),
-            (id(tcs), control),
-            (id(tes), computed),
-            geometry_key,
-        ],
-        declared.is_some(),
-    );
+    let key = TessellatedKey {
+        vertex: Conversion::of(vs, &variant),
+        control: Conversion::of(tcs, &control),
+        evaluation: Conversion::of(tes, &computed),
+        geometry: geometry.map(|(gs, v)| Conversion::of(gs, v)),
+        streams: declared.is_some(),
+    };
     let [built_vertex, built_control, built_evaluation] =
-        [&key.0[0], &key.0[1], &key.0[2]].map(|k| &programs.built[k]);
-    let built_geometry = geometry.map(|_| &programs.built[&key.0[TESSELLATED_GEOMETRY]]);
+        [&key.vertex, &key.control, &key.evaluation].map(|k| &programs.built[k]);
+    let built_geometry = key.geometry.as_ref().map(|key| &programs.built[key]);
     if built_control.helper_size != 0 || built_geometry.is_some_and(|g| g.helper_size != 0) {
         return refused(format_args!(
             "helper constants in a control or geometry program (not built)"
@@ -3889,6 +3975,8 @@ fn run_tessellated<B: Gpu>(
             streams: [None; MAX_VERTEX_STREAMS],
             attributes: [None; MAX_VERTEX_STREAMS],
         });
+        #[cfg(test)]
+        made_for(&key);
         programs
             .tessellated
             .insert(key.clone(), Staged::new(backend, stages, Some(desc))?);
@@ -4123,13 +4211,18 @@ fn masked_blocks<B: Gpu>(
     squared: bool,
 ) -> Result<RasterBlocks<B::Raster>, String> {
     let mut made = |culled: Option<CullMode>, desc: RasterDesc| -> Result<B::Raster, String> {
-        let key = (desc.sample_mask, culled);
+        let key = RasterKey {
+            sample_mask: desc.sample_mask,
+            culled,
+        };
         if let Some(block) = raster.others.borrow().get(&key) {
             return Ok(block.clone());
         }
         let block = backend
             .create_raster(&desc)
             .map_err(|e| format!("a rasterizer state: {e:?}"))?;
+        #[cfg(test)]
+        made_for(&key);
         raster.others.borrow_mut().insert(key, block.clone());
         Ok(block)
     };
@@ -4834,10 +4927,12 @@ fn widen(indices: &[u8], restart: bool) -> Vec<u8> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{
-        Deleted, Framebuffer, KEPT_DELETED, NearestSampler, PIPE_MAX_SHADER_IMAGES,
-        PositionTransform, Programs, ShaderId, Variant, early_tests_matter, elements,
+        BlendKey, Conversion, Deleted, Framebuffer, KEPT_DELETED, NearestSampler,
+        PIPE_MAX_SHADER_IMAGES, PositionTransform, ProgramKey, Programs, RasterKey, ShaderId,
+        SquaresKey, StagedKey, TessellatedKey, Variant, early_tests_matter, elements,
         second_source_alpha, slots_of, uniform_sizes, unit_of, viewport, written_storage,
     };
+    use crate::states::LayoutKey;
     use std::collections::HashMap;
     use wcontainers_gallium::{ViewportState, values::ViewportSwizzle};
     use wcontainers_gpu::caps::Features;
@@ -4846,62 +4941,33 @@ pub(crate) mod tests {
         BlendComponent, BlendDesc, BlendFactor, BlendOp, ColorWrites, RenderTargetBlend,
     };
     use wcontainers_gpu::{Gpu, MAX_COLOR_TARGETS, StandaloneGpu};
+    use wcontainers_gpu_conformance::apart_by_field;
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 
-    crate::keys::apart_by_field! {
-        Variant as fields_apart, FIELDS: transform unclipped swizzles interpolation pulled streamed targets nearest border lod_bias
-            second_source packed points_in tessellator samples image_formats texture_layers named_layer point_coord unwritten counting
-    }
-    crate::keys::apart_by_field! {
-        PositionTransform as transforms_apart, TRANSFORM_FIELDS: flip_y half_z reverse_z
-    }
-    crate::keys::apart_by_field! {
-        NearestSampler as samplers_apart, SAMPLER_FIELDS: unit wrap mipmapped min_lod max_lod border
-    }
+    /// The driver, which names the parts of its keys.
+    pub(crate) struct Own;
 
-    impl Variant {
-        /// Every input of a variant by name: its fields, those of its transform, and those of a sampler of integers it has at a unit.
-        pub(crate) fn inputs() -> Vec<String> {
-            let transforms = TRANSFORM_FIELDS.iter().map(|f| format!("transform.{f}"));
-            let of_units = SAMPLER_FIELDS.iter().filter(|f| **f != "unit");
-            let samplers = of_units.map(|f| format!("nearest.{f}"));
-            let own = FIELDS.iter().filter(|f| **f != "transform");
-            own.map(|f| f.to_string())
-                .chain(transforms)
-                .chain(samplers)
-                .collect()
-        }
-
-        /// The inputs two variants differ in: samplers at other units are apart as `nearest` itself.
-        pub(crate) fn apart(&self, other: &Variant) -> Vec<String> {
-            let mut apart = Vec::new();
-            for field in fields_apart(self, other) {
-                let same_units = |one: &Variant, other: &Variant| {
-                    let of = |v: &Variant| v.nearest.iter().map(|s| s.unit).collect::<Vec<_>>();
-                    of(one) == of(other)
-                };
-                match field {
-                    "transform" => {
-                        let within = transforms_apart(&self.transform, &other.transform);
-                        apart.extend(within.iter().map(|f| format!("transform.{f}")));
-                    }
-                    "nearest" if same_units(self, other) => {
-                        for (one, other) in self.nearest.iter().zip(&other.nearest) {
-                            let within = samplers_apart(one, other);
-                            apart.extend(within.iter().map(|f| format!("nearest.{f}")));
-                        }
-                    }
-                    _ => apart.push(field.into()),
-                }
-            }
-            apart
-        }
+    apart_by_field! {
+        [Own] Variant: unclipped swizzles interpolation pulled streamed targets border lod_bias second_source packed points_in tessellator samples
+            image_formats texture_layers named_layer point_coord unwritten counting; transform nearest
     }
+    apart_by_field! { [Own] PositionTransform: flip_y half_z reverse_z; }
+    apart_by_field! { [Own] NearestSampler: unit wrap mipmapped min_lod max_lod border; }
+    // What each program is converted for is told apart by the tests of `Variant` itself (driver/draws/kept.rs).
+    apart_by_field! { [Own] Conversion: shader variant; }
+    apart_by_field! { [Own] ProgramKey: ; first fragment }
+    apart_by_field! { [Own] StagedKey: streams; vertex geometry }
+    apart_by_field! { [Own] TessellatedKey: streams; vertex control evaluation geometry }
+    apart_by_field! { [Own] SquaresKey: program at; }
+    apart_by_field! { [Own] BlendKey: blending second_source; }
+    apart_by_field! { [Own] RasterKey: sample_mask culled; }
+    apart_by_field! { [Own] LayoutKey: pulled; }
 
     impl<B: Gpu> Programs<B> {
         /// The variants each program was converted for so far.
         pub(crate) fn variants(&self) -> Vec<(ShaderId, Variant)> {
-            self.built.keys().cloned().collect()
+            let made = self.built.keys();
+            made.map(|key| (key.shader, key.variant.clone())).collect()
         }
 
         /// Numbers the blocks of storage of every program made so far as st/mesa does, after the
@@ -4921,9 +4987,9 @@ pub(crate) mod tests {
         /// The keys of the modules each program made so far runs in the stage helper, by the program
         /// they are of.
         pub(crate) fn staged_keys(&self) -> Vec<(ShaderId, Vec<[u8; 32]>)> {
-            let of = |((id, _), built): (&(ShaderId, _), &super::Built<B>)| {
+            let of = |(key, built): (&super::Conversion, &super::Built<B>)| {
                 let modules = built.converted.as_ref()?.modules.iter();
-                Some((*id, modules.map(|m| m.key).collect()))
+                Some((key.shader, modules.map(|m| m.key).collect()))
             };
             self.built.iter().filter_map(of).collect()
         }
@@ -5369,6 +5435,48 @@ pub(crate) mod tests {
             assert_eq!(unit_of(&bindings, sampler, slot), unit, "slot {slot}");
         }
         assert_eq!(unit_of(&bindings, texture, 0), Some(1));
+    }
+
+    /// What a variant asks for the units a stage binds is asked of the program by the slots it has them at, of each element of a list at
+    /// its own, whichever order they come in; what a rewrite added is none of the stage's.
+    #[test]
+    fn what_a_variant_asks_of_units_is_asked_of_their_slots() {
+        use wcontainers_gpu::format::Format;
+        let of = |kind, register, slot, count| ReflectedBinding {
+            kind,
+            space: 0,
+            register,
+            count,
+            set: 0,
+            binding: super::SLOT_KINDS[kind as usize].first_binding + slot,
+            added: None,
+            stride: 0,
+        };
+        let bindings = [
+            of(SlotKind::Sampler, 3, 0, 1),
+            of(SlotKind::Sampler, 5, 1, 3),
+            of(SlotKind::Texture, 2, 0, 2),
+            of(SlotKind::Texture, 6, 2, 1),
+            of(SlotKind::Storage, 1, 0, 3),
+            of(SlotKind::Storage, 7, 3, 1),
+            ReflectedBinding {
+                added: Some(AddedBinding::PulledStream(0)),
+                ..of(SlotKind::Storage, 9, 4, 1)
+            },
+        ];
+        let (one, other, last) = (Format::Rgba8Unorm, Format::R32Float, Format::R32Uint);
+        let variant = Variant {
+            border: 1 << 3 | 1 << 7 | 1 << 2,
+            lod_bias: 1 << 5 | 1 << 6,
+            image_formats: vec![(1, one), (3, other), (7, last), (9, one)],
+            texture_layers: vec![(2, 4), (3, 5), (6, 7), (5, 9)],
+            ..Variant::default()
+        };
+        let asked = variant.rewrites(&bindings).expect("slots of a variant's");
+        assert_eq!(asked.border_in_shader, 1 << 0 | 1 << 3);
+        assert_eq!(asked.lod_bias, 1 << 1 | 1 << 2);
+        assert_eq!(asked.storage_formats, [(0, one), (2, other), (3, last)]);
+        assert_eq!(asked.texture_layers, [(0, 4), (1, 5), (2, 7)]);
     }
 
     /// An array of textures, of samplers or of images is a binding an element, at places and units one after another; blocks,

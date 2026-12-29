@@ -42,7 +42,7 @@ use windows::Win32::System::Threading::{
     GetExitCodeProcess, GetStartupInfoW, INFINITE, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION,
     ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOW, WaitForSingleObject,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GWLP_HINSTANCE, GetWindowLongPtrW};
+use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 use windows::core::{PCWSTR, PWSTR};
 
 /// The interactive window station, whose desktops a run's desktop is one of.
@@ -70,17 +70,23 @@ impl StandaloneWin32 for WindowsWin32 {
     }
 }
 
-/// A window by its handle, which the program that drew into it through a device context keeps open.
+/// A window by its handle. Its program may close it at any time and nothing can keep it from that, so Windows is asked for the window
+/// each time its handle is.
+#[derive(Clone, PartialEq)]
 pub struct ProgramWindow(Win32WindowHandle);
 
 impl HasWindowHandle for ProgramWindow {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        #[expect(
-            unsafe_code,
-            reason = "the handle taken as one of a window that is open"
-        )]
-        // SAFETY: Windows named the window of a device context of the program's, which keeps its window open while it
-        // draws into it.
+        let window = HWND(self.0.hwnd.get() as *mut c_void);
+        #[expect(unsafe_code, reason = "the call that asks whether a window is open")]
+        // SAFETY: the handle is a number Windows looks up, of a window or of none.
+        let open = unsafe { IsWindow(Some(window)) };
+        if !open.as_bool() {
+            return Err(HandleError::Unavailable);
+        }
+        #[expect(unsafe_code, reason = "the handle taken as one of a window")]
+        // SAFETY: what must hold is that the pointers within are valid, and it holds none: a window's handle is a number Windows
+        // looks up at each call, and refuses once its window is gone.
         Ok(unsafe { WindowHandle::borrow_raw(self.0.into()) })
     }
 }
@@ -324,12 +330,8 @@ impl Win32 for WindowsWin32 {
         )]
         // SAFETY: a handle Windows checks; one that names no device context gives no window.
         let window = unsafe { WindowFromDC(HDC(device_context as *mut c_void)) };
-        let mut handle = Win32WindowHandle::new(NonZeroIsize::new(window.0 as isize)?);
-        #[expect(unsafe_code, reason = "the read of a field of the program's window")]
-        // SAFETY: a window handle Windows gave, which it checks.
-        let module = unsafe { GetWindowLongPtrW(window, GWLP_HINSTANCE) };
-        handle.hinstance = NonZeroIsize::new(module);
-        Some(ProgramWindow(handle))
+        let handle = NonZeroIsize::new(window.0 as isize)?;
+        Some(ProgramWindow(Win32WindowHandle::new(handle)))
     }
 }
 

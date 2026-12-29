@@ -8,10 +8,12 @@ use super::stages::{PLAIN, plain_sampler, view_of};
 use super::streamed::{Streams, bind as stream_into, numbers, streaming, target, value};
 use super::*;
 use crate::draw::Variant;
+use crate::draw::tests::Own;
 use std::collections::BTreeSet;
 use values::MesaPrim as P;
 use values::MesaShaderStage as S;
 use values::QueryType as Q;
+use wcontainers_gpu_conformance::keys::Apart;
 
 /// An input of a program's key: the stage of the program and the field.
 type Input = (Stage, &'static str);
@@ -38,7 +40,8 @@ inputs_told_apart! {
         "nearest.max_lod" of Vertex TessControl TessEvaluation Geometry Fragment Compute,
         "nearest.border" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
     a_picture_is_read_beside_one_of_integers:
-        "nearest" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
+        "nearest" of Vertex TessControl TessEvaluation Geometry Fragment Compute,
+        "nearest.unit" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
     an_image_is_written_in_the_format_bound_then:
         "image_formats" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
     a_picture_lies_as_the_viewport_set_then_says:
@@ -162,7 +165,7 @@ fn never(stage: Stage) -> &'static [&'static str] {
 /// added to a key without a test is missing here, and one taken away is one too many.
 #[test]
 fn each_input_of_a_programs_key_has_its_test() {
-    let every = Variant::inputs();
+    let every = <Variant as Apart<Own>>::parts();
     let all = Stage::ALL.map(|stage| every.iter().map(move |f| (stage as usize, f.as_str())));
     let all: BTreeSet<_> = all.into_iter().flatten().collect();
     let told = TOLD.iter().flat_map(|(_, inputs)| inputs.iter());
@@ -206,14 +209,16 @@ impl<'g, B: HostWindows> Uses<'g, B> {
                 continue;
             };
             // What is never changed is what it is by default, but for what the device or the program itself says.
-            let set = variant.apart(&Variant::default());
-            let says = ["named_layer", "nearest"];
-            let of_none = |f: &&str| set.iter().any(|s| s == f) && !says.contains(f);
+            let set = Apart::<Own>::apart(variant, &Variant::default());
+            let says = |f: &str| f == "named_layer" || f.starts_with("nearest");
+            let of_none = |f: &&str| set.contains(*f) && !says(f);
             let changed: Vec<_> = never(stage).iter().copied().filter(of_none).collect();
             assert_eq!(changed, [""; 0], "{stage:?}");
             for (_, other) in self.made.iter().chain(&new).filter(|(of, _)| of == id) {
-                if let [one] = &variant.apart(other)[..] {
-                    self.told.insert((stage as usize, one.clone()));
+                let apart = Apart::<Own>::apart(variant, other);
+                if apart.len() == 1 {
+                    let one = apart.into_iter().map(|part| (stage as usize, part));
+                    self.told.extend(one);
                 }
             }
         }
@@ -521,7 +526,7 @@ fn fifths<B: HostWindows>(gl: &Gl<B>, format: u32) -> Held<B> {
 }
 
 /// A program drawn again reads the channels of the view bound then in the order that view gives them.
-fn channels_are_those_of_the_view_bound_then<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn channels_are_those_of_the_view_bound_then<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let one = fifths(gl, format);
     let edge = sampler(gl, |_| {});
@@ -589,7 +594,7 @@ fn a_border_is_that_of_the_sampler_bound_then<B: HostWindows>(gl: &Gl<B>) {
 }
 
 /// A program drawn again reads the level the bias of the sampler bound then moves it to.
-fn a_bias_is_that_of_the_sampler_bound_then<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_bias_is_that_of_the_sampler_bound_then<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let two = gl.texture(PIPE_TEXTURE_2D, format, [2, 2, 1], 2, 0);
     let texels = [[51u8, 102, 153, 204], [10, 20, 30, 40]];
@@ -670,7 +675,7 @@ fn integers_are_taken_as_the_sampler_bound_then_says<B: HostWindows>(gl: &Gl<B>)
 }
 
 /// A program of two pictures reads the one of its own kind, whichever unit holds one of integers beside it, whose texel OpenGL leaves
-/// open.
+/// open, and both where neither does.
 fn a_picture_is_read_beside_one_of_integers<B: HostWindows>(gl: &Gl<B>) {
     let texel = [40u8, 80, 120, 160];
     let [own, other] = [PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_UINT].map(|format| {
@@ -696,8 +701,10 @@ fn a_picture_is_read_beside_one_of_integers<B: HostWindows>(gl: &Gl<B>) {
     let mut uses = Uses::of(gl);
     for &(stage, chains) in &ONE_EACH {
         let slot = named(stage);
+        // Unit 2 names neither: both are the program's own.
+        let is_own = |at: usize, unit: usize| unit == 2 || at == unit;
         let bind = |unit: usize| {
-            let views = [0, 1].map(|at| Some(if at == unit { &own } else { &other }));
+            let views = [0, 1].map(|at| Some(if is_own(at, unit) { &own } else { &other }));
             gl.context
                 .bind_sampler_states(slot, 0, &[Some(&sampler), Some(&sampler)]);
             gl.context.set_sampler_views(slot, 0, 2, 0, Some(&views));
@@ -708,22 +715,27 @@ fn a_picture_is_read_beside_one_of_integers<B: HostWindows>(gl: &Gl<B>) {
             gl.context
                 .set_shader_images(slot, 0, 1, 0, Some(&[picture]));
             computing(gl, declared, values, 0);
-            for unit in [0, 1, 0] {
+            for unit in [0, 1, 0, 2] {
                 bind(unit);
                 dispatched(gl);
                 uses.note();
                 let got = gl.texels(&told, 0, 0, 4);
-                assert_eq!(got[4 * unit..][..4], texel, "{stage:?}, {unit}");
+                for at in (0..2).filter(|at| is_own(*at, unit)) {
+                    assert_eq!(got[4 * at..][..4], texel, "{stage:?}, {unit}: {at}");
+                }
             }
             gl.context.set_shader_images(slot, 0, 0, 1, None);
         }
         for &chain in chains {
             giving(gl, chain, stage, declared, values);
-            for unit in [0, 1, 0] {
+            for unit in [0, 1, 0, 2] {
                 bind(unit);
                 let got = given(gl, chain, &targets);
                 uses.note();
-                assert_eq!(got[unit], texel, "{stage:?} through {chain:?}, {unit}");
+                for at in (0..2).filter(|at| is_own(*at, unit)) {
+                    let what = format!("{stage:?} through {chain:?}, {unit}: {at}");
+                    assert_eq!(got[at], texel, "{what}");
+                }
             }
         }
         gl.context.set_sampler_views(slot, 0, 0, 2, None);
@@ -733,7 +745,7 @@ fn a_picture_is_read_beside_one_of_integers<B: HostWindows>(gl: &Gl<B>) {
 }
 
 /// A program that names no format of an image writes each in the format bound then.
-fn an_image_is_written_in_the_format_bound_then<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn an_image_is_written_in_the_format_bound_then<B: HostWindows>(gl: &Gl<B>) {
     let targets = [gl.target(), gl.target()];
     gl.framebuffer(&[&targets[0], &targets[1]], None);
     let declared = "layout(binding = 0) writeonly uniform image2D p0;
@@ -1346,7 +1358,7 @@ void main() { first = vec4(0.5, 1.0, 2.0, 3.0); second = vec4(4.0, 5.0, 6.0, 7.0
 
 /// Draws of one state and program under constants of one colour and unlike alphas are each weighed by their own (OpenGL 4.6,
 /// 17.3.6.1).
-fn a_blend_weighs_by_the_constant_set_then<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_blend_weighs_by_the_constant_set_then<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     super::settings::over(
@@ -1512,7 +1524,7 @@ void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 -
 
 /// A fragment program is told the place in the point it is drawn for, wherever the program before passes that, and the middle
 /// where the point is one pixel.
-fn a_program_is_told_the_place_in_the_point_drawn_then<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_program_is_told_the_place_in_the_point_drawn_then<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);
@@ -1667,7 +1679,7 @@ void main() { if (pixel.x < 1.0) discard; colour = vec4(1.0); }",
 /// A control program is told the points of the patches set then, and an evaluation program finds the values of a patch and of its
 /// points where the control program bound then puts them, however many points that makes, and is told how many where no control program
 /// was linked with it.
-fn a_patch_is_of_the_points_set_then<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_patch_is_of_the_points_set_then<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);

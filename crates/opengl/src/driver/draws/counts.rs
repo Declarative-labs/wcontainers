@@ -259,7 +259,7 @@ void main() { if (pixel.x < 1.0) discard; colour = vec4(1.0); }",
 
 /// A fan and a loop are drawn, and counted while they are, by vertices and by indices of each width, once an instance; a loop
 /// draws the line back to its first vertex. (Which line has a corner's pixel, if any, is the device's to say.)
-fn a_fan_or_a_loop_is_counted_as_it_is_drawn<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_fan_or_a_loop_is_counted_as_it_is_drawn<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     // Vertex 1 on goes round the picture's middle or its pixels' outer ones, a row further up each instance.

@@ -4698,6 +4698,7 @@ dependencies = [
  "serde_json",
  "wcontainers-gallium",
  "wcontainers-gpu",
+ "wcontainers-gpu-conformance",
  "wcontainers-gpu-recording",
  "wcontainers-gpu-trace",
  "wcontainers-gpu-webgpu",

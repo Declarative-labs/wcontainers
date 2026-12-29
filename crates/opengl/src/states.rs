@@ -38,13 +38,36 @@ pub fn retire<B: Gpu>(retired: &Retired<B>, object: Object<B>) {
     crate::screen::whole(retired).push(object);
 }
 
+/// What a blend state's block is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BlendKey {
+    /// The targets that blend, a bit each.
+    pub blending: u8,
+    /// The program gives the constant's alpha as its second source.
+    pub second_source: bool,
+}
+
+/// What a rasterizer state's other block is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RasterKey {
+    pub sample_mask: u32,
+    /// What is culled, none for points drawn as squares.
+    pub culled: Option<CullMode>,
+}
+
+/// What a layout of vertex elements is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LayoutKey {
+    /// The inputs fetched in the program, a bit a location.
+    pub pulled: u32,
+}
+
 /// A blend state: the interface's block for targets that blend, built per framebuffer at the draw
 /// (blending does not apply to integer targets, which WebGPU refuses to blend).
 pub struct Blend<B: Gpu> {
     pub desc: BlendDesc,
-    /// The back end's blocks of it so far, by the targets that blend, a bit each, and whether the program gives the constant's alpha as
-    /// its second source.
-    pub blocks: RefCell<HashMap<(u8, bool), B::Blend>>,
+    /// The back end's blocks of it so far.
+    pub blocks: RefCell<HashMap<BlendKey, B::Blend>>,
     pub retired: Retired<B>,
 }
 
@@ -88,8 +111,8 @@ pub struct Raster<B: Gpu> {
     /// Where nothing is culled and the back end has one stencil reference and mask per draw: the
     /// block drawing front faces only, then back faces only, for a draw split by face.
     pub faces: Option<[B::Raster; 2]>,
-    /// The blocks of other sample masks and of points drawn as squares so far, by the mask and by what is culled, none for the squares.
-    pub others: RefCell<HashMap<(u32, Option<CullMode>), B::Raster>>,
+    /// The blocks of other sample masks and of points drawn as squares so far.
+    pub others: RefCell<HashMap<RasterKey, B::Raster>>,
     /// Both faces culled: triangles draw nothing.
     pub cull_both: bool,
     /// Nothing is rasterized (stream output alone).
@@ -150,9 +173,8 @@ pub struct Elements<B: Gpu> {
     /// and why: a layout the back end cannot read (`VertexPulledInShader`) or an instance step it
     /// lacks (`InstanceRateInShader`).
     pub pulled: Vec<(u32, SlowPath)>,
-    /// The back end's layouts of the inputs it reads, by the inputs fetched in the program (a bit
-    /// a location).
-    pub blocks: RefCell<HashMap<u32, B::VertexLayout>>,
+    /// The back end's layouts of the inputs it reads.
+    pub blocks: RefCell<HashMap<LayoutKey, B::VertexLayout>>,
     /// The inputs of packed formats the interface lacks, by location, read as one word each and
     /// unpacked in the program (`VertexFormatConverted`).
     pub packed: Vec<(u32, Packed)>,
@@ -197,7 +219,8 @@ impl<B: Gpu> Elements<B> {
     /// The back end's layout of the inputs not in `pulled` (a bit a location), made at its first
     /// use.
     pub fn block(&self, backend: &mut B, pulled: u32) -> Result<B::VertexLayout, String> {
-        if let Some(block) = self.blocks.borrow().get(&pulled) {
+        let key = LayoutKey { pulled };
+        if let Some(block) = self.blocks.borrow().get(&key) {
             return Ok(block.clone());
         }
         let mut desc = self.desc;
@@ -219,7 +242,9 @@ impl<B: Gpu> Elements<B> {
         let block = backend
             .create_vertex_layout(&desc)
             .map_err(|e| format!("a vertex layout: {e:?}"))?;
-        self.blocks.borrow_mut().insert(pulled, block.clone());
+        #[cfg(test)]
+        wcontainers_gpu_conformance::keys::made(&key);
+        self.blocks.borrow_mut().insert(key, block.clone());
         Ok(block)
     }
 }

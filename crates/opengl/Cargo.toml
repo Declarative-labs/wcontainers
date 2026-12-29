@@ -49,6 +49,8 @@ wcontainers-win32 = { path = "../win32" }
 wcontainers-win32-windows = { path = "../win32/implementation/windows" }
 
 [dev-dependencies]
+# Tells the keys apart that things are found by.
+wcontainers-gpu-conformance = { path = "../gpu/conformance" }
 wcontainers-gpu-recording = { path = "../gpu/implementation/recording" }
 # Counts the objects a context makes and gives back.
 wcontainers-gpu-trace = { path = "../gpu/implementation/trace" }

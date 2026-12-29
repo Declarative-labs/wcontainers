@@ -57,7 +57,7 @@ pub(super) fn decomposed(mode: P, n: usize) -> Vec<Vec<usize>> {
 /// Every primitive of OpenGL reaches a geometry program with its own vertices, in their order, and its own number, called by
 /// vertices from the first named, by indices of each width in a buffer or in the program's memory with a base, and cut in two
 /// at the index the call names, the largest or another; the second of two instances starts its numbers again.
-fn a_geometry_program_is_given_each_primitives_vertices<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_geometry_program_is_given_each_primitives_vertices<B: HostWindows>(gl: &Gl<B>) {
     let targets = [gl.target(), gl.target()];
     gl.framebuffer(&[&targets[0], &targets[1]], None);
     gl.vertices(&[], &[]);

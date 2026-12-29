@@ -287,6 +287,55 @@ mod tests {
         block.iter().flat_map(of).collect()
     }
 
+    /// Distances none of which is enabled are returned no more, wherever they are among the values; each other value is still the one
+    /// returned under its name.
+    #[test]
+    fn distances_that_clip_nothing_go_from_among_the_others() {
+        let values = [
+            ("far", "@builtin(clip_distances) far: array<f32, 2>"),
+            ("place", "@builtin(position) place: vec4<f32>"),
+            ("last", "@location(0) last: f32"),
+        ];
+        for turned in 0..values.len() {
+            let mut values = values;
+            values.rotate_left(turned);
+            let source = format!(
+                "enable clip_distances;
+struct Out {{ {} }}
+@vertex fn main() -> Out {{ var own: Out; return own; }}",
+                values.map(|(_, declared)| declared).join(", ")
+            );
+            let mut module = naga::front::wgsl::parse_str(&source).expect("a program");
+            unclipped(&mut module, 0b11);
+            let function = &module.entry_points[0].function;
+            let result = function.result.as_ref().expect("a result").ty;
+            let TypeInner::Struct { members, .. } = &module.types[result].inner else {
+                panic!("{:?}", module.types[result]);
+            };
+            let names: Vec<_> = members.iter().filter_map(|m| m.name.as_deref()).collect();
+            let others = || (0u32..).zip(values).filter(|(_, (name, _))| *name != "far");
+            assert_eq!(
+                names,
+                others().map(|(_, (name, _))| name).collect::<Vec<_>>()
+            );
+            let given = returns(&function.body);
+            let [value] = given[..] else {
+                panic!("{given:?}");
+            };
+            let Expression::Compose { components, .. } = &function.expressions[value] else {
+                panic!("{:?}", function.expressions[value]);
+            };
+            let taken: Vec<_> = components
+                .iter()
+                .map(|c| match function.expressions[*c] {
+                    Expression::AccessIndex { index, .. } => index,
+                    ref other => panic!("{other:?}"),
+                })
+                .collect();
+            assert_eq!(taken, others().map(|(at, _)| at).collect::<Vec<_>>());
+        }
+    }
+
     /// Every return gives a position made anew of the one it gave, in whichever branch, case or loop it is, and the other values it
     /// gave as they were, whichever place the position has among them.
     #[test]

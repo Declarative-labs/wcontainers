@@ -140,11 +140,9 @@ impl<B: Gpu> Counted for Traced<B> {
     }
 }
 
-/// A window of any handle but nought, which the recorder shows and WebGPU, given none, does not.
+/// The windows of the test, which the recorder shows and WebGPU, given none, does not.
 impl<B: Gpu> HostWindows for Traced<B> {
-    fn add_window_of(&mut self, _: u32, handle: *mut std::ffi::c_void) -> bool {
-        !handle.is_null()
-    }
+    crate::driver::tests::windows_of_the_test!();
 }
 
 on_each_device! {
@@ -162,6 +160,8 @@ mod called;
 mod contexts;
 mod counts;
 mod devices;
+mod distances;
+mod each;
 mod edges;
 mod held;
 mod kept;
@@ -183,6 +183,7 @@ mod staged;
 mod stages;
 mod storage;
 mod streamed;
+mod told;
 mod turns;
 mod ways;
 

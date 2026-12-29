@@ -31,6 +31,8 @@ use crate::pipe::*;
 use crate::resources::{Resource, copy_bits};
 use crate::states::{Retired, retire};
 use crate::views::{self, SamplerView, corner};
+#[cfg(test)]
+use wcontainers_gpu_conformance::keys::made as made_for;
 
 /// The parts of a texel a blit writes.
 const COLOUR: u32 = PIPE_MASK_RGBA;
@@ -39,7 +41,7 @@ const STENCIL: u32 = PIPE_MASK_S;
 
 /// What a blit's program reads and writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct Shape {
+pub(crate) struct Shape {
     writes: Writes,
     /// The kind of value the source's texels are.
     kind: naga::ScalarKind,
@@ -56,7 +58,7 @@ struct Shape {
 
 /// What a blit's program writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Writes {
+pub(crate) enum Writes {
     Colour,
     Depth,
     /// The pixels whose source has the bit the draw is of.
@@ -65,7 +67,7 @@ enum Writes {
 
 /// Which of a multisampled source's samples a blit takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Takes {
+pub(crate) enum Takes {
     /// The first, as OpenGL takes one of integers, depths and stencils.
     First,
     /// Their average.
@@ -74,12 +76,24 @@ enum Takes {
     Each,
 }
 
+/// What a blit's blend is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Channels {
+    writes: ColorWrites,
+}
+
+/// What a blit's depth and stencil block is found by: whether it writes the depth, and which bits of the stencil.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Aspects {
+    depth: bool,
+    stencil: u8,
+}
+
 /// The programs and blocks blits are drawn with, made at the first that needs each.
 pub struct Blits<B: Gpu> {
     programs: HashMap<Shape, B::Program>,
-    blends: HashMap<ColorWrites, B::Blend>,
-    /// By the stencil bits written; none for colour, and depth where `true`.
-    depth_stencils: HashMap<(bool, u8), B::DepthStencil>,
+    blends: HashMap<Channels, B::Blend>,
+    depth_stencils: HashMap<Aspects, B::DepthStencil>,
     raster: Option<B::Raster>,
     layout: Option<B::VertexLayout>,
 }
@@ -251,13 +265,16 @@ impl<B: Gpu> Blits<B> {
                 fragment: Some(&fragment),
             })
             .map_err(|e| format!("a blit's program: {e:?}"))?;
+        #[cfg(test)]
+        made_for(&shape);
         self.programs.insert(shape, program.clone());
         Ok(program)
     }
 
     /// The blend writing the channels `writes` of each target.
     fn blend(&mut self, backend: &mut B, writes: ColorWrites) -> Result<B::Blend, String> {
-        if let Some(blend) = self.blends.get(&writes) {
+        let key = Channels { writes };
+        if let Some(blend) = self.blends.get(&key) {
             return Ok(blend.clone());
         }
         let blend = backend
@@ -271,18 +288,23 @@ impl<B: Gpu> Blits<B> {
                 logic_op: None,
             })
             .map_err(|e| format!("a blit's blend: {e:?}"))?;
-        self.blends.insert(writes, blend.clone());
+        #[cfg(test)]
+        made_for(&key);
+        self.blends.insert(key, blend.clone());
         Ok(blend)
     }
 
-    /// The block writing the program's depth where `depth`, and `bits` of the stencil reference.
+    /// The block writing the program's depth and the bits of the stencil reference that `aspects` names.
     fn depth_stencil(
         &mut self,
         backend: &mut B,
-        depth: bool,
-        bits: u8,
+        aspects: Aspects,
     ) -> Result<B::DepthStencil, String> {
-        if let Some(block) = self.depth_stencils.get(&(depth, bits)) {
+        let Aspects {
+            depth,
+            stencil: bits,
+        } = aspects;
+        if let Some(block) = self.depth_stencils.get(&aspects) {
             return Ok(block.clone());
         }
         let replace = StencilFace {
@@ -301,7 +323,9 @@ impl<B: Gpu> Blits<B> {
                 depth_bounds: None,
             })
             .map_err(|e| format!("a blit's depth and stencil: {e:?}"))?;
-        self.depth_stencils.insert((depth, bits), block.clone());
+        #[cfg(test)]
+        made_for(&aspects);
+        self.depth_stencils.insert(aspects, block.clone());
         Ok(block)
     }
 
@@ -832,7 +856,13 @@ impl<B: Gpu> Blits<B> {
         let program = self.program(backend, painted.shape, passing)?;
         let blend = self.blend(backend, painted.channels)?;
         let depth = painted.shape.writes == Writes::Depth;
-        let depth_stencil = self.depth_stencil(backend, depth, bit)?;
+        let depth_stencil = self.depth_stencil(
+            backend,
+            Aspects {
+                depth,
+                stencil: bit,
+            },
+        )?;
         let raster = self.raster(backend)?;
         let layout = self.layout(backend)?;
         let bytes = block.bytes(bit.into());
@@ -1018,6 +1048,12 @@ fn clear_stencil<B: Gpu>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::draw::tests::Own;
+    use wcontainers_gpu_conformance::apart_by_field;
+
+    apart_by_field! { [Own] Shape: writes kind volume samples takes linear swizzle; }
+    apart_by_field! { [Own] Channels: writes; }
+    apart_by_field! { [Own] Aspects: depth stencil; }
 
     /// Every shape's program is WGSL a back end takes: each part written, from each kind and number of samples, from a layer
     /// or slices, filtered or not, and rearranged with zeros and ones.

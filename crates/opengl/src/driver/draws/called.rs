@@ -32,7 +32,7 @@ void main() { colour = told; }";
 
 /// A stream that starts past its buffer's end, by its offset or by the draw's first instance, is read by no draw the device
 /// refuses, whether it or the program fetches from it, and what is drawn after is drawn.
-fn a_stream_past_its_buffers_end_harms_nothing<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_stream_past_its_buffers_end_harms_nothing<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UINT;
     let target = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
     gl.framebuffer(&[&target], None);

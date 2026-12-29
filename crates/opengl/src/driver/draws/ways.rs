@@ -332,7 +332,7 @@ fn points_as_squares_are_counted_and_streamed_of_vertex_programs_alone<B: HostWi
 /// Two ranges of cells, drawn twice, are where the viewport puts them, upside down where it does, at the depths it gives them,
 /// whichever way they are drawn; each is drawn once an instance, takes its flat values from the vertex the state names, and is
 /// counted.
-fn every_way_draws_the_same_cells<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn every_way_draws_the_same_cells<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     let deep = gl.texture(
         PIPE_TEXTURE_2D,

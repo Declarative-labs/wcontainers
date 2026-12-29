@@ -9,8 +9,9 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 /// The Windows system calls the graphics tests and the OpenGL driver make, other than Direct3D's.
 pub trait Win32 {
-    /// A window of this process's program, as what presents into one takes it.
-    type Window: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static;
+    /// A window of this process's program, told from every other, as what presents into one takes it: its handle is given while the
+    /// window is open and refused once the program has closed it.
+    type Window: HasWindowHandle + HasDisplayHandle + Clone + PartialEq + Send + Sync + 'static;
 
     /// Returns this process's command line as Windows gave it.
     fn command_line(&self) -> OsString;
@@ -41,8 +42,6 @@ pub trait Win32 {
     fn stop_debugging(&self, process: u32) -> io::Result<()>;
 
     /// Returns the window a device context draws into now, or none when it draws into no window.
-    ///
-    /// Nothing here keeps the window open: the program does, for as long as it draws into it.
     fn window_of_device_context(&self, device_context: isize) -> Option<Self::Window>;
 }
 

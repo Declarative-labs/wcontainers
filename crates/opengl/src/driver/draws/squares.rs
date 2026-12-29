@@ -96,7 +96,7 @@ void main() { colour = told + added; }",
 
 /// A geometry program's wide points go to the layers it names, each fragment told its layer and its place in the point, from what
 /// the program samples and its own constants; another program after it, of as many values, gives its own.
-fn wide_points_of_a_geometry_program_go_to_their_layers<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn wide_points_of_a_geometry_program_go_to_their_layers<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let targets = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, 0);
     gl.vertices(&[], &[]);
@@ -168,7 +168,7 @@ void main() {
 
 /// The place in a wide point is passed after every value the program before gives and every one the program after reads, of
 /// programs compiled apart: a value nothing is written to reads nought, though another pair of programs passed the place there.
-fn a_coordinate_goes_after_every_value_either_program_names<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_coordinate_goes_after_every_value_either_program_names<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);

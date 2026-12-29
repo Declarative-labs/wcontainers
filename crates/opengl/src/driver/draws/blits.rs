@@ -207,7 +207,7 @@ fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
 }
 
 /// A blit that names channels writes each from the one named, or nought or one.
-fn a_blit_writes_the_channels_it_names<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_blit_writes_the_channels_it_names<B: HostWindows>(gl: &Gl<B>) {
     let from = gl.target();
     gl.write(
         &from,
@@ -280,7 +280,7 @@ fn a_copy_between_two_formats_keeps_the_bits<B: HostWindows>(gl: &Gl<B>) {
 
 /// A blit between volumes takes the slice under the middle of each of its own, or where it filters and scales, the two around
 /// it by how near each is, held to the first and the last; one of a slice alone takes that slice.
-fn a_blit_between_volumes_takes_the_slices_under_it<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_blit_between_volumes_takes_the_slices_under_it<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     // Slice z of level 1 is red 60 z, of level 0 another colour.
     let from = gl.texture(PIPE_TEXTURE_3D, format, [8, 8, 8], 2, 0);
@@ -698,7 +698,7 @@ fn a_resolve_of_a_part_or_to_another_size_is_drawn<B: HostWindows>(gl: &Gl<B>) {
 
 /// Samples of integers, of depths and of stencils give a target of one sample their first, as they do not average, and a target
 /// of as many each its own; a filter blends none of them either.
-fn samples_that_do_not_average_give_their_first<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn samples_that_do_not_average_give_their_first<B: HostWindows>(gl: &Gl<B>) {
     let whole = area(0, 0, 0, 4, 4, 1);
     let (word, four) = (PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R32G32B32A32_UINT);
     let of = |format, samples| gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, samples);
@@ -810,7 +810,7 @@ void main() {
 }
 
 /// A blit into another format gives it the same values, what it lacks of a colour nought and of an alpha one.
-fn a_blit_into_another_format_keeps_the_values<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_blit_into_another_format_keeps_the_values<B: HostWindows>(gl: &Gl<B>) {
     let (word, bytes) = (PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R8G8B8A8_UINT);
     let (rgba, bgra) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_B8G8R8A8_UNORM);
     let texels = [[3u8, 0, 0, 0], [200, 0, 0, 0], [17, 0, 0, 0], [99, 0, 0, 0]];

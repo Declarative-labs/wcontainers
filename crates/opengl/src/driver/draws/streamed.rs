@@ -85,11 +85,16 @@ pub(super) fn streaming<B: HostWindows>(
     let Ok(shader) = Rc::try_unwrap(bound) else {
         panic!("held elsewhere");
     };
+    // Mesa's key of a program is of what it streams too (`nir_serialize`), which this harness adds to the program after its key was made.
+    let declared = format!("{:?}{outputs:?}{strides:?}", shader.prepared.key);
+    let mut prepared = shader.prepared;
+    prepared.key = *blake3::hash(declared.as_bytes()).as_bytes();
     set.shaders[at] = Some(Rc::new(Shader {
         streamed: Ok(Some(declaration(&StreamedOutputs {
             outputs: outputs.to_vec(),
             strides,
         }))),
+        prepared,
         ..shader
     }));
 }

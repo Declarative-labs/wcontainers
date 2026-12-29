@@ -36,7 +36,7 @@ pub(crate) fn dispatch<B: Gpu>(
     }
     let shader = Drawn::Given(Rc::clone(shader));
     let programs = &mut *context.programs;
-    let key = (shader.id(), variant.clone());
+    let key = draw::Conversion::of(&shader, &variant);
     let missing = !programs.compute.contains_key(&key);
     let built = programs.built_for(backend, &shader, &variant)?;
     if missing {

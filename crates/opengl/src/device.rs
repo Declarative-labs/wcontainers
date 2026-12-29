@@ -1,6 +1,6 @@
 //! The device the screen stands for: the WebGPU back end on the host's GPU, and the host's windows.
 
-use std::ffi::{CString, c_void};
+use std::ffi::CString;
 
 use wcontainers_gpu::Gpu;
 use wcontainers_gpu_webgpu::WebGpu;
@@ -8,9 +8,17 @@ use wcontainers_gpu_webgpu::WebGpu;
 /// What the driver needs of a back end beside the interface: the host's windows, which OpenGL
 /// names by their device contexts.
 pub trait HostWindows: Gpu {
-    /// Registers the window a device context draws into as host window `id`; false when the
-    /// back end cannot present to it.
-    fn add_window_of(&mut self, id: u32, device_context: *mut c_void) -> bool;
+    /// A window of the host's, told from every other.
+    type Window: Clone + PartialEq;
+
+    /// The window the device context the frontend names `device_context` draws into now, or none.
+    fn window_of(&self, device_context: u64) -> Option<Self::Window>;
+
+    /// Whether the program that made `window` has not closed it.
+    fn is_open(&self, window: &Self::Window) -> bool;
+
+    /// Registers `window` as host window `id`; false when the back end cannot present to it.
+    fn register(&mut self, id: u32, window: Self::Window) -> bool;
 }
 
 /// The `wgpu` back ends a native build draws through: Direct3D 12 on Windows, as browsers'
@@ -46,29 +54,46 @@ pub fn webgpu() -> Option<(WebGpu, CString)> {
     Some((backend, name))
 }
 
+#[cfg(windows)]
 impl HostWindows for WebGpu {
-    #[cfg(windows)]
-    fn add_window_of(&mut self, id: u32, device_context: *mut c_void) -> bool {
+    type Window = <wcontainers_win32_windows::WindowsWin32 as wcontainers_win32::Win32>::Window;
+
+    fn window_of(&self, device_context: u64) -> Option<Self::Window> {
         use wcontainers_win32::{StandaloneWin32, Win32};
-        let Some(instance) = INSTANCE.get() else {
-            return false;
-        };
-        // Asks which window a device context the program passed draws into.
-        let Some(window) = wcontainers_win32_windows::WindowsWin32::new(())
-            .window_of_device_context(device_context as isize)
-        else {
-            return false;
-        };
-        let Ok(surface) = instance.create_surface(window) else {
+        let windows = wcontainers_win32_windows::WindowsWin32::new(());
+        windows.window_of_device_context(device_context as isize)
+    }
+
+    fn is_open(&self, window: &Self::Window) -> bool {
+        use wgpu::rwh::HasWindowHandle;
+        window.window_handle().is_ok()
+    }
+
+    fn register(&mut self, id: u32, window: Self::Window) -> bool {
+        let surface = INSTANCE.get().map(|i| i.create_surface(window));
+        let Some(Ok(surface)) = surface else {
             return false;
         };
         self.add_window(id, surface);
         true
     }
+}
 
-    #[cfg(not(windows))]
-    fn add_window_of(&mut self, _: u32, _: *mut c_void) -> bool {
-        false
+/// A host other than Windows has no device contexts, and so none that draws into a window.
+#[cfg(not(windows))]
+impl HostWindows for WebGpu {
+    type Window = std::convert::Infallible;
+
+    fn window_of(&self, _: u64) -> Option<Self::Window> {
+        None
+    }
+
+    fn is_open(&self, window: &Self::Window) -> bool {
+        match *window {}
+    }
+
+    fn register(&mut self, _: u32, window: Self::Window) -> bool {
+        match window {}
     }
 }
 
@@ -102,8 +127,8 @@ mod tests {
     /// The host's GPU is named, and where the host has no device contexts none of them names a window.
     #[test]
     fn a_host_without_device_contexts_has_a_gpu_and_no_window() {
-        let (mut backend, name) = webgpu().expect("a GPU");
+        let (backend, name) = webgpu().expect("a GPU");
         assert_eq!(name.to_str(), Ok(backend.caps().adapter.name.as_str()));
-        assert!(!backend.add_window_of(1, std::ptr::null_mut()));
+        assert_eq!(backend.window_of(1), None);
     }
 }

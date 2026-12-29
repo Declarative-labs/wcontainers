@@ -34,7 +34,7 @@ fn picture<B: HostWindows>(gl: &Gl<B>, texel: [u8; 4]) -> Arc<<Driver<B> as Gall
 }
 
 /// Of two programs of each stage, alike but for what they give, each gives its own beside the same programs of the other stages.
-fn programs_that_take_turns_run_each_as_it_says<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn programs_that_take_turns_run_each_as_it_says<B: HostWindows>(gl: &Gl<B>) {
     let targets = [gl.target(), gl.target()];
     gl.framebuffer(&[&targets[0], &targets[1]], None);
     let view = picture(gl, [40, 80, 120, 160]);
@@ -69,7 +69,7 @@ fn programs_that_take_turns_run_each_as_it_says<B: HostWindows>(gl: &Gl<B>) {
 }
 
 /// The samples drawn are counted by the programs, the viewport and the textures of each draw, one changed at a time.
-fn a_count_goes_by_the_programs_bound_then<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_count_goes_by_the_programs_bound_then<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);
@@ -129,7 +129,7 @@ void main() { if (textureLod(s0, vec2(0.5), 0.0).r < 0.5 REST) discard; o = vec4
 }
 
 /// One blend state adds to each target set then that holds colours, and leaves one of numbers unblended, whichever of two it is.
-fn a_blend_state_blends_the_targets_set_then_that_blend<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_blend_state_blends_the_targets_set_then_that_blend<B: HostWindows>(gl: &Gl<B>) {
     let (colours, numbers) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_UINT);
     gl.blend(PIPE_MASK_RGBA, true);
     for formats in [
@@ -244,7 +244,7 @@ void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 8.0; }";
 }
 
 /// Blits that are drawn write each the channels it is asked for, after one asked for others.
-fn a_blit_writes_the_channels_asked_for_then<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn a_blit_writes_the_channels_asked_for_then<B: HostWindows>(gl: &Gl<B>) {
     let from = gl.target();
     filled(gl, &from, [10, 20, 30, 40]);
     // Of half the size, so that it is drawn.
