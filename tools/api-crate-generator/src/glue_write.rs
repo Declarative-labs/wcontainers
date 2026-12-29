@@ -1545,7 +1545,7 @@ fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> String {
 }
 
 /// How the path of a rule of lengths.rs starts, which only a crate with such a rule holds.
-const LENGTHS_RULES: &str = "lengths::";
+pub(super) const LENGTHS_RULES: &str = "lengths::";
 
 pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;

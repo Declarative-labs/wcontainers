@@ -791,6 +791,8 @@ in direct3d-12/interface.rs
 # wc_glsl_to_nir answers whether the sources compile, and the log of a compiler where they do not (bridge.h).
 in mesa-compiler/interface.rs
 + fn glsl_to_nir(&self, sources: [Option<&core::ffi::CStr>; 6]) -> Result<GlslProgram<Self::ReceivedVertex, Self::ReceivedFragment, Self::ReceivedCompute, Self::ReceivedGeometry, Self::ReceivedTessControl, Self::ReceivedTessEvaluation>, Vec<u8>>;
+in mesa-compiler/implementation/direct/implementation.rs fn glsl_to_nir
++ if result { Ok(copied) } else { Err(copied.log.unwrap_or_default()) }
 
 # Direct3D 11 takes COM's identifiers, d3dcommon.h's feature levels and DXGI's formats, each of its own crate; COM takes nothing of theirs.
 in direct3d-11/Cargo.toml
@@ -801,3 +803,29 @@ in direct3d-11/Cargo.toml
 in component-object-model/Cargo.toml
 - wcontainers-direct3d
 - wcontainers-directx
+
+# A constant buffer's and a vertex buffer's address each need a live buffer of the caller's: the objects of Direct3D 12's fuzz hold two, and none at first.
+in direct3d-12/implementation/hostile/hostile.rs
++ pub b0: Option<direct3d_12_direct::SystemResource<Api>>,
++ pub b1: Option<direct3d_12_direct::SystemResource<Api>>,
++ b0: None, b1: None,
+
+# The tests of what a recorder lends and refuses are of Direct3D 11's methods, so its recorder has them.
+in direct3d-11/implementation/recorder/tests/lending.rs
++ fn only_a_reading_map_gives_nothing_back_at_unmap() {
+
+# A texture of MipLevels 0 has "a full set of subtextures" (D3D11_TEXTURE1D_DESC), which the fuzz asks beside the suite's one and two.
+in direct3d-11/implementation/hostile/hostile.rs
++ direct3d_11::structures::Texture1DDesc { width: 1_u32, mip_levels: 0_u32, array_size: 1_u32,
+
+# CreateDepthStencilView's pDesc: "Set this parameter to NULL to create a view that accesses mipmap level 0 of the entire resource", as the drives' view is made.
+in direct3d-11/conformance/suite.rs fn make_all
++ 32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None);
+
+# d3dcommon.h has two interfaces and no structure a method of theirs takes, and no library: its tables are read alone. Direct3D 11 has both.
+in direct3d-common/implementation/direct/tests/documented/laid_out.rs
+- dead_code
+- mod data;
+in direct3d-11/implementation/direct/tests/documented/laid_out.rs
++ #[expect(dead_code, reason = "the library's functions are not read here")] #[path = "../../abi.rs"] mod abi;
++ #[path = "../../data.rs"] mod data; use data::*;

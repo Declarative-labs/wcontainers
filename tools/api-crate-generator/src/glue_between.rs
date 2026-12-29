@@ -62,7 +62,11 @@ const SIGNATURES_FILE: &str = "signatures.c";
 const LAID_OUT_FILE: &str = "laid_out.rs";
 /// What says where each entry and each field of a direct crate lies, in its own files compiled again: what stands in it is each crate's own.
 const LAID_OUT: &str = include_str!("../harness/documented/laid_out.rs");
-const LAID_OUT_MARKS: &[&str] = &["@FOLDER@", "@ENTRIES@", "@LAYOUTS@"];
+const LAID_OUT_MARKS: &[&str] = &["@UNREAD@", "@DATA@", "@FOLDER@", "@ENTRIES@", "@LAYOUTS@"];
+/// What stands for `@UNREAD@` where the crate has a library, whose functions stand beside the tables.
+const UNREAD: &str = "#[expect(dead_code, reason = \"the library's functions are not read here\")]\n";
+/// What stands for `@DATA@` where the crate lays out a structure.
+const DATA_READ: &str = "#[path = \"../../data.rs\"]\nmod data;\nuse data::*;\n";
 /// The lists of an API's documented names, each with what it gives every name to.
 const LISTS: &[(&str, &str)] = &[("INTERFACES", ROW), ("METHODS", ROW), ("EXPORTS", ROW), ("STRUCTURES", "size, field"), ("FIELDS", ROW), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
 const ROW: &str = "row";
@@ -587,7 +591,9 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
         if spec.top_trait.is_some() {
             write(documented(spec.folder).join(CALLS_FILE), &calls_of(writer, api)?)?;
             let laid_out = writer.laid_out.borrow().get(&api).cloned().unwrap_or_default();
-            let own = [spec.folder.to_string()].into_iter().chain(laid_out);
+            let of = |is_so: bool, text: &str| if is_so { text.to_string() } else { String::new() };
+            let has_a_structure = laid_out.last().is_some_and(|layouts| !layouts.is_empty());
+            let own = [of(spec.library.is_some(), UNREAD), of(has_a_structure, DATA_READ), spec.folder.to_string()].into_iter().chain(laid_out);
             write(documented(spec.folder).join(LAID_OUT_FILE), &format!("//! {HEADER}\n//!\n{}", LAID_OUT_MARKS.iter().zip(own).fold(LAID_OUT.to_string(), |text, (mark, with)| text.replace(mark, &with))))?;
         }
     }

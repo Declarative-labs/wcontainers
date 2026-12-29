@@ -48,8 +48,8 @@ pub(crate) fn served_range(next: u64, width: u64) -> Option<(u64, u64)> {
 ///
 /// That of an acceleration structure does: "The GPU virtual address of the acceleration structure"
 /// (<https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_raytracing_acceleration_structure_srv>).
-pub(crate) fn checked_view(desc: &wcontainers_direct3d_12::structures::ShaderResourceViewDesc) -> bool {
-    desc.view_dimension != wcontainers_direct3d_12::enumerations::D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE
+pub(crate) fn checked_view(desc: &direct3d_12::structures::ShaderResourceViewDesc) -> bool {
+    desc.view_dimension != direct3d_12::enumerations::D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE
 }
 
 #[cfg(test)]

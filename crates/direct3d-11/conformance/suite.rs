@@ -16759,7 +16759,7 @@ impl<A: direct3d_11::Direct3D11> Objects<A> {
                                 &o.api,
                                 None,
                                 direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE,
-                                component_object_model::structures::Hmodule::default(),
+                                component_object_model::structures::Hmodule(0),
                                 direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                                 &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0],
                                 direct3d_11::constants::D3D11_SDK_VERSION,
@@ -70702,7 +70702,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         &o.api,
                         None,
                         direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE,
-                        component_object_model::structures::Hmodule::default(),
+                        component_object_model::structures::Hmodule(0),
                         direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                         &[
                             direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0,
@@ -77227,7 +77227,7 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                         &o.api,
                         None,
                         direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE,
-                        component_object_model::structures::Hmodule::default(),
+                        component_object_model::structures::Hmodule(0),
                         direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                         &[
                             direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0,

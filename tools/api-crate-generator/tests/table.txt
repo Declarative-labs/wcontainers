@@ -38,7 +38,7 @@ RecordKind.Union by a_field_is_generic_where_it_holds_an_object_through_any_form
 RecordKind.Enum refused fits no kind
 RecordKind.Typedef compiled a handle is one pointer to C
 RecordKind.Delegate refused bytes by value
-Record.namespace by the_sweeps_reach_what_each_method_takes_and_answers
+Record.namespace compiled each crate names the types of the others
 Record.name compiled the headers have no such name
 Record.kind by every_name_is_what_the_headers_declare
 Record.fields by every_name_is_what_the_headers_declare
@@ -59,7 +59,7 @@ Api.namespaces refused is no enumeration of the metadata read
 Api.referenced_namespaces refused is not in the metadata read
 Api.library by each_export_is_one_of_its_library
 Api.function_prefixes compiled a name that starts with a number is none of Rust
-Api.type_prefixes by the_sweeps_reach_what_each_method_takes_and_answers
+Api.type_prefixes compiled each crate names the types of the others
 Api.interface_prefixes by every_interface_is_answered_or_refused_by_its_status
 Api.left_out refused UNJUDGED EFFECTS
 Api.left_out_data compiled the headers have none of a library left out
@@ -231,8 +231,8 @@ SuiteAnswers.through by every_answer_and_argument_through_both_glues_is_the_impl
 SuiteAnswers.directly by every_answer_and_argument_through_both_glues_is_the_implementations
 SuiteAnswers.different by every_answer_and_argument_through_both_glues_is_the_implementations
 SUITE_ANSWERS by each_run_through_both_glues_is_of_the_implementation_served
-NEVER_CROSSES by the_sweeps_reach_what_each_method_takes_and_answers
-FUZZED_ARGUMENTS by the_sweeps_reach_what_each_method_takes_and_answers
-MAKER_ARGUMENTS by the_sweeps_reach_what_each_method_takes_and_answers
-SUITE_ARGUMENTS by the_sweeps_reach_what_each_method_takes_and_answers
+NEVER_CROSSES by a_fuzz_makes_every_choice_of_every_argument
+FUZZED_ARGUMENTS by each_line_that_follows_from_a_documented_fact_is_written
+MAKER_ARGUMENTS by each_line_that_follows_from_a_documented_fact_is_written
+SUITE_ARGUMENTS by every_answer_and_argument_through_both_glues_is_the_implementations
 SUITE_EXTRA_CALLS by every_answer_and_argument_through_both_glues_is_the_implementations

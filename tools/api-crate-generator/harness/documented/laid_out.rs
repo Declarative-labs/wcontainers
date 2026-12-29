@@ -2,14 +2,11 @@
 //!
 //! The crate's own files are compiled again here, so that it ships no list a test alone reads.
 
-#[expect(dead_code, reason = "the tables alone are read here")]
-#[path = "../../abi.rs"]
+@UNREAD@#[path = "../../abi.rs"]
 mod abi;
-#[path = "../../data.rs"]
-mod data;
-
-#[allow(unused_imports, reason = "the crate may lay out no structure")]
-use {abi::*, core::mem::offset_of, data::*};
+@DATA@
+use abi::*;
+use core::mem::offset_of;
 
 /// Writes down where each entry of each table lies.
 macro_rules! entries {

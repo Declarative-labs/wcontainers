@@ -61841,7 +61841,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                             &o.api,
                             None,
                             direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE,
-                            component_object_model::structures::Hmodule::default(),
+                            component_object_model::structures::Hmodule(0),
                             direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                             &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0],
                             direct3d_11::constants::D3D11_SDK_VERSION,
@@ -80256,7 +80256,7 @@ pub fn drive_where(
                 &o.api,
                 None,
                 direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE,
-                component_object_model::structures::Hmodule::default(),
+                component_object_model::structures::Hmodule(0),
                 direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0],
                 direct3d_11::constants::D3D11_SDK_VERSION,
@@ -94709,29 +94709,33 @@ fn fuzz_871(o: &Objects, r: &mut Rng) -> bool {
         _ => direct3d_common::enumerations::DriverType(r.value()),
     };
     let v3 = match r.below(2) {
-        0 => component_object_model::structures::Hmodule::default(),
-        _ => component_object_model::structures::Hmodule(r.value()),
-    };
-    let v4 = match r.below(2) {
         0 => direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
         _ => direct3d_11::enumerations::CreateDeviceFlag(r.value()),
     };
-    let s5: Vec<_> = (0..count)
+    let s4: Vec<_> = (0..count)
         .map(|_| direct3d_common::enumerations::FeatureLevel(r.value()))
         .collect();
-    let v6 = match r.below(4) {
+    let v5 = match r.below(4) {
         0 => &[
             direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0,
             direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1,
         ][..],
         1 => &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0][..],
-        _ => s5.as_slice(),
+        _ => s4.as_slice(),
     };
-    let v7 = match r.below(2) {
+    let v6 = match r.below(2) {
         0 => direct3d_11::constants::D3D11_SDK_VERSION,
         _ => r.value::<u32>(),
     };
-    let _ = <Api as direct3d_11::Direct3D11>::create_device(&o.api, v1, v2, v3, v4, v6, v7);
+    let _ = <Api as direct3d_11::Direct3D11>::create_device(
+        &o.api,
+        v1,
+        v2,
+        component_object_model::structures::Hmodule(r.value()),
+        v3,
+        v5,
+        v6,
+    );
     true
 }
 
