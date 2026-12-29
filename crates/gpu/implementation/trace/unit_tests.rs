@@ -37,6 +37,12 @@ fn calls(mut stream: &[u8]) -> Vec<String> {
     all
 }
 
+/// A call as a stream holds it, as text.
+fn told(call: &Call) -> String {
+    let bytes = postcard::to_allocvec(call).expect("a call's bytes");
+    calls(&bytes).remove(0)
+}
+
 /// Runs `make`, then replays the outer stream: all three streams are one, whose calls are given.
 fn written(test: &str, make: impl FnOnce(&mut Twice)) -> Vec<String> {
     let paths = files(test);
@@ -372,19 +378,297 @@ fn windows_rings_times_and_reads_keep_their_numbers() {
     );
 }
 
-/// A shader is written with its key and is given to the back end below with it, recorded or replayed.
+/// Each shader is written with its program, its entry point, its stage and its key, and is given to the back end below with them,
+/// recorded or replayed.
 #[test]
-fn a_shader_keeps_its_key() {
-    let text = "@compute @workgroup_size(1) fn main() {}";
-    let mut module = ShaderModule::from_wgsl(text, "main", ShaderStage::Compute).expect("a module");
-    module.key = core::array::from_fn(|i| i as u8);
-    let all = written("keys", |b| {
-        b.create_shader(&module).expect("a shader");
+fn a_shader_keeps_its_program_and_its_key() {
+    let vertex = "@vertex fn placed() -> @builtin(position) vec4<f32> { return vec4<f32>(0.5); }";
+    let modules = [
+        (
+            "@compute @workgroup_size(1) fn main() {}",
+            "main",
+            ShaderStage::Compute,
+            0,
+        ),
+        (vertex, "placed", ShaderStage::Vertex, 100),
+    ]
+    .map(|(text, entry, stage, first)| {
+        let mut module = ShaderModule::from_wgsl(text, entry, stage).expect("a module");
+        module.key = core::array::from_fn(|i| first + i as u8);
+        module
     });
-    let [shader] = named(&all, "CreateShader(")[..] else {
-        panic!("{all:?}")
+    let all = written("keys", |b| {
+        for module in &modules {
+            b.create_shader(module).expect("a shader");
+        }
+    });
+    let mut all = all.into_iter().zip(1..);
+    for m in &modules {
+        let shader = Shader {
+            module: m.module.clone(),
+            entry_point: m.entry_point.clone(),
+            stage: m.stage,
+            key: m.key,
+        };
+        let (got, h) = all.next().expect("a call");
+        assert_eq!(got, told(&Call::CreateShader(H(h), Box::new(shader))));
+    }
+}
+
+/// Of two calls of a kind, unlike in everything they name, each is written as itself: two passes, draws, dispatches and preparations,
+/// and ring writes of three parts.
+#[test]
+fn a_call_is_not_the_one_of_its_kind_before_it() {
+    let mut want = Vec::new();
+    let all = written("pairs", |b| {
+        let buffer = b.create_buffer(&BUFFER).expect("a buffer");
+        let sides = [2, 4].map(|side| {
+            let texture = b.create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Rgba8Unorm,
+                width: side,
+                height: side,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples: 1,
+                usage: TextureUsage::RENDER,
+                cube: false,
+                reinterpret: false,
+            });
+            let whole = TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            };
+            b.create_view(&texture.expect("a texture"), &whole)
+                .expect("a view")
+        });
+        let sets = [2, 3].map(|n| {
+            let set = b.create_query_set(QueryKind::OcclusionAny, n);
+            set.expect("a query set")
+        });
+        let blocks = [Blocks::new(b), Blocks::new(b)];
+        let red = [1.0f32.to_bits(), 0, 0, 0];
+        let passes = [
+            (LoadOp::Clear(red), StoreOp::Store, 0),
+            (LoadOp::Load, StoreOp::Discard, 1),
+        ];
+        for ((load, store, at), side) in passes.into_iter().zip([2, 4]) {
+            let mut colors = [const { None }; MAX_COLOR_TARGETS];
+            colors[at] = Some(ColorAttachment {
+                view: &sides[at],
+                depth_slice: 0,
+                resolve: None,
+                load,
+                store,
+            });
+            b.begin_pass(&PassDesc {
+                colors,
+                depth: None,
+                empty: None,
+                occlusion: Some(&sets[at]),
+            });
+            let mut colors = [None; MAX_COLOR_TARGETS];
+            colors[at] = Some(Color {
+                view: sides[at],
+                depth_slice: 0,
+                resolve: None,
+                load,
+                store,
+            });
+            want.push(Call::BeginPass(Box::new(Pass {
+                colors,
+                depth: None,
+                empty: None,
+                occlusion: Some(sets[at]),
+            })));
+            let last = at == 1;
+            let own = &blocks[at];
+            let viewport = Viewport {
+                x: 0,
+                y: 0,
+                width: (side as f32).to_bits(),
+                height: (side as f32).to_bits(),
+                min_depth: 0,
+                max_depth: 1.0f32.to_bits(),
+            };
+            let scissor = ScissorRect {
+                x: 0,
+                y: 0,
+                width: side,
+                height: 1,
+            };
+            let immediates = [side as u8; 4];
+            let mut drawn = own.call(
+                &buffer,
+                DrawRange::Vertices {
+                    first: side,
+                    count: 3,
+                    first_instance: 0,
+                    instances: side,
+                },
+            );
+            drawn.restart = last;
+            drawn.topology = [Topology::TriangleList, Topology::TriangleStrip][at];
+            drawn.viewports = core::slice::from_ref(&viewport);
+            drawn.scissors = core::slice::from_ref(&scissor);
+            drawn.blend_constant = [side; 4];
+            drawn.stencil_reference = [side as u8; 2];
+            drawn.immediates = &immediates;
+            drawn.index = None;
+            b.draw(&drawn);
+            want.push(Call::Draw(Box::new(Draw {
+                program: own.program,
+                blend: own.blend,
+                depth_stencil: own.depth_stencil,
+                raster: own.raster,
+                vertex_layout: own.vertex_layout,
+                bindings: [None; MAX_BINDING_SETS],
+                vertex_buffers: Vec::new(),
+                index: None,
+                topology: drawn.topology,
+                restart: last,
+                viewports: vec![viewport],
+                scissors: vec![scissor],
+                blend_constant: [side; 4],
+                stencil_reference: [side as u8; 2],
+                immediates: immediates.to_vec(),
+                range: Range::Vertices([side, 3, 0, side]),
+            })));
+            b.end_pass();
+            let mut targets = TargetLayout {
+                colors: [None; MAX_COLOR_TARGETS],
+                depth_stencil: None,
+                samples: side,
+            };
+            targets.colors[at] = Some(Format::Rgba8Unorm);
+            let layouts = [BindingLayoutKey {
+                unfilterable_textures: side.into(),
+            }; MAX_BINDING_SETS];
+            b.prepare(&PrepareDesc {
+                program: &own.program,
+                blend: &own.blend,
+                depth_stencil: &own.depth_stencil,
+                raster: &own.raster,
+                vertex_layout: &own.vertex_layout,
+                targets,
+                topology: drawn.topology,
+                layouts,
+            });
+            want.push(Call::Prepare(Box::new(Prepare {
+                program: own.program,
+                blend: own.blend,
+                depth_stencil: own.depth_stencil,
+                raster: own.raster,
+                vertex_layout: own.vertex_layout,
+                targets,
+                topology: drawn.topology,
+                layouts,
+            })));
+            let _ = b.dispatch(&DispatchCall {
+                program: &own.program,
+                bindings: [None; MAX_BINDING_SETS],
+                immediates: &immediates,
+                groups: DispatchGroups::Direct([side, 1, 1]),
+            });
+            want.push(Call::Dispatch(Box::new(Dispatch {
+                program: own.program,
+                bindings: [None; MAX_BINDING_SETS],
+                immediates: immediates.to_vec(),
+                groups: Ok([side, 1, 1]),
+            })));
+        }
+        for first in [1u8, 7] {
+            let parts = [[first; 4], [first + 1; 4], [first + 2; 4]];
+            let ring = b
+                .write_buffer_ring(
+                    RingKind::Data,
+                    &parts.each_ref().map(|p| &p[..]),
+                    4,
+                    &mut [0; 3],
+                )
+                .expect("the ring");
+            let parts = parts.map(|p| p.to_vec()).to_vec();
+            want.push(Call::WriteBufferRing(ring, RingKind::Data, parts, 4));
+        }
+    });
+    let kinds = [
+        "BeginPass(",
+        "Draw(",
+        "Prepare(",
+        "Dispatch(",
+        "WriteBufferRing(",
+    ];
+    let got: Vec<&String> = all
+        .iter()
+        .filter(|c| kinds.iter().any(|k| c.starts_with(k)))
+        .collect();
+    let want: Vec<String> = want.iter().map(told).collect();
+    assert_eq!(got, want.iter().collect::<Vec<_>>());
+}
+
+/// A frame counts copies between textures by the formats of each two it names.
+#[test]
+fn a_frame_counts_copies_by_their_textures_formats() {
+    let mut b = twice(&files("formats"));
+    let formats = [Format::Rgba8Unorm, Format::R32Uint, Format::R32Float];
+    let copied = |b: &mut Twice, of: Format| {
+        let [from, into] = [0, 1].map(|_| {
+            b.create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: of,
+                width: 2,
+                height: 2,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples: 1,
+                usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("a texture")
+        });
+        let whole = |texture| TextureRegion {
+            texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil: false,
+        };
+        let extent = Extent {
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+        };
+        b.copy_texture(&whole(&from), &whole(&into), extent);
     };
-    assert_eq!(from(shader, "key: "), format!("key: {:?} }})", module.key));
+    for of in formats {
+        copied(&mut b, of);
+    }
+    copied(&mut b, formats[1]);
+    drop(b);
+    let [outer, inner] = files("formats");
+    let stream = std::fs::read(&outer).expect("a stream");
+    let mut again = Recorder::new(RecorderConfig { caps: None }).expect("a recorder");
+    let frame = Replay::new(stream).frame(&mut again, None, &mut |_, _| {});
+    let frame = frame.expect("a frame").expect("the stream decodes");
+    let mut counted: Vec<(String, u32)> = frame
+        .kinds
+        .into_iter()
+        .filter(|(name, ..)| name.starts_with("copy_texture"))
+        .map(|(name, calls, _)| (name, calls))
+        .collect();
+    counted.sort();
+    let want = [("R32Float", 1), ("R32Uint", 2), ("Rgba8Unorm", 1)];
+    let want = want.map(|(f, n)| (format!("copy_texture(Some({f}),Some({f}))"), n));
+    assert_eq!(counted, want);
+    for path in [outer, inner] {
+        std::fs::remove_file(path).expect("removed");
+    }
 }
 
 /// A frame is in the file once it is presented, so a program stopped later leaves it whole; nothing of the next is.
