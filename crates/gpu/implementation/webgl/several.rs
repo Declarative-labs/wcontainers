@@ -47,23 +47,27 @@ const COVER: &str = "
 @fragment fn red() -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }
 ";
 
-type Blocks = (Blend, DepthStencil, Raster);
+pub(super) type Blocks = (Blend, DepthStencil, Raster);
 
-fn target(b: &mut Recorded, format: Format) -> (Texture, TextureView) {
+pub(super) fn target(b: &mut Recorded, format: Format) -> (Texture, TextureView) {
     let t = texture(b, format, SIZE, 1, 1, TARGET);
     let v = view(b, &t, format, (0, 1));
     (t, v)
 }
 
 /// The program of `vs` and `fragment` of `source`.
-fn made(b: &mut Recorded, source: &str, fragment: &str) -> Program {
+pub(super) fn made(b: &mut Recorded, source: &str, fragment: &str) -> Program {
     let vs = shader(b, source, "vs", ShaderStage::Vertex);
     let fs = shader(b, source, fragment, ShaderStage::Fragment);
     program(b, &vs, &fs)
 }
 
 /// A layout of streams `stride` apart, one attribute (location, format) of each.
-fn layout(b: &mut Recorded, stride: u32, attributes: &[(u32, VertexFormat)]) -> VertexLayout {
+pub(super) fn layout(
+    b: &mut Recorded,
+    stride: u32,
+    attributes: &[(u32, VertexFormat)],
+) -> VertexLayout {
     b.create_vertex_layout(&described(stride, attributes))
         .expect("create_vertex_layout")
 }
@@ -89,7 +93,7 @@ fn described(stride: u32, attributes: &[(u32, VertexFormat)]) -> VertexLayoutDes
 }
 
 /// A draw of one triangle by `program`, which reads what the test adds.
-fn triangle<'a>(
+pub(super) fn triangle<'a>(
     program: &'a Program,
     blocks: &'a Blocks,
     layout: &'a VertexLayout,
@@ -120,7 +124,7 @@ fn triangle<'a>(
 }
 
 /// A pass into `views`, each loaded and stored.
-fn pass(views: &[TextureView]) -> PassDesc<'_, Recorded> {
+pub(super) fn pass(views: &[TextureView]) -> PassDesc<'_, Recorded> {
     let mut pass = PassDesc {
         colors: Default::default(),
         depth: None,
@@ -139,7 +143,7 @@ fn pass(views: &[TextureView]) -> PassDesc<'_, Recorded> {
     pass
 }
 
-fn uniform(buffer: &Buffer) -> BindingResource<'_, Recorded> {
+pub(super) fn uniform(buffer: &Buffer) -> BindingResource<'_, Recorded> {
     BindingResource::UniformBuffer(BufferRange {
         buffer,
         offset: 0,
@@ -147,7 +151,7 @@ fn uniform(buffer: &Buffer) -> BindingResource<'_, Recorded> {
     })
 }
 
-fn set<'a>(
+pub(super) fn set<'a>(
     b: &mut Recorded,
     entries: impl IntoIterator<Item = (u32, BindingResource<'a, Recorded>)>,
 ) -> Result<crate::BindingSet, GpuError> {
@@ -184,19 +188,24 @@ fn region(texture: &Texture, mip: u32) -> TextureRegion<'_, Recorded> {
 }
 
 /// A draw reads each of its streams and each uniform block of each of its sets as a copy left them, though the copy
-/// reached only the side GL reads indices from: three streams that add up to a triangle over the target, and four values.
+/// reached only the side GL reads indices from: three streams that add up to a triangle over the target, and nine values.
 #[test]
 fn a_draw_brings_every_buffer_it_reads_up_to_date() {
     let source = "
 @group(0) @binding(0) var<uniform> a: vec4<f32>;
 @group(0) @binding(1) var<uniform> b: vec4<f32>;
-@group(2) @binding(0) var<uniform> c: vec4<f32>;
-@group(2) @binding(1) var<uniform> d: vec4<f32>;
+@group(0) @binding(2) var<uniform> c: vec4<f32>;
+@group(1) @binding(0) var<uniform> d: vec4<f32>;
+@group(1) @binding(1) var<uniform> e: vec4<f32>;
+@group(1) @binding(2) var<uniform> f: vec4<f32>;
+@group(2) @binding(0) var<uniform> g: vec4<f32>;
+@group(2) @binding(1) var<uniform> h: vec4<f32>;
+@group(2) @binding(2) var<uniform> i: vec4<f32>;
 @vertex fn vs(@location(0) p: vec2<f32>, @location(1) q: vec2<f32>, @location(2) r: vec2<f32>)
     -> @builtin(position) vec4<f32> {
     return vec4<f32>(p + q + r, 0.5, 1.0);
 }
-@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(a.x, b.x, c.x, d.x); }";
+@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(a.x + b.x + c.x, d.x + e.x + f.x, g.x + h.x + i.x, 1.0); }";
     let mut b = recorded();
     let (t, tv) = target(&mut b, Format::Rgba8Unorm);
     let mut twin = |usage, stale: &[f32], fresh: &[f32]| {
@@ -209,9 +218,14 @@ fn a_draw_brings_every_buffer_it_reads_up_to_date() {
     // Each stream off the target would move the triangle off it.
     let third = COVERING.map(|v| v / 2.0);
     let streams = [third, [0.0; 6], third].map(|v| twin(BufferUsage::VERTEX, &[9.0; 6], &v));
-    let values = [0.2, 0.4, 0.6, 1.0].map(|v| twin(BufferUsage::UNIFORM, &[0.0; 4], &[v; 4]));
-    let sets = [0, 2].map(|n| {
-        let entries = [0, 1].map(|i| (i as u32, uniform(&values[n + i])));
+    // Each set's three add up to its channel, which tells any that is missing.
+    let values: [_; 9] = from_fn(|n| {
+        let steps = [1u8, 2, 4][n % 3] * (n as u8 / 3 + 1);
+        let v = f32::from(10 * steps) / 255.0;
+        twin(BufferUsage::UNIFORM, &[0.0; 4], &[v; 4])
+    });
+    let sets = [0, 3, 6].map(|n| {
+        let entries = [0, 1, 2].map(|i| (i as u32, uniform(&values[n + i])));
         set(&mut b, entries).expect("create_binding_set")
     });
     let p = made(&mut b, source, "fs");
@@ -220,18 +234,18 @@ fn a_draw_brings_every_buffer_it_reads_up_to_date() {
     let bound = streams
         .each_ref()
         .map(|buffer| Some(VertexBinding { buffer, offset: 0 }));
-    assert_eq!(b.stale_buffers, 7);
+    assert_eq!(b.stale_buffers, 12);
     let before = slow(&mut b, SlowPath::IndexTwinReadBack);
     b.begin_pass(&colour_pass(&tv, None));
     b.draw(&DrawCall {
-        bindings: [Some(&sets[0]), None, Some(&sets[1]), None],
+        bindings: [Some(&sets[0]), Some(&sets[1]), Some(&sets[2]), None],
         vertex_buffers: &bound,
         ..triangle(&p, &blocks, &layout)
     });
     b.end_pass();
-    assert_eq!(slow(&mut b, SlowPath::IndexTwinReadBack) - before, 7);
+    assert_eq!(slow(&mut b, SlowPath::IndexTwinReadBack) - before, 12);
     assert_eq!(b.stale_buffers, 0);
-    assert_eq!(texel(&mut b, &t, 0, false, 4), [51, 102, 153, 255]);
+    assert_eq!(texel(&mut b, &t, 0, false, 4), [70, 140, 210, 255]);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
@@ -319,19 +333,19 @@ struct Out { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) a:
 fn each_colliding_word_of_depth_is_told_apart() {
     let words = [0x12_3456u32, 0xff_fffe, 0xff_ffff, 0x00_0001];
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    for collide in [
-        [0xff_fffe, 0x12_3456, 0x65_4321],
-        [0x12_3456, 0xff_fffe, 0x65_4321],
-        [0x12_3456, 0x65_4321, 0xff_fffe],
+    for (collide, mip) in [
+        ([0xff_fffe, 0x12_3456, 0x65_4321], 0),
+        ([0x12_3456, 0xff_fffe, 0x65_4321], 1),
+        ([0x12_3456, 0x65_4321, 0xff_fffe], 2),
     ] {
         let mut b = recorded();
         assert_eq!(b.depth24_colliding, [0xff_fffe]);
         b.depth24_colliding = collide.to_vec();
-        let t = texture(&mut b, Format::Depth24Plus, SIZE, 1, 1, TARGET);
-        b.write_texture(&region(&t, 0), WHOLE, &bytes, 8, 2, WriteMode::Ordered);
+        let t = texture(&mut b, Format::Depth24Plus, SIZE << mip, mip + 1, 1, TARGET);
+        b.write_texture(&region(&t, mip), WHOLE, &bytes, 8, 2, WriteMode::Ordered);
         let mut held = [0; 16];
         let source = ReadSource::Texture {
-            region: region(&t, 0),
+            region: region(&t, mip),
             extent: WHOLE,
         };
         b.read_back_now(&source, &mut held).expect("read_back_now");
@@ -341,7 +355,7 @@ fn each_colliding_word_of_depth_is_told_apart() {
             .iter()
             .map(|w| u32::from_le_bytes(*w) & 0xff_ffff)
             .collect();
-        assert_eq!(held, words, "{collide:x?}");
+        assert_eq!(held, words, "{collide:x?} in level {mip}");
         assert_eq!(b.status(), DeviceStatus::Ok);
     }
 }
@@ -396,7 +410,7 @@ fn each_level_drawn_into_reads_back_as_drawn() {
 }
 
 /// A sampler of the nearest texel, or a linear one.
-fn sampler(b: &mut Recorded, filter: Filter) -> crate::Sampler {
+pub(super) fn sampler(b: &mut Recorded, filter: Filter) -> crate::Sampler {
     b.create_sampler(&SamplerDesc {
         min: filter,
         mag: filter,

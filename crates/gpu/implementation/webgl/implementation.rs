@@ -26,6 +26,8 @@ mod outcomes;
 mod platform;
 mod restart;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod series;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod several;
 mod shader;
 mod state;
@@ -5537,7 +5539,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             }
             ClearValue::DepthStencil { depth, stencil } => {
                 let has_depth = matches!(kind, FormatKind::Depth | FormatKind::DepthStencil);
-                let has_stencil = matches!(kind, FormatKind::Stencil | FormatKind::DepthStencil);
+                let has_stencil = kind == FormatKind::DepthStencil;
                 let (depth, stencil) =
                     (depth.filter(|_| has_depth), stencil.filter(|_| has_stencil));
                 if depth.is_none() && stencil.is_none() {

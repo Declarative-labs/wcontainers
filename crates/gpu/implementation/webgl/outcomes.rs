@@ -3916,7 +3916,7 @@ fn a_read_back_stages_in_a_gl_buffer_of_its_sources_webgl_type() {
 }
 
 /// A region of layer `layer` of level `mip` at the origin.
-fn region_at(t: &Texture, mip: u32, layer: u32) -> TextureRegion<'_, Recorded> {
+pub(super) fn region_at(t: &Texture, mip: u32, layer: u32) -> TextureRegion<'_, Recorded> {
     TextureRegion {
         texture: t,
         mip,
@@ -3927,7 +3927,7 @@ fn region_at(t: &Texture, mip: u32, layer: u32) -> TextureRegion<'_, Recorded> {
 }
 
 /// What `region` holds over `extent`, read back now.
-fn read_now(
+pub(super) fn read_now(
     b: &mut Recorded,
     region: TextureRegion<'_, Recorded>,
     extent: Extent,
@@ -4035,11 +4035,18 @@ fn a_query_whose_read_back_finished_is_begun_again_as_the_same_gl_query() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A resolve at the end of a pass into level 1 of a texture kept on the host (`rgba16float`, whose
-/// draws the host copy does not see) reads back as resolved: level 1 written as zeros, then a
+/// A resolve at the end of a pass into a level past the first of a texture kept on the host (`rgba16float`, whose
+/// draws the host copy does not see) reads back as resolved: the level written as zeros, then a
 /// four-sample target cleared to red and resolved into it, reads back red (half floats 1, 0, 0, 1).
 #[test]
-fn a_resolve_into_level_one_of_a_kept_texture_reads_back_resolved() {
+fn a_resolve_into_a_level_of_a_kept_texture_reads_back_resolved() {
+    for level in [1u32, 2] {
+        resolved_into(level);
+    }
+}
+
+/// The same of level `level`, of two texels a side.
+fn resolved_into(level: u32) {
     let mut b = recorded();
     let f = Format::Rgba16Float;
     assert!(crate::host::kept(f));
@@ -4049,30 +4056,31 @@ fn a_resolve_into_level_one_of_a_kept_texture_reads_back_resolved() {
     let samples = texture(&mut b, f, 2, 1, 4, TextureUsage::RENDER);
     let sv = view(&mut b, &samples, f, (0, 1));
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-    let dst = texture(&mut b, f, 4, 2, 1, usage);
-    let level_one = view(&mut b, &dst, f, (1, 1));
+    let dst = texture(&mut b, f, 2 << level, level + 1, 1, usage);
+    let into = view(&mut b, &dst, f, (level, 1));
     let two = Extent {
         width: 2,
         height: 2,
         depth_or_layers: 1,
     };
     b.write_texture(
-        &region_at(&dst, 1, 0),
+        &region_at(&dst, level, 0),
         two,
         &[0; 32],
         16,
         2,
         WriteMode::Ordered,
     );
-    let mut pass = colour_pass(&sv, Some(&level_one));
+    let mut pass = colour_pass(&sv, Some(&into));
     if let Some(c) = &mut pass.colors[0] {
         c.load = LoadOp::Clear([1.0f32.to_bits(), 0, 0, 1.0f32.to_bits()]);
     }
     b.begin_pass(&pass);
     b.end_pass();
     assert_eq!(
-        texel(&mut b, &dst, 1, false, 8),
-        [0x00, 0x3c, 0, 0, 0, 0, 0x00, 0x3c]
+        texel(&mut b, &dst, level, false, 8),
+        [0x00, 0x3c, 0, 0, 0, 0, 0x00, 0x3c],
+        "level {level}"
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
@@ -8517,12 +8525,14 @@ fn without_timer_queries_a_timestamp_has_no_bits() {
 }
 
 /// Draws whose indices are written anew without a restart value each read their own, whatever number of them came before:
-/// three triangles of an index buffer of three, the largest 16-bit index among them, each over a target of its own.
+/// two triangles of each half of an index buffer, the largest 16-bit index among them, each over a target of its own.
 #[test]
 fn each_draw_rewritten_without_restart_reads_its_own_indices() {
     use wcontainers_gpu::slow::SlowPath;
     let mut c = Capture::new(&[-9.0, -9.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
-    let words = [u16::MAX, 0, 0, 1, 2, 3].map(u16::to_le_bytes).concat();
+    // Each half is written anew: of the first no triangle is seen, and of the second its first.
+    let words = [u16::MAX, 0, 0, 0, 0, 0, 1, 2, 3, u16::MAX, 0, 0];
+    let words = words.map(u16::to_le_bytes).concat();
     let index = buffer(&mut c.b, &words, BufferUsage::INDEX);
     let Capture {
         b,
@@ -8543,10 +8553,10 @@ fn each_draw_rewritten_without_restart_reads_its_own_indices() {
         let before = b.slow_paths().counts[rewritten];
         b.begin_pass(&colour_pass(tv, None));
         // The largest index names a vertex past the stream, so its triangle covers nothing.
-        for first in [0, 3] {
+        for first in [0, 6] {
             let range = DrawRange::Indexed {
                 first,
-                count: 3,
+                count: 6,
                 base_vertex: 0,
                 first_instance: 0,
                 instances: 1,
