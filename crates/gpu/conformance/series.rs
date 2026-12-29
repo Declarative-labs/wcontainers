@@ -49,9 +49,11 @@ struct V {{ @builtin(position) at: vec4<f32>, {fields} }}
 }}"
     );
     let p = program(&mut b, &source, "vs", "fs");
-    // Block n of the buffer holds one element for each of three vertices, all alike.
+    // Block n of the buffer holds one element for each of three vertices, all alike, and four bytes of none after each.
     let texel = |block: usize| [10, 11, 12, 13].map(|v| v + 40 * block as u8);
-    let bytes: Vec<u8> = (0..MANY).flat_map(|block| texel(block).repeat(3)).collect();
+    let bytes: Vec<u8> = (0..MANY)
+        .flat_map(|block| [texel(block), [0xee; 4]].concat().repeat(3))
+        .collect();
     let usage = BufferUsage::VERTEX | BufferUsage::COPY_DST;
     let vb = buffer(&mut b, bytes.len() as u64, usage);
     b.write_buffer(&vb, 0, &bytes, WriteMode::Discard);
@@ -83,7 +85,7 @@ struct V {{ @builtin(position) at: vec4<f32>, {fields} }}
                     attributes: [None; MAX_VERTEX_STREAMS],
                 };
                 for (n, &format) in formats.iter().enumerate() {
-                    desc.streams[n] = Some(VertexStream { stride: 4, step });
+                    desc.streams[n] = Some(VertexStream { stride: 8, step });
                     desc.attributes[n] = Some(VertexAttribute {
                         location: n as u32,
                         stream: n as u8,
@@ -100,7 +102,7 @@ struct V {{ @builtin(position) at: vec4<f32>, {fields} }}
                             offset,
                         })
                     };
-                    let own = place.iter().map(|&block| at(12 * block as u64));
+                    let own = place.iter().map(|&block| at(24 * block as u64));
                     let streams: Vec<_> = own.chain([at(bytes.len() as u64)]).collect();
                     b.draw(&call(
                         &p,
@@ -135,7 +137,7 @@ struct V {{ @builtin(position) at: vec4<f32>, {fields} }}
 }
 
 /// Each of six attributes of one stream is read at its own place in its own format, beside one in a format WebGPU lacks, whichever of them
-/// that is: what each gives is what the element's bytes there mean.
+/// that is: what each gives is what the element's bytes there mean, and what it gives to a program that reads it alone.
 pub fn each_attribute_of_a_stream_is_read_in_its_own_format<B: Gpu>(mut b: B) {
     use VertexFormat as F;
     let fields: String = (0..MANY)
@@ -156,6 +158,17 @@ struct V {{ @builtin(position) at: vec4<f32>, {fields} }}
 }}"
     );
     let p = program(&mut b, &source, "vs", "fs");
+    let alone: Vec<_> = (0..MANY)
+        .map(|n| {
+            let source = format!(
+                "{WHOLE}
+struct V {{ @builtin(position) at: vec4<f32>, @location(0) @interpolate(flat) a: vec4<f32> }}
+@vertex fn vs(@builtin(vertex_index) i: u32, @location({n}) a: vec4<f32>) -> V {{ return V(whole(i), a); }}
+@fragment fn fs(v: V) -> @location(0) vec4<f32> {{ return v.a; }}"
+            );
+            program(&mut b, &source, "vs", "fs")
+        })
+        .collect();
     // Each format, its bytes for the values named, and those values in steps of 255, where a component the format lacks is 0 and a fourth 1.
     let half = |v: f32| half::f16::from_f32(v).to_le_bytes();
     let kinds: [(F, Vec<u8>, [u8; 4]); MANY] = [
@@ -231,6 +244,22 @@ struct V {{ @builtin(position) at: vec4<f32>, {fields} }}
         let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), whole, 4);
         let want: Vec<u8> = order.iter().flat_map(|&kind| kinds[kind].2).collect();
         assert_close(&got, &want, 1, 4, MANY);
+        for (n, &kind) in order.iter().enumerate() {
+            let draw = call(
+                &alone[n],
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleList,
+                vertices(0, 3),
+            );
+            pass_of(&mut b, &color_pass::<B>(&v, LoadOp::Clear([0; 4])), &[draw]);
+            let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), whole, 4);
+            assert_close(&got, &kinds[kind].2.repeat(MANY), 1, 4, MANY);
+        }
     }
     ok(&mut b);
 }
@@ -411,9 +440,11 @@ pub fn each_set_of_a_draw_is_the_one_bound_there<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// Each of six uniform buffers of one set, and each of six textures, one of which holds numbers no filter takes, is what the program reads at its
-/// binding; and a write of any one of them after the draw leaves what was drawn as it is, in each of two submissions.
+/// Each of six uniform buffers of one set, and each of six textures, two of which hold numbers no filter takes, is what the program reads at its
+/// binding, beside a texture that is filtered; and a write of any one of them after the draw leaves what was drawn as it is, in each of two
+/// submissions.
 pub fn each_binding_of_a_set_is_read_before_a_later_write<B: Gpu>(mut b: B) {
+    const COLUMNS: u32 = MANY as u32 + 1;
     let source = |textures: bool| {
         let declared: String = (0..MANY)
             .map(|n| match textures {
@@ -426,16 +457,19 @@ pub fn each_binding_of_a_set_is_read_before_a_later_write<B: Gpu>(mut b: B) {
             .collect();
         let all: String = (0..MANY)
             .map(|n| match textures {
-                true => format!("textureLoad(h{n}, vec2<i32>(0), 0), "),
+                true => format!("textureSampleLevel(h{n}, nearest, vec2<f32>(0.5), 0.0), "),
                 false => format!("h{n}, "),
             })
             .collect();
         format!(
             "{WHOLE}
 {declared}
+@group(0) @binding(16) var nearest: sampler;
+@group(0) @binding(17) var linear: sampler;
+@group(0) @binding(40) var filtered: texture_2d<f32>;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{ return whole(i); }}
 @fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
-    var all = array<vec4<f32>, {MANY}>({all});
+    var all = array<vec4<f32>, {COLUMNS}>({all} textureSampleLevel(filtered, linear, vec2<f32>(0.5), 0.0));
     return all[u32(at.x)];
 }}"
         )
@@ -449,26 +483,48 @@ pub fn each_binding_of_a_set_is_read_before_a_later_write<B: Gpu>(mut b: B) {
     });
     let vl = vl.expect("create_vertex_layout");
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-    let size = (MANY as u32, 1);
-    let t = texture(&mut b, Format::Rgba8Unorm, size, 1, 1, usage);
+    let t = texture(&mut b, Format::Rgba8Unorm, (COLUMNS, 1), 1, 1, usage);
     let v = view(&mut b, &t, Format::Rgba8Unorm);
+    // Half of its texels are of one green and half of another: a filter gives the green between.
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let filtered = texture(&mut b, Format::Rgba8Unorm, (2, 2), 1, 1, usage);
+    let greens = [[0, 100, 0, 255], [0, 200, 0, 255]].concat().repeat(2);
+    let at = region(&filtered, 0, 0, 0, 0);
+    b.write_texture(&at, extent(2, 2, 1), &greens, 8, 2, WriteMode::Ordered);
+    let filtered = view(&mut b, &filtered, Format::Rgba8Unorm);
+    let [linear, nearest] = [Filter::Linear, Filter::Nearest].map(|filter| {
+        let made = b.create_sampler(&SamplerDesc {
+            min: filter,
+            mag: filter,
+            mip: filter,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0; 2],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        });
+        made.expect("create_sampler")
+    });
     for textures in [false, true] {
         let p = program(&mut b, &source(textures), "vs", "fs");
         for single in 0..MANY {
+            // The two textures of numbers no filter takes.
+            let unfiltered = |n: usize| n == single || n == (single + 2) % MANY;
             enum Held<B: Gpu> {
                 Buffer(B::Buffer),
                 Texture(B::Texture, B::TextureView),
             }
-            // A red of its own at each binding; the texture of single numbers holds no other colour.
+            // A red of its own at each binding, in its buffer at a place of its own; a texture of single numbers holds no other colour.
             let red =
                 |n: usize, later: bool| 0.1 * (n + 1) as f32 + f32::from(u8::from(later)) * 0.3;
+            let place = |n: usize| 256 * ((n + single) % MANY) as u64;
             let write = |b: &mut B, held: &Held<B>, n: usize, later: bool| match held {
                 Held::Buffer(held) => {
                     let bytes = floats(&[red(n, later), 0.0, 0.0, 1.0]);
-                    b.write_buffer(held, 0, &bytes, WriteMode::Ordered);
+                    b.write_buffer(held, place(n), &bytes, WriteMode::Ordered);
                 }
                 Held::Texture(held, _) => {
-                    let bytes = match n == single {
+                    let bytes = match unfiltered(n) {
                         true => floats(&[red(n, later)]),
                         false => vec![unorm8(red(n, later)), 0, 0, 255],
                     };
@@ -480,10 +536,10 @@ pub fn each_binding_of_a_set_is_read_before_a_later_write<B: Gpu>(mut b: B) {
                 .map(|n| match textures {
                     false => {
                         let usage = BufferUsage::UNIFORM | BufferUsage::COPY_DST;
-                        Held::Buffer(buffer(&mut b, 16, usage))
+                        Held::Buffer(buffer(&mut b, 256 * MANY as u64, usage))
                     }
                     true => {
-                        let format = match n == single {
+                        let format = match unfiltered(n) {
                             true => Format::R32Float,
                             false => Format::Rgba8Unorm,
                         };
@@ -497,7 +553,7 @@ pub fn each_binding_of_a_set_is_read_before_a_later_write<B: Gpu>(mut b: B) {
             for (n, one) in held.iter().enumerate() {
                 write(&mut b, one, n, false);
             }
-            let entries: Vec<_> = held
+            let mut entries: Vec<_> = held
                 .iter()
                 .enumerate()
                 .map(|(n, one)| match one {
@@ -506,17 +562,25 @@ pub fn each_binding_of_a_set_is_read_before_a_later_write<B: Gpu>(mut b: B) {
                         stages: StageSet::FRAGMENT,
                         resource: BindingResource::UniformBuffer(BufferRange {
                             buffer,
-                            offset: 0,
+                            offset: place(n),
                             size: 16,
                         }),
                     },
                     Held::Texture(_, view) => loaded::<B>(32 + n as u32, view),
                 })
                 .collect();
+            entries.push(loaded::<B>(40, &filtered));
+            for (binding, sampler) in [(16, &nearest), (17, &linear)] {
+                entries.push(BindingEntry {
+                    binding,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Sampler(sampler),
+                });
+            }
             let set = b.create_binding_set(&entries).expect("create_binding_set");
             for turn in 0..2 {
                 b.submit();
-                let vp = viewport(MANY as u32, 1);
+                let vp = viewport(COLUMNS, 1);
                 let list = Topology::TriangleList;
                 let draw = DrawCall {
                     bindings: [Some(&set), None, None, None],
@@ -526,12 +590,13 @@ pub fn each_binding_of_a_set_is_read_before_a_later_write<B: Gpu>(mut b: B) {
                 // The one written is another at each turn of the outer loop, so that each is the last of its kind to be.
                 let later = (single + turn) % MANY;
                 write(&mut b, &held[later], later, true);
-                let whole = extent(MANY as u32, 1, 1);
+                let whole = extent(COLUMNS, 1, 1);
                 let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), whole, 4);
-                let want: Vec<u8> = (0..MANY)
+                let mut want: Vec<u8> = (0..MANY)
                     .flat_map(|n| [unorm8(red(n, false)), 0, 0, 255])
                     .collect();
-                assert_close(&got, &want, 1, 4, MANY);
+                want.extend([0, 150, 0, 255]);
+                assert_close(&got, &want, 1, 4, MANY + 1);
                 write(&mut b, &held[later], later, false);
             }
         }
@@ -1030,5 +1095,427 @@ pub fn each_level_is_loaded_by_its_own_size<B: Gpu>(mut b: B) {
     );
     let got = drawn_row(&mut b, LOADED, 35, &seen.expect("create_view"), false);
     assert_eq!(got[..48], want);
+    ok(&mut b);
+}
+
+/// What a device lacks for a stream or for a factor of a blend is refused by its name whichever of several streams, targets and factors asks
+/// for it, and taken where the device has it.
+pub fn each_stream_and_factor_that_a_device_lacks_is_refused<B: Gpu>(mut b: B) {
+    let has = b.caps().features;
+    let answer = |feature: Features| match has.contains(feature) {
+        true => None,
+        false => Some(GpuError::Absent(feature)),
+    };
+    for stepped in 0..4 {
+        let mut desc = VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        };
+        for n in 0..4 {
+            let step = match n == stepped {
+                true => StepMode::Instance(3),
+                false => StepMode::Vertex,
+            };
+            desc.streams[n] = Some(VertexStream { stride: 8, step });
+            desc.attributes[n] = Some(VertexAttribute {
+                location: n as u32,
+                stream: n as u8,
+                offset: 0,
+                format: VertexFormat::Float32x2,
+            });
+        }
+        let got = b.create_vertex_layout(&desc).err();
+        assert_eq!(got, answer(Features::INSTANCE_STEP_RATE), "{stepped}");
+    }
+    if !has.contains(Features::INDEPENDENT_BLEND) {
+        return ok(&mut b);
+    }
+    for (target, place) in (0..3).flat_map(|t| (0..4).map(move |p| (t, p))) {
+        for (factor, feature) in [
+            (BlendFactor::ConstantAlpha, Features::BLEND_CONSTANT_ALPHA),
+            (BlendFactor::Src1Alpha, Features::DUAL_SOURCE_BLEND),
+        ] {
+            let mut factors = [BlendFactor::One; 4];
+            factors[place] = factor;
+            let [a, c, d, e] = factors;
+            let part = |src, dst| BlendComponent {
+                src,
+                dst,
+                op: BlendOp::Add,
+            };
+            let mut targets = [opaque(); MAX_COLOR_TARGETS];
+            targets[target].blend = Some((part(a, c), part(d, e)));
+            let got = b.create_blend(&BlendDesc {
+                targets,
+                same_for_all: false,
+                alpha_to_coverage: false,
+                logic_op: None,
+            });
+            let what = format!("{factor:?} at {place} of target {target}");
+            assert_eq!(got.err(), answer(feature), "{what}");
+        }
+    }
+    ok(&mut b);
+}
+
+/// Each of as many targets of whole numbers as there may be is cleared to numbers that no float holds, signed and not.
+pub fn each_target_is_cleared_to_numbers_no_float_holds<B: Gpu>(mut b: B) {
+    let count = b.caps().limits.color_targets as usize;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    for first in [Format::R32Uint, Format::R32Sint] {
+        let formats: Vec<_> = (0..count)
+            .map(|n| match (n % 2 == 0) == (first == Format::R32Uint) {
+                true => Format::R32Uint,
+                false => Format::R32Sint,
+            })
+            .collect();
+        let made: Vec<_> = formats
+            .iter()
+            .map(|&format| {
+                let made = texture(&mut b, format, (2, 2), 1, 1, usage);
+                let seen = view(&mut b, &made, format);
+                (made, seen)
+            })
+            .collect();
+        // An odd number of more than 24 bits, whose top bit is set in every other.
+        let value = |n: usize| 0x0100_0001 + ((n as u32) << 28) + 2 * n as u32;
+        let mut colors: [_; MAX_COLOR_TARGETS] = Default::default();
+        for (n, (slot, (_, seen))) in colors.iter_mut().zip(&made).enumerate() {
+            let load = LoadOp::Clear([value(n); 4]);
+            *slot = color_pass::<B>(seen, load).colors[0].take();
+        }
+        let cleared = PassDesc {
+            colors,
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass_of(&mut b, &cleared, &[]);
+        for (n, (made, _)) in made.iter().enumerate() {
+            let got = read_texture(&mut b, region(made, 0, 0, 0, 0), extent(2, 2, 1), 4);
+            assert_eq!(
+                got,
+                value(n).to_le_bytes().repeat(4),
+                "target {n} of {formats:?}"
+            );
+        }
+    }
+    ok(&mut b);
+}
+
+/// What a pass draws into and resolves from may be destroyed once the pass is recorded: what it resolved into holds what was drawn.
+pub fn a_target_destroyed_after_its_pass_is_resolved_whole<B: Gpu>(mut b: B) {
+    for turn in 0..2u8 {
+        let Some((samples, seen)) = four_sample_target(&mut b, 4) else {
+            return;
+        };
+        let (t, v) = rgba8_target(&mut b, 4);
+        let colour = [f32::from(turn), 1.0, 0.0, 1.0];
+        let mut pass = color_pass::<B>(&seen, LoadOp::Clear(f32_bits(colour)));
+        if let Some(color) = &mut pass.colors[0] {
+            color.resolve = Some(&v);
+        }
+        pass_of(&mut b, &pass, &[]);
+        b.destroy(Object::TextureView(seen));
+        b.destroy(Object::Texture(samples));
+        b.submit();
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 4);
+        assert_eq!(got, colour.map(unorm8).repeat(16), "turn {turn}");
+    }
+    ok(&mut b);
+}
+
+/// Of draws of one pass whose blend constants take turns, each blends by its own.
+pub fn blend_constants_that_take_turns_are_each_draws_own<B: Gpu>(mut b: B) {
+    const N: u32 = 6;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = texture(&mut b, Format::Rgba8Unorm, (1, N), 1, 1, usage);
+    let v = view(&mut b, &t, Format::Rgba8Unorm);
+    let p = program(&mut b, WHITE, "vs", "fs");
+    let part = BlendComponent {
+        src: BlendFactor::Constant,
+        dst: BlendFactor::Zero,
+        op: BlendOp::Add,
+    };
+    let target = RenderTargetBlend {
+        blend: Some((part, part)),
+        writes: ColorWrites::all(),
+    };
+    let bl = blend(&mut b, target);
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vb = quad(&mut b);
+    let constants = [
+        [0.2, 0.4, 0.6, 0.8],
+        [0.4, 0.4, 0.6, 0.8],
+        [0.2, 0.4, 0.6, 1.0],
+    ];
+    let order = [0, 1, 0, 2, 0, 1];
+    b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
+    for (n, which) in order.into_iter().enumerate() {
+        let streams = [Some(VertexBinding {
+            buffer: &vb,
+            offset: 0,
+        })];
+        let vp = [row(n as u32, 1)];
+        let strip = Topology::TriangleStrip;
+        b.draw(&DrawCall {
+            blend_constant: f32_bits(constants[which]),
+            ..call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4))
+        });
+    }
+    b.end_pass();
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(1, N, 1), 4);
+    let want: Vec<u8> = order
+        .iter()
+        .flat_map(|&c| constants[c].map(unorm8))
+        .collect();
+    assert_eq!(got, want);
+    ok(&mut b);
+}
+
+/// The depth a pass only reads, while it writes the stencil beside it, is loaded by a draw from whichever set and whichever of three bindings of the
+/// set it is bound at.
+pub fn a_depth_a_pass_only_reads_is_loaded_from_each_set<B: Gpu>(mut b: B) {
+    let format = Format::Depth24PlusStencil8;
+    let uses = FormatUse::DEPTH_STENCIL | FormatUse::SAMPLE;
+    if !b.caps().formats.uses[format as usize].contains(uses) {
+        return;
+    }
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE;
+    let both = texture(&mut b, format, (2, 2), 1, 1, usage);
+    let whole = view(&mut b, &both, format);
+    let (t, v) = rgba8_target(&mut b, 2);
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let beside = texture(&mut b, Format::Rgba8Unorm, (1, 1), 1, 1, usage);
+    let at = region(&beside, 0, 0, 0, 0);
+    b.write_texture(&at, extent(1, 1, 1), &[51; 4], 4, 1, WriteMode::Ordered);
+    let beside = view(&mut b, &beside, Format::Rgba8Unorm);
+    let bl = blend(&mut b, opaque());
+    let counted = StencilFace {
+        compare: CompareFn::Always,
+        fail: StencilOp::Keep,
+        depth_fail: StencilOp::Keep,
+        pass: StencilOp::IncrementClamp,
+    };
+    let ds = b.create_depth_stencil(&DepthStencilDesc {
+        depth_compare: None,
+        depth_write: false,
+        stencil: Some((counted, counted)),
+        stencil_read_mask: [0xff; 2],
+        stencil_write_mask: [0xff; 2],
+        depth_bounds: None,
+    });
+    let ds = ds.expect("create_depth_stencil");
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vb = quad(&mut b);
+    for (group, place) in (0..MAX_BINDING_SETS).flat_map(|g| (0..3).map(move |p| (g, p))) {
+        // Every set binds three textures, the one place of one of them the depth.
+        let names = |g: usize, n: usize| format!("t{g}{n}");
+        let places = || (0..MAX_BINDING_SETS).flat_map(|g| (0..3).map(move |n| (g, n)));
+        let declared: String = places()
+            .map(|(g, n)| {
+                let kind = match (g, n) == (group, place) {
+                    true => "texture_depth_2d",
+                    false => "texture_2d<f32>",
+                };
+                format!(
+                    "@group({g}) @binding({}) var {}: {kind};\n",
+                    32 + n,
+                    names(g, n)
+                )
+            })
+            .collect();
+        let reds: String = places()
+            .filter(|at| *at != (group, place))
+            .map(|(g, n)| format!(" + textureLoad({}, vec2<i32>(0), 0).r", names(g, n)))
+            .collect();
+        let source = format!(
+            "{declared}
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {{ return vec4<f32>(p, 0.5, 1.0); }}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
+    return vec4<f32>(textureLoad({}, vec2<i32>(at.xy), 0), (0.0 {reds}) / 11.0, 0.0, 1.0);
+}}",
+            names(group, place)
+        );
+        let p = program(&mut b, &source, "vs", "fs");
+        let sets: Vec<_> = (0..MAX_BINDING_SETS)
+            .map(|g| {
+                let entries: Vec<_> = (0..3)
+                    .map(|n| {
+                        let seen = if (g, n) == (group, place) {
+                            &whole
+                        } else {
+                            &beside
+                        };
+                        loaded::<B>(32 + n as u32, seen)
+                    })
+                    .collect();
+                b.create_binding_set(&entries).expect("create_binding_set")
+            })
+            .collect();
+        let depth = 0.25 + 0.05 * (3 * group + place) as f32;
+        let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+        let mut attached = |b: &mut B, depth_ops, draws: &[DrawCall<'_, B>]| {
+            pass.depth = Some(DepthAttachment {
+                view: &whole,
+                depth: Some(depth_ops),
+                stencil: Some(AspectOps {
+                    load: LoadOp::Clear(3),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+            });
+            pass_of(b, &pass, draws);
+        };
+        let written = AspectOps {
+            load: LoadOp::Clear(depth.to_bits()),
+            store: StoreOp::Store,
+            read_only: false,
+        };
+        attached(&mut b, written, &[]);
+        let read = AspectOps {
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+            read_only: true,
+        };
+        let streams = [Some(VertexBinding {
+            buffer: &vb,
+            offset: 0,
+        })];
+        let vp = viewport(2, 2);
+        let strip = Topology::TriangleStrip;
+        let draw = DrawCall {
+            bindings: [0, 1, 2, 3].map(|g| Some(&sets[g])),
+            ..call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4))
+        };
+        attached(&mut b, read, &[draw]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 2, 1), 4);
+        assert_close(&got, &[unorm8(depth), 51, 0, 255].repeat(4), 1, 4, 2);
+    }
+    ok(&mut b);
+}
+
+/// Rows longer than the least pitch an API takes, bound at no place it takes, are copied into each of three layers and out again.
+pub fn long_rows_are_copied_at_any_pitch_and_place<B: Gpu>(mut b: B) {
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE;
+    let t = texture(&mut b, Format::Rgba8Unorm, (100, 3), 3, 1, usage);
+    let (pitch, offset, rows) = (404usize, 12usize, 4usize);
+    let long = offset + pitch * rows * 3;
+    let given = pattern(long, 9);
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let from = buffer(&mut b, long as u64, copies);
+    b.write_buffer(&from, 0, &given, WriteMode::Discard);
+    fn side<B: Gpu>(buffer: &B::Buffer) -> CopyBufferTexture<'_, B> {
+        CopyBufferTexture {
+            buffer,
+            offset: 12,
+            row_pitch: 404,
+            rows_per_layer: 4,
+        }
+    }
+    let at = region(&t, 0, 0, 0, 0);
+    b.copy_buffer_to_texture(&side::<B>(&from), &at, extent(100, 3, 3));
+    let row = |layer: usize, y: usize| {
+        let first = offset + pitch * (rows * layer + y);
+        first..first + 400
+    };
+    let tight: Vec<u8> = (0..3)
+        .flat_map(|layer| (0..3).map(move |y| (layer, y)))
+        .flat_map(|(layer, y)| given[row(layer, y)].to_vec())
+        .collect();
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(100, 3, 3), 4);
+    assert_eq!(got, tight, "copied in");
+    let into = buffer(&mut b, long as u64, copies);
+    let kept = vec![0x5a; long];
+    b.write_buffer(&into, 0, &kept, WriteMode::Discard);
+    let at = region(&t, 0, 0, 0, 0);
+    b.copy_texture_to_buffer(&at, &side::<B>(&into), extent(100, 3, 3));
+    let mut want = kept;
+    for (layer, y) in (0..3).flat_map(|layer| (0..3).map(move |y| (layer, y))) {
+        want[row(layer, y)].copy_from_slice(&given[row(layer, y)]);
+    }
+    let got = read_buffer(&mut b, &into, 0, long as u64);
+    assert_eq!(got, want, "copied out");
+    ok(&mut b);
+}
+
+/// A program of three outputs and a depth drawn where there is no depth target gives each output and each of its three inputs as with one.
+pub fn a_programs_depth_among_many_outputs_goes_nowhere<B: Gpu>(mut b: B) {
+    const MANY_OUTPUTS: &str = "
+struct V {
+    @builtin(position) at: vec4<f32>,
+    @location(0) @interpolate(flat) x: f32,
+    @location(1) @interpolate(flat) y: f32,
+    @location(2) @interpolate(flat) z: f32,
+}
+struct O { @location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) c: vec4<f32>, @builtin(frag_depth) d: f32 }
+@vertex fn vs(@location(0) p: vec2<f32>) -> V { return V(vec4<f32>(p, 0.5, 1.0), 0.2, 0.4, 0.6); }
+@fragment fn fs(v: V) -> O {
+    return O(vec4<f32>(v.x, v.y, v.z, 1.0), vec4<f32>(v.z, v.x, v.y, 1.0), vec4<f32>(v.y, v.z, v.x, 1.0), 0.75);
+}";
+    let p = program(&mut b, MANY_OUTPUTS, "vs", "fs");
+    let made: Vec<_> = (0..3).map(|_| rgba8_target(&mut b, 1)).collect();
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vb = quad(&mut b);
+    let mut pass = color_pass::<B>(&made[0].1, LoadOp::Load);
+    for (slot, (_, view)) in pass.colors.iter_mut().zip(&made) {
+        *slot = color_pass::<B>(view, LoadOp::Clear([0; 4])).colors[0].take();
+    }
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let vp = viewport(1, 1);
+    let strip = Topology::TriangleStrip;
+    let draw = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4));
+    pass_of(&mut b, &pass, &[draw]);
+    let (x, y, z) = (51, 102, 153);
+    for ((t, _), want) in made
+        .iter()
+        .zip([[x, y, z, 255], [z, x, y, 255], [y, z, x, 255]])
+    {
+        let got = read_texture(&mut b, region(t, 0, 0, 0, 0), extent(1, 1, 1), 4);
+        assert_eq!(got, want);
+    }
+    ok(&mut b);
+}
+
+/// A shader is of the stage of the entry point it names, whichever of the module's four that is.
+pub fn each_of_four_entry_points_is_of_its_own_stage<B: Gpu>(mut b: B) {
+    const FOUR: &str = "
+@vertex fn one(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p * 0.0, 0.5, 1.0); }
+@fragment fn two() -> @location(0) vec4<f32> { return vec4<f32>(0.2, 0.4, 0.6, 1.0); }
+@vertex fn three(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
+@fragment fn four() -> @location(0) vec4<f32> { return vec4<f32>(0.8, 0.2, 0.4, 1.0); }";
+    let (t, v) = rgba8_target(&mut b, 1);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vb = quad(&mut b);
+    for (vs, fs, want) in [
+        ("one", "two", [0; 4]),
+        ("three", "two", [51, 102, 153, 255]),
+        ("three", "four", [204, 51, 102, 255]),
+        ("one", "four", [0; 4]),
+    ] {
+        let p = program(&mut b, FOUR, vs, fs);
+        let streams = [Some(VertexBinding {
+            buffer: &vb,
+            offset: 0,
+        })];
+        let vp = viewport(1, 1);
+        let strip = Topology::TriangleStrip;
+        let draw = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4));
+        pass_of(&mut b, &color_pass::<B>(&v, LoadOp::Clear([0; 4])), &[draw]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(1, 1, 1), 4);
+        assert_eq!(got, want, "{vs} {fs}");
+    }
     ok(&mut b);
 }

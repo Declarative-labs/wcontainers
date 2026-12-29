@@ -21849,6 +21849,77 @@ pub fn a_write_after_each_operation_lands_after_it<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// The elements of a stream in a format WebGPU lacks, and the results of queries, are of what was held before a later write.
+fn writes_after_draws<B: Gpu>(b: &mut B) {
+    let (t, v) = rgba8_target(b, 1);
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    desc.streams[0] = Some(VertexStream {
+        stride: 0,
+        step: StepMode::Vertex,
+    });
+    desc.attributes[0] = Some(VertexAttribute {
+        location: 0,
+        stream: 0,
+        offset: 0,
+        format: VertexFormat::Unorm8x3,
+    });
+    let vl = b.create_vertex_layout(&desc).expect("create_vertex_layout");
+    const GIVEN: &str = "
+struct V { @builtin(position) at: vec4<f32>, @location(0) @interpolate(flat) c: vec4<f32> }
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) c: vec4<f32>) -> V {
+    return V(vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0), c);
+}
+@fragment fn fs(v: V) -> @location(0) vec4<f32> { return v.c; }";
+    let p = program(b, GIVEN, "vs", "fs");
+    let (bl, ds) = (blend(b, opaque()), depth_test(b, None, false));
+    let rs = raster(b, CullMode::None);
+    let usage = BufferUsage::VERTEX | BufferUsage::COPY_DST;
+    let vb = buffer(b, 4, usage);
+    b.write_buffer(&vb, 0, &[10, 20, 30, 0], WriteMode::Discard);
+    let queries = b.create_query_set(QueryKind::OcclusionAny, 1);
+    let queries = queries.expect("create_query_set");
+    let usage = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let results = buffer(b, 8, usage);
+    b.submit();
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let vp = viewport(1, 1);
+    let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+    pass.occlusion = Some(&queries);
+    b.begin_pass(&pass);
+    b.begin_query(0);
+    let list = Topology::TriangleList;
+    b.draw(&call(
+        &p,
+        &bl,
+        &ds,
+        &rs,
+        &vl,
+        &streams,
+        &vp,
+        list,
+        vertices(0, 3),
+    ));
+    b.end_query();
+    b.end_pass();
+    b.write_buffer(&vb, 0, &[40, 50, 60, 0], WriteMode::Ordered);
+    let taken = b.resolve_queries(&queries, 0, 1, &results, 0);
+    taken.expect("resolve_queries");
+    b.write_buffer(&results, 0, &[7; 8], WriteMode::Ordered);
+    assert_eq!(
+        read_buffer(b, &results, 0, 8),
+        [7; 8],
+        "the results of a query"
+    );
+    let got = read_texture(b, region(&t, 0, 0, 0, 0), extent(1, 1, 1), 4);
+    assert_eq!(got, [10, 20, 30, 255], "a converted stream");
+}
+
 fn writes_after_operations<B: Gpu>(b: &mut B) {
     let [old, new, other] = [3, 90, 160].map(|seed| pattern(64, seed));
     let usage = BufferUsage::VERTEX | BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
@@ -21880,6 +21951,8 @@ fn writes_after_operations<B: Gpu>(b: &mut B) {
     want[16..32].copy_from_slice(&new[..16]);
     assert_eq!(read_buffer(b, &cleared, 0, 64), want, "a clear");
 
+    writes_after_draws(b);
+
     // Textures of 4 by 4 texels, of colours, of depth and of stencil, each texel of values the format holds exactly.
     let eighths = |seed: u32| -> Vec<u8> {
         let depth = |i: u32| ((i * 3 + seed) % 9) as f32 / 8.0;
@@ -21887,6 +21960,18 @@ fn writes_after_operations<B: Gpu>(b: &mut B) {
     };
     let kinds = [
         (Format::Rgba8Unorm, false, 4, [old, new, other]),
+        (
+            Format::Bgr5a1Unorm,
+            false,
+            2,
+            [7, 100, 201].map(|seed| pattern(32, seed)),
+        ),
+        (
+            Format::Depth16Unorm,
+            false,
+            2,
+            [9, 77, 150].map(|seed| pattern(32, seed)),
+        ),
         (Format::Depth32Float, false, 4, [1, 2, 5].map(eighths)),
         (
             Format::Depth24PlusStencil8,
@@ -21967,6 +22052,38 @@ fn writes_after_operations<B: Gpu>(b: &mut B) {
             let got = read_buffer(b, &dst, 0, size as u64);
             assert_eq!(&got, want[1], "a copy out of {what}");
         }
+        // A copy of a part into a texture, or out of it, before the whole is written.
+        fn part<B: Gpu>(texture: &B::Texture, stencil: bool) -> TextureRegion<'_, B> {
+            TextureRegion {
+                origin: Origin { x: 1, y: 2, z: 0 },
+                stencil,
+                ..region(texture, 0, 0, 0, 0)
+            }
+        }
+        // Of a level of 16-bit depth a buffer fills the whole or nothing (WebGPU).
+        if format != Format::Depth16Unorm {
+            let (src, dst) = (held(b, &old), made(b, &other));
+            b.submit();
+            b.copy_buffer_to_texture(&rows(&src, texel), &part(&dst, stencil), extent(2, 1, 1));
+            write(b, &dst, &new, WriteMode::Ordered);
+            let got = read_texture(b, whole(&dst, stencil), all, texel as usize);
+            assert_eq!(
+                got, new,
+                "a copy into a part of {format:?}, stencil {stencil}"
+            );
+        }
+        let (src, dst) = (made(b, &old), held(b, &other));
+        b.submit();
+        b.copy_texture_to_buffer(&part(&src, stencil), &rows(&dst, texel), extent(2, 1, 1));
+        write(b, &src, &new, WriteMode::Ordered);
+        let row = 2 * texel as usize;
+        let from = (2 * 4 + 1) * texel as usize;
+        let got = read_buffer(b, &dst, 0, row as u64);
+        assert_eq!(
+            got,
+            old[from..from + row],
+            "a copy out of a part of {format:?}, stencil {stencil}"
+        );
         // A read back holds what the texture held when it was recorded.
         let texture = made(b, &old);
         b.submit();
@@ -23104,6 +23221,46 @@ macro_rules! tests {
         #[test]
         fn a_sample_between_two_levels_is_of_those_two() {
             $crate::a_sample_between_two_levels_is_of_those_two($value);
+        }
+
+        #[test]
+        fn each_stream_and_factor_that_a_device_lacks_is_refused() {
+            $crate::each_stream_and_factor_that_a_device_lacks_is_refused($value);
+        }
+
+        #[test]
+        fn each_target_is_cleared_to_numbers_no_float_holds() {
+            $crate::each_target_is_cleared_to_numbers_no_float_holds($value);
+        }
+
+        #[test]
+        fn a_target_destroyed_after_its_pass_is_resolved_whole() {
+            $crate::a_target_destroyed_after_its_pass_is_resolved_whole($value);
+        }
+
+        #[test]
+        fn blend_constants_that_take_turns_are_each_draws_own() {
+            $crate::blend_constants_that_take_turns_are_each_draws_own($value);
+        }
+
+        #[test]
+        fn a_depth_a_pass_only_reads_is_loaded_from_each_set() {
+            $crate::a_depth_a_pass_only_reads_is_loaded_from_each_set($value);
+        }
+
+        #[test]
+        fn long_rows_are_copied_at_any_pitch_and_place() {
+            $crate::long_rows_are_copied_at_any_pitch_and_place($value);
+        }
+
+        #[test]
+        fn a_programs_depth_among_many_outputs_goes_nowhere() {
+            $crate::a_programs_depth_among_many_outputs_goes_nowhere($value);
+        }
+
+        #[test]
+        fn each_of_four_entry_points_is_of_its_own_stage() {
+            $crate::each_of_four_entry_points_is_of_its_own_stage($value);
         }
 
         #[test]
