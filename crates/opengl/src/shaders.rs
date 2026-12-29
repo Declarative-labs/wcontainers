@@ -166,9 +166,14 @@ fn streamed(stage: Stage, outputs: Option<&StreamedOutputs>) -> Streamed {
 
 /// The stage st/mesa handed over, prepared; refused by name where the compiler gives no program.
 pub fn create(shader: ReceivedShader<Bridge>) -> Rc<Shader> {
-    let mut prepared = Received::new(Bridge::new(), shader)
-        .prepare()
-        .unwrap_or_else(|e| refuse(format_args!("a program the driver's steps refused: {e}")));
+    let prepared = Received::new(Bridge::new(), shader).prepare();
+    given(prepared.unwrap_or_else(|e| {
+        refuse(format_args!("a program the driver's steps refused: {e}"));
+    }))
+}
+
+/// The program `prepared`, with the pass-through programs that stream what it streams.
+fn given(mut prepared: Prepared<Bridge>) -> Rc<Shader> {
     let stage = match prepared.stage() {
         wcontainers_nir::mesa::Stage::Vertex => Stage::Vertex,
         wcontainers_nir::mesa::Stage::Fragment => Stage::Fragment,
@@ -278,6 +283,48 @@ mod tests {
             assert_eq!(streamed(stage, Some(&one)), Ok(want));
             assert_eq!(streamed(stage, Some(&none)), Ok(None));
             assert_eq!(streamed(stage, None).is_err(), last);
+        }
+    }
+
+    /// Each program made streams what the compiler says it streams, and so does each pass-through program after it, one program after
+    /// another.
+    #[test]
+    fn each_program_and_its_pass_throughs_stream_what_it_says() {
+        let source = c"#version 450
+layout(std430, binding = 0) buffer Held { uint held; };
+void main() { atomicAdd(held, 1u); gl_Position = vec4(gl_VertexID); }";
+        let output = |buffer, location, components| StreamedOutput {
+            buffer,
+            offset: 0,
+            location,
+            position: false,
+            first_component: 0,
+            components,
+        };
+        for (outputs, strides) in [
+            (vec![output(0, 0, 4)], [16, 0, 0, 0]),
+            (Vec::new(), [0; 4]),
+            (vec![output(1, 2, 3), output(0, 5, 1)], [4, 12, 0, 0]),
+            (vec![output(0, 0, 4)], [16, 0, 0, 0]),
+        ] {
+            let sources = [Some(source), None, None, None, None, None];
+            let compiled = Bridge::new().glsl_to_nir(sources);
+            let compiled = compiled.unwrap_or_else(|log| panic!("{}", log.escape_ascii()));
+            let vertex =
+                ReceivedShader::<Bridge>::Vertex(compiled.vertex.expect("its vertex stage"));
+            let received = Received::new(Bridge::new(), vertex);
+            let mut prepared = received.prepare().expect("it is prepared");
+            let told = StreamedOutputs { outputs, strides };
+            let want = (!told.outputs.is_empty()).then(|| stream::declaration(&told));
+            prepared.streamed = Some(told);
+            let made = given(prepared);
+            assert_eq!(made.streamed, Ok(want.clone()));
+            let after = made.pass_through.as_ref().expect("it uses storage");
+            let after: Vec<_> = after.iter().flatten().collect();
+            assert!(!after.is_empty());
+            for made in after {
+                assert_eq!(made.streamed, Ok(want.clone()));
+            }
         }
     }
 }

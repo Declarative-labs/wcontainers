@@ -16,6 +16,7 @@ on_each_device! {
     a_block_with_no_buffer_is_read_as_zeros
     a_list_of_texels_with_no_buffer_has_none
     each_program_is_told_of_by_its_own_way
+    each_geometry_program_is_told_of_by_its_own_way
     a_block_longer_than_its_range_of_storage_keeps_to_it;
     a_block_longer_than_its_range_of_storage_keeps_to_it
 }
@@ -608,4 +609,68 @@ void main() {{ {change} }}"
         }
     }
     gl.ok();
+}
+
+/// The same of the geometry programs of two draws in turn.
+fn each_geometry_program_is_told_of_by_its_own_way<B: HostWindows>(gl: &Gl<B>) {
+    use wcontainers_gpu::slow::SlowPath;
+    let gl = &super::contexts::beside(gl);
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    let loops = || super::devices::gone(gl, SlowPath::AtomicExchangeLoop);
+    let stage = S::MESA_SHADER_GEOMETRY;
+    for turn in 0..2 {
+        for (change, tries, want) in [
+            (
+                "atomicMin(held[0], -7); atomicMax(count, 3u);",
+                true,
+                [-7i32, 50, 3],
+            ),
+            (
+                "atomicAdd(held[0], 3); atomicAdd(count, 1u);",
+                false,
+                [8, 50, 2],
+            ),
+        ] {
+            let held = gl.buffer(&[5i32, 50, 1].map(i32::to_le_bytes).concat());
+            let geometry = format!(
+                "#version 430
+layout(points) in;
+layout(points, max_vertices = 1) out;
+layout(std430, binding = 0) buffer Held {{ int held[2]; uint count; }};
+void main() {{ {change} gl_Position = vec4(0.0, 0.0, 0.0, 1.0); EmitVertex(); }}"
+            );
+            gl.program(&Sources {
+                vertex: Some("#version 430\nvoid main() { gl_Position = vec4(0.0); }"),
+                geometry: Some(&geometry),
+                fragment: Some(
+                    "#version 430
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(1.0); }",
+                ),
+                ..Sources::default()
+            });
+            let range = [ShaderBuffer {
+                buffer: Some(&held),
+                buffer_offset: 0,
+                buffer_size: 12,
+            }];
+            gl.context.set_shader_buffers(stage, 0, 1, Some(&range), 1);
+            // A program's first draw, as the tests' compiler numbers its blocks, is refused.
+            if turn == 0 {
+                gl.draw(&drawn(values::MesaPrim::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+                let mut set = gl.context.set.borrow_mut();
+                set.programs.blocks_after_images(0);
+            }
+            let before = loops();
+            gl.draw(&drawn(values::MesaPrim::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+            assert_eq!(loops() > before, tries, "turn {turn}: {change}");
+            gl.context.set_shader_buffers(stage, 0, 1, None, 0);
+            assert_eq!(words(gl, &held), want.map(|n| n as u32), "{change}");
+        }
+    }
+    let status = gl.driver.shared.backend().status();
+    assert_eq!(status, DeviceStatus::Ok);
+    gl.context.destroy();
 }

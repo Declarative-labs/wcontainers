@@ -1319,7 +1319,7 @@ fn a_target_is_told_of_as_the_part_it_is<B: HostWindows>(gl: &Gl<B>) {
         };
         let mut cbufs = std::array::from_fn(|n| surface(if n == 0 { format } else { 0 }));
         cbufs[0].texture = Some(texture);
-        let [width, height] = [texture.template.width0, texture.template.height0.into()];
+        let [width, height] = [texture.template.width0, texture.template.height0];
         gl.context.set_framebuffer_state(&FramebufferState {
             width: width >> level,
             height: height >> level,
