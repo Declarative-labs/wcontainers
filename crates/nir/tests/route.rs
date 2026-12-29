@@ -662,7 +662,7 @@ void main() {{ colour = vec4({packing}); }}
         let module =
             wcontainers_nir::direct::module(drawn(&prepared(Stage::Fragment, &source)).flat)
                 .unwrap();
-        wcontainers_nir::spirv::validate(&module).unwrap();
+        wcontainers_nir::valid::validate(&module).unwrap();
         let bodies = module.functions.iter().map(|(_, function)| function);
         let called: Vec<naga::MathFunction> = bodies
             .chain([&module.entry_points[0].function])

@@ -2841,11 +2841,13 @@ impl Builder<'_> {
                             MathFunction::Pack2x16float
                             | MathFunction::Pack4x8unorm
                             | MathFunction::Pack4x8snorm
-                            | MathFunction::Pack2x16unorm => ScalarKind::Uint,
+                            | MathFunction::Pack2x16unorm
+                            | MathFunction::Pack2x16snorm => ScalarKind::Uint,
                             MathFunction::Unpack2x16float
                             | MathFunction::Unpack4x8unorm
                             | MathFunction::Unpack4x8snorm
-                            | MathFunction::Unpack2x16unorm => ScalarKind::Float,
+                            | MathFunction::Unpack2x16unorm
+                            | MathFunction::Unpack2x16snorm => ScalarKind::Float,
                             _ => source_kind,
                         };
                         (e, kind)

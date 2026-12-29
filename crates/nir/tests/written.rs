@@ -471,6 +471,11 @@ fn told_of_floats() -> Vec<Told> {
             &[&[f(-0.2), f(1.5), f(-1.5), f(0.6)]],
             &[u32::from_le_bytes([0xe7, 127, 0x81, 76])],
         ),
+        told_of_all(
+            "pack_snorm_2x16",
+            &[&[f(-0.2), f(1.5)]],
+            &[0x7fff_0000 | 0xe667],
+        ),
     ]
 }
 
@@ -570,6 +575,12 @@ fn told_of_words() -> Vec<Told> {
             "unpack_snorm_4x8",
             &[&[u32::from_le_bytes([0x81, 127, 0, 0xc1])]],
             &[f(-1.0), f(1.0), f(0.0), f(-63.0 / 127.0)],
+        )),
+        // The word past the least is no less than -1.
+        near(told_of_all(
+            "unpack_snorm_2x16",
+            &[&[0x8000_0000 | 0xe667]],
+            &[f(-6553.0 / 32767.0), f(-1.0)],
         )),
         told("mov", &[&[7, m3]], &[7, m3]),
         told_of_all("vec2", &[&[7], &[8]], &[7, 8]),
@@ -751,6 +762,64 @@ fn a_known_number_past_all_is_kept_by_its_bits() {
     assert_eq!(kept, [infinite, none]);
     let one = 1.0f32.to_bits();
     assert_eq!(words.left(&[0, 0, 0, one]), [infinite, one, one, one]);
+}
+
+/// An invocation that covers no sample changes no word (OpenGL 4.6, 14.2), so that what its exchange tells is nothing to go by: the
+/// loop of an exchange is left at its first turn where the mask of its samples is nought, whatever it was told.
+#[test]
+fn an_invocation_of_no_sample_leaves_an_exchange_at_once() {
+    let source = "#version 450
+layout(std430) buffer Held { int one; uint other; };
+layout(location = 0) out vec4 o;
+void main() { atomicMin(one, -3); atomicMax(other, 3u); o = vec4(1.0); }";
+    let made = rewritten(drawn(Stage::Fragment, source)).expect("it is taken");
+    let function = &made.entry_points[0].function;
+    // What is known of a truth where the mask is nought: none of the rest is.
+    fn known(
+        function: &naga::Function,
+        made: &naga::Module,
+        of: naga::Handle<Expression>,
+    ) -> Option<u32> {
+        use naga::{BinaryOperator as B, Literal};
+        match function.expressions[of] {
+            Expression::FunctionArgument(n) => {
+                let own = function.arguments[n as usize].binding.as_ref();
+                (own == Some(&Binding::BuiltIn(BuiltIn::SampleMask))).then_some(0)
+            }
+            Expression::Literal(Literal::U32(n)) => Some(n),
+            Expression::Constant(c) => match made.global_expressions[made.constants[c].init] {
+                Expression::Literal(Literal::U32(n)) => Some(n),
+                _ => None,
+            },
+            Expression::Binary { op, left, right } => {
+                let [a, b] = [left, right].map(|side| known(function, made, side));
+                match op {
+                    B::Equal => Some(u32::from(a? == b?)),
+                    B::LogicalOr if a == Some(1) || b == Some(1) => Some(1),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+    let mut loops = 0;
+    for statement in statements(&function.body) {
+        let naga::Statement::Loop { body, .. } = statement else {
+            continue;
+        };
+        loops += 1;
+        let left = body.iter().any(|s| match s {
+            naga::Statement::If {
+                condition, accept, ..
+            } => {
+                let leaves = matches!(accept.iter().next(), Some(naga::Statement::Break));
+                leaves && known(function, &made, *condition) == Some(1)
+            }
+            _ => false,
+        });
+        assert!(left, "loop {loops}");
+    }
+    assert_eq!(loops, 1, "one of the two is of the block's own kind");
 }
 
 /// Each atomic operation leaves in its word, and gives, what its name says, of words with signs and without.
@@ -1864,6 +1933,23 @@ void main() {{ o = {colour}; }}"
                 L::Gradient { .. } => "Gradient",
             };
             assert_eq!((named, gathered), (level, number), "{colour}");
+            // The slopes are at.xy across and at.yx down, each taken of its own numbers.
+            if let L::Gradient { x, y } = *sampled {
+                let taken = |of: naga::Handle<Expression>| match &expressions[of] {
+                    Expression::Compose { components, .. } => components
+                        .iter()
+                        .map(|c| match expressions[*c] {
+                            Expression::AccessIndex { index, .. } => index,
+                            ref other => panic!("{colour}: {other:?}"),
+                        })
+                        .collect(),
+                    Expression::Swizzle { pattern, .. } => {
+                        pattern[..2].iter().map(|c| *c as u32).collect::<Vec<_>>()
+                    }
+                    other => panic!("{colour}: {other:?}"),
+                };
+                assert_eq!([taken(x), taken(y)], [[0, 1], [1, 0]], "{colour}");
+            }
         }
     }
 }
