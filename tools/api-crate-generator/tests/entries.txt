@@ -813,3 +813,11 @@ in direct3d-12/implementation/hostile/hostile.rs
 # The tests of what a recorder lends and refuses are of Direct3D 11's methods, so its recorder has them.
 in direct3d-11/implementation/recorder/tests/lending.rs
 + fn only_a_reading_map_gives_nothing_back_at_unmap() {
+
+# A texture of MipLevels 0 has "a full set of subtextures" (D3D11_TEXTURE1D_DESC), which the fuzz asks beside the suite's one and two.
+in direct3d-11/implementation/hostile/hostile.rs
++ direct3d_11::structures::Texture1DDesc { width: 1_u32, mip_levels: 0_u32, array_size: 1_u32,
+
+# CreateDepthStencilView's pDesc: "Set this parameter to NULL to create a view that accesses mipmap level 0 of the entire resource", as the drives' view is made.
+in direct3d-11/conformance/suite.rs fn make_all
++ 32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None);

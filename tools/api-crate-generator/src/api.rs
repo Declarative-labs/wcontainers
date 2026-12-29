@@ -406,7 +406,7 @@ pub const COMPONENT_OBJECT_MODEL: Api = Api {
     library: None,
     function_prefixes: &[],
     type_prefixes: &[],
-    interface_prefixes: &["I"],
+    interface_prefixes: &[],
     left_out: &[],
     left_out_data: &[],
     abstract_bases: &[],
@@ -430,7 +430,7 @@ pub const DIRECT3D_COMMON: Api = Api {
     referenced_namespaces: &[],
     library: None,
     function_prefixes: &[],
-    type_prefixes: &["D3D_", "D3D10_", "D3D11_", "D3D12_"],
+    type_prefixes: &["D3D_"],
     interface_prefixes: &["ID3D"],
     // ID3DInclude is the shader compiler's callback (d3dcompiler_47.dll), and not a COM interface.
     left_out: &["ID3DInclude"],
@@ -488,7 +488,7 @@ pub const DIRECT3D_11: Api = Api {
     referenced_namespaces: &[],
     library: Some("d3d11.dll"),
     function_prefixes: &["D3D11"],
-    type_prefixes: &["D3D11_", "D3D_"],
+    type_prefixes: &["D3D11_"],
     interface_prefixes: &["ID3D11", "ID3D"],
     // The shader compiler's reflection and linking (d3dcompiler_47.dll) and D3DCSX's compute helpers (d3dcsx.dll).
     left_out: &[
@@ -849,7 +849,7 @@ pub const DIRECT3D_12: Api = Api {
     library: Some("d3d12.dll"),
     function_prefixes: &["D3D12"],
     type_prefixes: &["D3D12_", "D3D_"],
-    interface_prefixes: &["ID3D12", "ID3D"],
+    interface_prefixes: &["ID3D12"],
     left_out: &[
         "ID3D12FunctionParameterReflection",
         "ID3D12FunctionReflection",
@@ -1274,11 +1274,10 @@ pub const MAKER_ARGUMENTS: &[(&str, &str, &str)] = &[
 /// many, so a longer slice would differ by design.
 pub const SUITE_ARGUMENTS: &[(&str, &str, &[&str])] = &[
     // D3D11CreateDevice's arguments as its page allows them, so that a library makes its device and immediate context and
-    // the suite drives them: no adapter and the hardware driver, no software module, BGRA support (a flag every level
+    // the suite drives them: no adapter and the hardware driver (its software module is none, no other passing), BGRA support (a flag every level
     // takes), 11_0 asked before 10_1, and the SDK version the header names.
     ("D3D11CreateDevice", "adapter", &[crate::rust_types::NONE_TEXT]),
     ("D3D11CreateDevice", "driver_type", &["direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE"]),
-    ("D3D11CreateDevice", "software", &["component_object_model::structures::Hmodule::default()"]),
     ("D3D11CreateDevice", "flags", &["direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT"]),
     ("D3D11CreateDevice", "feature_levels", &["&[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0, direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1]"]),
     ("D3D11CreateDevice", "sdk_version", &["direct3d_11::constants::D3D11_SDK_VERSION"]),
