@@ -615,6 +615,37 @@ fn each_group_of_a_dispatch_has_its_own_place() {
     assert_eq!(words(&mut r, &out, 0, 64), want);
 }
 
+/// What a program writes to a buffer of any of its four sets is in that buffer.
+#[test]
+fn a_store_goes_to_the_buffer_of_its_own_set() {
+    let source = "@group(0) @binding(0) var<storage, read_write> zeroth: array<u32>;
+@group(1) @binding(0) var<storage, read_write> first: array<u32>;
+@group(2) @binding(0) var<storage, read_write> second: array<u32>;
+@group(3) @binding(0) var<storage, read_write> third: array<u32>;
+@compute @workgroup_size(1) fn f() { zeroth[0] = 10u; first[1] = 11u; second[2] = 12u; third[3] = 13u; }";
+    let mut r = full();
+    let program = compute(&mut r, source).unwrap();
+    let given: Vec<u32> = (1..=64).collect();
+    let buffers: [Id; 4] = from_fn(|_| holding(&mut r, &given));
+    let sets: [Id; 4] = from_fn(|n| {
+        let entry = (0, storage(&buffers[n], 0, true));
+        set(&mut r, StageSet::COMPUTE, [entry]).unwrap()
+    });
+    r.dispatch(&DispatchCall {
+        program: &program,
+        bindings: from_fn(|n| Some(&sets[n])),
+        immediates: &[],
+        groups: DispatchGroups::Direct([1; 3]),
+    })
+    .unwrap();
+    healthy(&r);
+    for (n, buffer) in buffers.iter().enumerate() {
+        let mut want = [1, 2, 3, 4];
+        want[n] = 10 + n as u32;
+        assert_eq!(words(&mut r, buffer, 0, 4), want, "set {n}");
+    }
+}
+
 /// A load past the sides of a level gives nothing, whichever of three levels that is, and one of its last texel gives it.
 #[test]
 fn a_load_past_a_levels_sides_gives_nothing() {

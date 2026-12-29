@@ -3868,8 +3868,8 @@ fn each_kept_draw_is_counted_as_it_was_given() {
                 streams: [None; MAX_VERTEX_STREAMS],
                 attributes: [None; MAX_VERTEX_STREAMS],
             };
-            for stream in 0..3 {
-                layout.streams[stream] = Some(VertexStream {
+            for stream in &mut layout.streams[..3] {
+                *stream = Some(VertexStream {
                     stride: 8,
                     step: StepMode::Vertex,
                 });
