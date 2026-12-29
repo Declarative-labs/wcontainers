@@ -29,6 +29,14 @@ window.shownTexels = () => {
 };
 // The window the checks present into: the last canvas, given the size the host's window has.
 window.sizeCanvas = (width, height) => { canvas.width = width; canvas.height = height; };
+// How many times WebGL gave back texels themselves, which it does only once all the work before is done.
+let waitedReads = 0;
+window.waitedReads = () => waitedReads;
+const readPixels = WebGL2RenderingContext.prototype.readPixels;
+WebGL2RenderingContext.prototype.readPixels = function (...args) {
+  if (this.getParameter(this.PIXEL_PACK_BUFFER_BINDING) === null) waitedReads++;
+  return readPixels.apply(this, args);
+};
 window.panicked = (message) => { panic = message; };
 try {
   const wasm = await init();

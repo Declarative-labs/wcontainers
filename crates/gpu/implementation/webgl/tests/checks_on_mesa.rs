@@ -47,14 +47,10 @@ mod host {
         unreachable!("no check run on this host presents")
     }
 
-    /// A clock's reading.
-    pub fn milliseconds() -> f64 {
-        START.elapsed().as_secs_f64() * 1000.0
+    /// Natively GL tells a fence's state itself.
+    pub fn synchronous_reads() -> Option<u32> {
+        None
     }
-
-    /// When the clock was first read.
-    static START: std::sync::LazyLock<std::time::Instant> =
-        std::sync::LazyLock::new(std::time::Instant::now);
 }
 
 #[allow(

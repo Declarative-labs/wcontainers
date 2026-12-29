@@ -10,7 +10,8 @@ use wcontainers_gpu::{
 /// What these checks need of the host that runs them is the module `host` of the crate including
 /// this file: `Backend`, the device type; `make()`, a new device; `window(&mut b)`, a window to present
 /// into as the host's graphics hook names it; `shown(&mut b, window)`, the texels last shown in it,
-/// rows top first, tightly packed in the surface's format; and `milliseconds()`, a clock. These checks make two devices and read a
+/// rows top first, tightly packed in the surface's format; and `synchronous_reads()`, how many reads the
+/// page's WebGL has waited for, none natively. These checks make two devices and read a
 /// window, which the conformance suite, taking one value per test, does not.
 use crate::host;
 
@@ -8382,12 +8383,12 @@ const SLOW: &str = "
 }
 ";
 
-/// A fence waited for is one the GPU has reached: of the time a long draw takes, the wait holds more than the
-/// read of its target after it, which has the draw's texels to hand. The draws double until the two take a fifth of
-/// a second together and it does; a read that is slow for the machine's sake alone is soon outgrown, one that waits
-/// for the draws never.
+/// A fence waited for is one the GPU has reached, and so is every one before it, after draws that take it long: GL tells it of the one
+/// before, which the wait was not told of. A browser tells a fence's state between its tasks alone; there the wait is a read, which WebGL
+/// gives back only once the work before it is done.
 pub fn a_wait_for_a_fence_ends_with_the_work_before_it() {
     use crate::kit::{self, Kit};
+    const DRAWS: u32 = 128;
     let mut b = host::make();
     let k = Kit::new(&mut b);
     let program = kit::program(&mut b, SLOW, "vs", "fs");
@@ -8404,50 +8405,42 @@ pub fn a_wait_for_a_fence_ends_with_the_work_before_it() {
             })
         })
         .collect();
-    let mut draws = 1;
-    loop {
-        b.begin_pass(&kit::pass(&v, [0; 4], None));
-        for _ in 0..draws {
-            let list = Topology::TriangleList;
-            b.draw(&kit::call(&k, &program, None, &whole, list, 3));
-        }
-        b.end_pass();
-        let start = host::milliseconds();
-        let fence = b.submit();
-        b.wait_fence(&fence);
-        let waited = host::milliseconds() - start;
-        let mut texels = vec![0; 64 * 64 * 4];
-        b.read_back_now(
-            &ReadSource::Texture {
-                region: TextureRegion {
-                    texture: &t,
-                    mip: 0,
-                    layer: 0,
-                    origin: Origin::default(),
-                    stencil: false,
-                },
-                extent: Extent {
-                    width: 64,
-                    height: 64,
-                    depth_or_layers: 1,
-                },
-            },
-            &mut texels,
-        )
-        .expect("read_back_now");
-        let read = host::milliseconds() - start - waited;
-        assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
-        assert!(b.fence_done(&fence), "a fence waited for");
-        assert!(texels == words(&want), "{draws} draws");
-        if waited + read >= 200.0 && waited > read {
-            break;
-        }
-        assert!(
-            waited + read < 4000.0,
-            "{draws} draws: {waited} ms in the wait, {read} ms in the read after it"
-        );
-        draws *= 2;
+    b.begin_pass(&kit::pass(&v, [0; 4], None));
+    for _ in 0..DRAWS {
+        let list = Topology::TriangleList;
+        b.draw(&kit::call(&k, &program, None, &whole, list, 3));
     }
+    b.end_pass();
+    let (earlier, last) = (b.submit(), b.submit());
+    let reads = host::synchronous_reads();
+    b.wait_fence(&last);
+    match reads {
+        None => assert!(
+            b.fence_done(&earlier),
+            "the fence before the one waited for"
+        ),
+        Some(reads) => assert!(host::synchronous_reads() > Some(reads), "no read waited"),
+    }
+    assert!(b.fence_done(&last), "the fence waited for");
+    let mut texels = vec![0; 64 * 64 * 4];
+    let source = ReadSource::Texture {
+        region: TextureRegion {
+            texture: &t,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        extent: Extent {
+            width: 64,
+            height: 64,
+            depth_or_layers: 1,
+        },
+    };
+    b.read_back_now(&source, &mut texels)
+        .expect("read_back_now");
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+    assert!(texels == words(&want));
 }
 
 /// Half of a 4 by 4 target, cut by its diagonal through pixel centres, so the pixels on it are partly

@@ -2183,3 +2183,42 @@ fn a_draw_of_two_scissors_or_viewports_is_refused() {
         }
     }
 }
+
+/// A uniform block is bound where GL binds one, at a place blocks start and up to its buffer's last byte, and refused as it is given
+/// everywhere else, whatever is amiss alone.
+#[test]
+fn a_uniform_block_is_bound_only_where_gl_binds_one() {
+    let mut b = recorded();
+    let align = u64::from(b.caps().limits.min_uniform_offset_alignment);
+    let size = 4 * align;
+    let desc = BufferDesc {
+        size,
+        usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+        intent: MapIntent::Rarely,
+    };
+    let held = b.create_buffer(&desc).unwrap();
+    for (what, offset, bytes, bound) in [
+        ("the first bytes", 0, 16, true),
+        ("a later place", align, 16, true),
+        ("up to the end", align, size - align, true),
+        ("the whole", 0, size, true),
+        ("no bytes", align, 0, false),
+        ("a byte past the end", align, size - align + 1, false),
+        ("from the end", size, 16, false),
+        ("past every number", align, u64::MAX, false),
+        ("at no place for one", align / 2, 16, false),
+    ] {
+        let made = b.create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &held,
+                offset,
+                size: bytes,
+            }),
+        }]);
+        let refused = matches!(made, Err(GpuError::Invalid(_)));
+        assert_eq!((made.is_ok(), refused), (bound, !bound), "{what}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

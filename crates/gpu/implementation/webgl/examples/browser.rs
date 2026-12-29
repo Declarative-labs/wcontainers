@@ -60,9 +60,9 @@ extern "C" {
     /// Gives the last canvas made a drawing buffer of this size, as a host sizes the window it hands over.
     #[wasm_bindgen(js_namespace = window, js_name = sizeCanvas)]
     fn size_canvas(width: u32, height: u32);
-    /// The page's clock.
-    #[wasm_bindgen(js_namespace = performance, js_name = now)]
-    fn clock() -> f64;
+    /// How many reads the page's WebGL has waited for.
+    #[wasm_bindgen(js_namespace = window, js_name = waitedReads)]
+    fn waited_reads() -> u32;
     /// Hands the page a panic's message before the module traps.
     #[wasm_bindgen(js_namespace = window)]
     fn panicked(message: &str);
@@ -130,7 +130,7 @@ thread_local! {
 
 /// The checks' host in the browser: each device on a new canvas.
 mod host {
-    use super::{Gl, OFF, clock, make_context, on_canvas, shown_texels, size_canvas};
+    use super::{Gl, OFF, make_context, on_canvas, shown_texels, size_canvas, waited_reads};
 
     pub type Backend = Gl;
 
@@ -157,8 +157,8 @@ mod host {
         shown_texels()
     }
 
-    pub fn milliseconds() -> f64 {
-        clock()
+    pub fn synchronous_reads() -> Option<u32> {
+        Some(waited_reads())
     }
 }
 
