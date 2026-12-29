@@ -266,21 +266,6 @@ pub fn each_part_has_its_test<K: Apart<Of> + 'static, Of>(
     }
 }
 
-/// [`each_part_has_its_test`] over tests given a device each: `Key, device; test: "part" ..; .. !"part": "why"; ..`.
-#[macro_export]
-macro_rules! told_apart {
-    ($key:ty, $device:expr; $($test:path: $($part:literal)*;)* $(!$never:literal: $why:literal;)*) => {
-        $crate::keys::each_part_has_its_test::<$key, ()>(
-            &[$($crate::keys::Told {
-                name: stringify!($test),
-                run: &|| $test($device),
-                parts: &[$($part),*],
-            }),*],
-            &[$(($never, $why)),*],
-        )
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

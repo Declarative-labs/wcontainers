@@ -7,9 +7,12 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
 use wcontainers_gpu::{
-    format::Format, reflect::VariantKey, resource::CompareFn, state::DepthStencilDesc,
-    state::Topology,
+    format::Format, reflect::DrawBaseSource, reflect::Interpolation, reflect::LinkedValues,
+    reflect::SlotKind, reflect::TargetInShader, reflect::TexelBufferRoute, reflect::VariantFlags,
+    reflect::VariantKey, reflect::ViewComponent, resource::CompareFn, state::DepthStencilDesc,
+    state::Topology, state::VertexFormat,
 };
+use wcontainers_gpu_conformance::{apart_by_field, keys::Apart};
 use wcontainers_shaders::cache::{self, Cache, Kind, LoadError};
 use wcontainers_shaders::{ConvertError, Converted, Source, refusal};
 
@@ -461,6 +464,98 @@ fn the_same_bytes_of_three_kinds_have_three_keys() {
     .into_iter()
     .collect();
     assert_eq!(keys.len(), 3);
+}
+
+/// These tests, which name the parts of a variant.
+struct Own;
+
+apart_by_field! {
+    [Own] VariantKey: flags filter_in_shader border_in_shader mirror_once_in_shader lod_bias constants_as_storage constants_as_texture
+        pulled storage_formats texel_buffers texel_formats storage_packed texels_through_buffer decoded targets_in_shader
+        min_lod_clamped texture_layers swizzled draw_base output_interpolation linked samples layout register_ranges;
+}
+
+/// One program converted through one cache for variants unlike in one part alone, down to the last, is found again by each alone: every
+/// one is the conversion that variant gives with no cache, and has an entry of its own. A variant the conversion refuses is refused
+/// through the cache as well, and has none.
+#[test]
+fn a_program_is_found_again_by_every_part_of_its_variant() {
+    use ViewComponent::{A, B, G, R};
+    let changes: [(&str, fn(&mut VariantKey)); 24] = [
+        ("flags", |v| v.flags = VariantFlags::TEXTURE_INFO),
+        ("filter_in_shader", |v| v.filter_in_shader = 1),
+        ("border_in_shader", |v| v.border_in_shader = 1),
+        ("mirror_once_in_shader", |v| v.mirror_once_in_shader = 1),
+        ("lod_bias", |v| v.lod_bias = 1),
+        ("constants_as_storage", |v| v.constants_as_storage = 1),
+        ("constants_as_texture", |v| v.constants_as_texture = 1),
+        ("pulled", |v| v.pulled = vec![(3, VertexFormat::Float32x1)]),
+        ("storage_formats", |v| {
+            v.storage_formats = vec![(0, Format::R32Float)]
+        }),
+        ("texel_buffers", |v| {
+            v.texel_buffers = TexelBufferRoute::Storage
+        }),
+        ("texel_formats", |v| {
+            v.texel_formats = vec![(0, Format::R32Float)]
+        }),
+        ("storage_packed", |v| v.storage_packed = 1),
+        ("texels_through_buffer", |v| v.texels_through_buffer = 1),
+        ("decoded", |v| v.decoded = vec![(0, Format::Rgba16Unorm)]),
+        ("targets_in_shader", |v| {
+            v.targets_in_shader = vec![TargetInShader {
+                target: 0,
+                format: Format::Rgba16Unorm,
+                combine: false,
+            }]
+        }),
+        ("min_lod_clamped", |v| v.min_lod_clamped = 1),
+        ("texture_layers", |v| v.texture_layers = vec![(1, 2)]),
+        ("swizzled", |v| v.swizzled = vec![(0, [B, G, R, A])]),
+        ("draw_base", |v| v.draw_base = DrawBaseSource::Helpers),
+        ("output_interpolation", |v| {
+            v.output_interpolation = vec![(5, Interpolation::Flat)]
+        }),
+        ("linked", |v| {
+            v.linked = LinkedValues {
+                location: 6,
+                clip_distances: 0,
+            }
+        }),
+        ("samples", |v| v.samples = 4),
+        ("layout", |v| v.layout = [1; 32]),
+        ("register_ranges", |v| {
+            v.register_ranges = vec![(SlotKind::Texture, 0, 0..4)]
+        }),
+    ];
+    let named: Vec<String> = changes.iter().map(|(name, _)| (*name).into()).collect();
+    assert_eq!(<VariantKey as Apart<Own>>::parts(), named);
+    let bytes = own("ps_textured.dxbc");
+    let source = Source::Dxbc(&bytes);
+    let fresh = |variant: &VariantKey| wcontainers_shaders::convert(source, variant, None);
+    let mut c = Cache::default();
+    let base = VariantKey::default();
+    let first = cache::encode(&fresh(&base).unwrap());
+    let mut refused = Vec::new();
+    for (name, change) in changes {
+        let mut variant = base.clone();
+        change(&mut variant);
+        let unlike = Apart::<Own>::apart(&base, &variant);
+        assert_eq!(unlike, [name.to_string()].into(), "{name}");
+        refused.extend(fresh(&variant).is_err().then_some(name));
+        for (variant, want) in [
+            (&base, Ok(first.clone())),
+            (&variant, fresh(&variant).map(|w| cache::encode(&w))),
+        ] {
+            for _ in 0..2 {
+                let found = cache::convert_cached(&mut c, source, variant, None);
+                assert_eq!(found.map(|(got, _)| cache::encode(&got)), want, "{name}");
+            }
+        }
+    }
+    // Every one that is not refused has its entry beside the first.
+    assert_eq!(refused, ["storage_packed", "layout"]);
+    assert_eq!(c.len(), 1 + changes.len() - refused.len());
 }
 
 /// The BLAKE3 hash of `parts`, one after another.

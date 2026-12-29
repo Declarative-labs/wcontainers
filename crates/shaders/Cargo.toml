@@ -39,6 +39,8 @@ blake3 = "1"
 
 [dev-dependencies]
 cap = "0.1.2"
+# tests/cache.rs: the parts of a variant's key.
+wcontainers-gpu-conformance = { path = "../gpu/conformance" }
 fastrand = "2"
 serde = { version = "1", features = ["derive"] }
 naga = { workspace = true, features = ["wgsl-in", "glsl-out", "hlsl-out", "msl-out", "wgsl-out"] }
