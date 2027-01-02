@@ -211,7 +211,26 @@ void main() {{ colour = last + gl_PointCoord.xyxy; }}"
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 70] = [
+    let calls: [(&str, Call<B>); 71] = [
+        (
+            "a draw sampling a unit with no texture bound",
+            |gl, _, _| {
+                let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
+                over(
+                    gl,
+                    "0.0",
+                    "#version 330
+uniform sampler2D one;
+layout(location = 0) out vec4 colour;
+void main() { colour = texture(one, vec2(0.5)); }",
+                );
+                let sampler = gl.context.create_sampler_state(&plain_sampler());
+                let sampler = sampler.expect("a sampler");
+                gl.context
+                    .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+                square(gl);
+            },
+        ),
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,

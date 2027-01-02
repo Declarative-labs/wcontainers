@@ -13,6 +13,7 @@ on_each_device! {
     the_least_and_the_largest_of_a_blocks_signed_words_are_kept
     an_image_unit_with_nothing_bound_has_no_texels
     one_of_a_list_of_images_with_nothing_bound_has_no_texels
+    a_texture_at_the_number_of_an_empty_image_unit_is_read
     a_block_with_no_buffer_is_read_as_zeros
     a_list_of_texels_with_no_buffer_has_none
     each_program_is_told_of_by_its_own_way
@@ -427,6 +428,50 @@ void main() {
     let want: Vec<u8> = want.iter().flat_map(|w| w.to_le_bytes()).collect();
     assert_eq!(gl.texels(&told, 0, 0, 4), want);
     gl.context.set_shader_images(stage, 0, 0, 6, None);
+    gl.ok();
+}
+
+/// A texture a program reads at the number of an image unit that has nothing bound is read as itself, beside that unit's zeros:
+/// the empty unit takes no binding of another kind with it.
+fn a_texture_at_the_number_of_an_empty_image_unit_is_read<B: HostWindows>(gl: &Gl<B>) {
+    let told = telling(gl, 2);
+    gl.program(&Sources {
+        compute: Some(
+            "#version 430
+layout(local_size_x = 1) in;
+layout(r32f, binding = 0) uniform image2D none;
+layout(r32ui, binding = 1) uniform uimage2D told;
+uniform usampler2D picture;
+void main() {
+    imageStore(told, ivec2(0, 0), uvec4(texelFetch(picture, ivec2(0), 0).x));
+    imageStore(told, ivec2(1, 0), uvec4(uint(imageLoad(none, ivec2(0)).x) + 1u));
+}",
+        ),
+        ..Sources::default()
+    });
+    let stage = S::MESA_SHADER_COMPUTE;
+    let own = image(&told, PIPE_FORMAT_R32_UINT, (0, 0), [0, 0]);
+    let none = ImageView {
+        resource: None,
+        ..image(&told, PIPE_FORMAT_R32_UINT, (0, 0), [0, 0])
+    };
+    gl.context
+        .set_shader_images(stage, 0, 2, 0, Some(&[none, own]));
+    let word = PIPE_FORMAT_R32_UINT;
+    let picture = gl.texture(PIPE_TEXTURE_2D, word, [1, 1, 1], 1, 0);
+    gl.write(&picture, 0, [0, 0, 0, 1, 1, 1], &77u32.to_le_bytes(), 4);
+    let kind = (PIPE_TEXTURE_2D, word);
+    let view = super::stages::view_of(gl, &picture, kind, [0, 0], [0, 0], super::stages::PLAIN);
+    let plain = super::stages::plain_sampler();
+    let sampler = gl.context.create_sampler_state(&plain).expect("a sampler");
+    gl.context.bind_sampler_states(stage, 0, &[Some(&sampler)]);
+    gl.context
+        .set_sampler_views(stage, 0, 1, 0, Some(&[Some(&view)]));
+    super::kept::dispatched(gl);
+    let want: Vec<u8> = [77u32, 1].iter().flat_map(|w| w.to_le_bytes()).collect();
+    assert_eq!(gl.texels(&told, 0, 0, 4), want);
+    gl.context.set_sampler_views(stage, 0, 0, 1, None);
+    gl.context.set_shader_images(stage, 0, 0, 2, None);
     gl.ok();
 }
 
