@@ -534,6 +534,33 @@ struct Out {{ @location(0) a: {}, @location(1) b: {}, @location(2) c: {} }}
     }
 }
 
+/// Alpha to coverage changes nothing in a pass of one sample, as OpenGL has it and as WebGPU, which takes it only for more samples,
+/// requires: a fragment of alpha nought is drawn whole there, as one of alpha one is.
+#[test]
+fn alpha_to_coverage_changes_nothing_in_a_pass_of_one_sample() {
+    for (alpha, want) in [("0.0", [51, 102, 153, 0]), ("1.0", [51, 102, 153, 255])] {
+        let mut b = device();
+        let source = format!(
+            "{COVER}
+@fragment fn ps() -> @location(0) vec4f {{ return vec4f(0.2, 0.4, 0.6, {alpha}); }}"
+        );
+        let mut k = kit(&mut b, &source);
+        let mut desc = draw::opaque();
+        desc.alpha_to_coverage = true;
+        k.blend = b.create_blend(&desc).unwrap();
+        let (texture, view) = target(&mut b, Format::Rgba8Unorm);
+        b.begin_pass(&pass([(0, &view)]));
+        b.draw(&triangle(&k));
+        b.end_pass();
+        assert_eq!(
+            texels(&mut b, &texture, 4),
+            want.repeat(16),
+            "alpha {alpha}"
+        );
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
 /// Each word of 24-bit depth that the device samples as another's float is told apart, wherever it is among them.
 #[test]
 fn each_colliding_word_of_depth_is_told_apart() {

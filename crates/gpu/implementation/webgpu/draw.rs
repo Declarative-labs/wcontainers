@@ -1151,7 +1151,8 @@ fn render_pipeline(
             multisample: wgpu::MultisampleState {
                 count: key.targets.samples,
                 mask: u64::from(raster.sample_mask),
-                alpha_to_coverage_enabled: blend.alpha_to_coverage,
+                // WebGPU takes alpha to coverage for more than one sample alone: of one, it changes nothing, as in OpenGL.
+                alpha_to_coverage_enabled: blend.alpha_to_coverage && key.targets.samples > 1,
             },
             fragment: fragment
                 .as_ref()
