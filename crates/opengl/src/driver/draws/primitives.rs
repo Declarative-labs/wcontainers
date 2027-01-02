@@ -6,10 +6,45 @@ use values::MesaPrim as P;
 
 on_each_device! {
     ;
+    rewritten_indices_are_made_a_buffer_only_for_more
     a_geometry_program_is_given_each_primitives_vertices
     a_geometry_program_draws_into_the_layers_it_names
     storage_buffers_are_held_by_their_slots
     a_program_reads_what_its_target_holds
+}
+
+/// Indices the host rewrites for the stage helper go into a buffer of its own, made anew only for more than it holds: a draw of as
+/// many as the last, or of fewer, asks the device for as much.
+fn rewritten_indices_are_made_a_buffer_only_for_more<B: Counted>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.program(&Sources {
+        vertex: Some("#version 330\nvoid main() { gl_Position = vec4(0.0); }"),
+        geometry: Some(
+            "#version 330
+layout(triangles) in;
+layout(points, max_vertices = 1) out;
+void main() { gl_Position = vec4(0.0); EmitVertex(); }",
+        ),
+        fragment: Some(super::WHITE),
+        ..Sources::default()
+    });
+    let asked = |count: u32| {
+        let given = 1 << 20;
+        gl.driver.shared.backend().refuse_after(Some(given));
+        gl.draw(&drawn(P::MESA_PRIM_TRIANGLE_FAN), &[(0, count, 0)]);
+        let unused = gl.driver.shared.backend().refuse_after(None);
+        given - unused.expect("a count")
+    };
+    // A fan of eight vertices makes the buffer of its eighteen indices; then as many, and twelve.
+    asked(8);
+    let (as_many, fewer) = (asked(8), asked(6));
+    assert_eq!(
+        as_many, fewer,
+        "asked for as many indices as the buffer holds, and for fewer"
+    );
+    gl.ok();
 }
 
 /// The vertices of each primitive `mode` makes of `n`, by their places, in the order a geometry program is given them

@@ -144,6 +144,8 @@ trait Counted: HostWindows {
     fn held_objects(&self) -> usize;
     /// Tells of each read back and each fence as pending from now on, or as it is.
     fn withhold(&mut self, withheld: bool);
+    /// Refuses what is asked for past the next `calls`, or nothing where none; gives how many the calls before let through.
+    fn refuse_after(&mut self, calls: Option<u32>) -> Option<u32>;
 }
 
 impl<B: Gpu> Counted for Traced<B> {
@@ -153,6 +155,10 @@ impl<B: Gpu> Counted for Traced<B> {
 
     fn withhold(&mut self, withheld: bool) {
         Traced::withhold(self, withheld);
+    }
+
+    fn refuse_after(&mut self, calls: Option<u32>) -> Option<u32> {
+        Traced::refuse_after(self, calls)
     }
 }
 
