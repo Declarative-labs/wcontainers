@@ -14,8 +14,8 @@ use super::exceptions::{
 };
 use super::interfaces::{
     Constant, HELD_BYTES, IN_PART, INTERFACE_ID, Interfaces, LIST, Method, NUMBERS, Number, PATH,
-    RESULT, Type, alias_of, constants_of, exports_of, interface_of, key_of, letters, part_of,
-    structures_of,
+    RESULT, Type, alias_of, constants_of, every_alias, exports_of, interface_of, key_of, letters,
+    part_of, structures_of,
 };
 use super::otherwise::code;
 use super::said::{Said, told};
@@ -660,6 +660,9 @@ const COUNTS: &[&str] = &["IUnknown::AddRef", "IUnknown::Release"];
 /// The pointer an interface is answered through, the id it is asked by, and how many references C holds of an object.
 const ANSWERED_THROUGH: &str = "ppvobject";
 const ASKED_BY: &str = "riid";
+/// COM's own IUnknown, whose id unknwn.h declares: {00000000-0000-0000-C000-000000000046}, as C notes an id
+/// (<https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>).
+pub(crate) const IUNKNOWN: &str = "id 0 0 0 192 0 0 0 0 0 0 70";
 const REFERENCES: &str = "references";
 /// The status E_NOINTERFACE (<https://learn.microsoft.com/windows/win32/com/com-error-codes-1>).
 pub(crate) const E_NOINTERFACE: &str = "-2147467262";
@@ -751,7 +754,13 @@ pub(crate) fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
         .flat_map(|(name, _)| constants_of(alias_of(name)))
         .filter_map(|constant| Some((constant.noted()?, constant.documented.strip_prefix(ID_OF)?)))
         .collect();
-    // (Whether it is refused is its status's, held above.)
+    // An id no crate has, nor COM: whether it is refused is its status's, held above.
+    let declared: BTreeSet<String> = every_alias()
+        .flat_map(constants_of)
+        .filter(|constant| constant.id().is_some())
+        .filter_map(|constant| constant.noted())
+        .chain([IUNKNOWN.to_string()])
+        .collect();
     let mut asked_for_none: BTreeMap<&str, bool> = BTreeMap::new();
     for one in asked.iter().filter(|one| one.place == ASKS) {
         let given = |key: &str| {
@@ -762,7 +771,7 @@ pub(crate) fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
         };
         *asked_for_none
             .entry(given(THIS).unwrap_or_default())
-            .or_default() |= given(ASKED_BY).is_some_and(|id| !ids.contains_key(id));
+            .or_default() |= given(ASKED_BY).is_some_and(|id| !declared.contains(id));
     }
     asked_for_none
         .iter()

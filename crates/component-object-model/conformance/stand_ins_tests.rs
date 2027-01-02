@@ -686,11 +686,13 @@ fn stand_ins(said: Said) -> Told {
         Said::AnsweredOfNoKind => [&OF_NO_KIND[..], &OF_NO_KIND[1..]].map(|unanswered| answers(unanswered, &[])),
         Said::NeverAnswered => [&OF_NO_KIND[..], &[OF_NO_KIND[0], OF_NO_KIND[1], "IID_ID3D12Fence"]].map(|unanswered| answers(unanswered, &[])),
         Said::NeverRefused => [&[][..], &["IID_ID3D12Fence"]].map(|unrefused| answers(&OF_NO_KIND, unrefused)),
-        // (The fence's id is one the headers of Direct3D 12 declare, the id 1 none.)
+        // (The fence's id is one the headers of Direct3D 12 declare, DXGI's object's one of another API's, and IUnknown's COM's own; the id 1 is none.)
         Said::NeverAskedForNone => {
-            let fence = constants_of("direct3d_12").into_iter().find(|constant| constant.documented == "IID_ID3D12Fence").and_then(|constant| constant.noted()).unwrap_or_default();
+            let id_of = |alias: &str, name: &str| constants_of(alias).into_iter().find(|constant| constant.documented == name).and_then(|constant| constant.noted()).unwrap_or_default();
             let refused = |id: &str| asks(id, documented::E_NOINTERFACE, "null").to_vec();
-            [[refused(&fence), refused("id 1")].concat(), refused(&fence)].map(|notes| plain(&documented::answered_otherwise("direct3d_12", &notes)))
+            let of_another = id_of("directx_graphics_infrastructure", "IID_IDXGIObject");
+            let declared = [refused(&id_of("direct3d_12", "IID_ID3D12Fence")), refused(&of_another), refused(documented::IUNKNOWN)].concat();
+            [[declared.clone(), refused("id 1")].concat(), declared].map(|notes| plain(&documented::answered_otherwise("direct3d_12", &notes)))
         }
         Said::WordNotRead => [by_words("", &[]), by_words("", &["more"])],
         Said::WordNotWritten => [by_words("", &[]), by_words("room", &[])],
