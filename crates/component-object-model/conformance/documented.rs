@@ -754,10 +754,9 @@ pub(crate) fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
         .flat_map(|(name, _)| constants_of(alias_of(name)))
         .filter_map(|constant| Some((constant.noted()?, constant.documented.strip_prefix(ID_OF)?)))
         .collect();
-    // An id no crate has, nor COM: whether it is refused is its status's, held above.
+    // An id no crate has, nor COM: whether it is refused is its status's, held above. (Only an id is noted as one.)
     let declared: BTreeSet<String> = every_alias()
         .flat_map(constants_of)
-        .filter(|constant| constant.id().is_some())
         .filter_map(|constant| constant.noted())
         .chain([IUNKNOWN.to_string()])
         .collect();

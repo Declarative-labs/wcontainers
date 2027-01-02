@@ -505,8 +505,8 @@ pub(crate) fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
     let of_each: Vec<BTreeSet<String>> = kinds.map(|(_, bounds)| of_a_kind(bounds)).filter(|kind| !kind.is_empty()).collect();
     let of_kinds: BTreeSet<String> = of_each.iter().flatten().cloned().collect();
     let ids: BTreeMap<String, &str> = libraries.iter().flat_map(|(name, _)| constants_of(alias_of(name))).filter_map(|constant| Some((constant.noted()?, constant.documented.strip_prefix(ID_OF)?))).collect();
-    // An id no crate has, nor COM: whether it is refused is its status's, held above.
-    let declared: BTreeSet<String> = every_alias().flat_map(constants_of).filter(|constant| constant.id().is_some()).filter_map(|constant| constant.noted()).chain([IUNKNOWN.to_string()]).collect();
+    // An id no crate has, nor COM: whether it is refused is its status's, held above. (Only an id is noted as one.)
+    let declared: BTreeSet<String> = every_alias().flat_map(constants_of).filter_map(|constant| constant.noted()).chain([IUNKNOWN.to_string()]).collect();
     let mut asked_for_none: BTreeMap<&str, bool> = BTreeMap::new();
     for one in asked.iter().filter(|one| one.place == ASKS) {
         let object = one.given.iter().find(|read| read.key == letters(THIS)).map_or("", |read| read.value);
