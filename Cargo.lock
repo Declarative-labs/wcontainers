@@ -5134,9 +5134,6 @@ dependencies = [
 [[package]]
 name = "wcontainers-win32"
 version = "0.1.0"
-dependencies = [
- "raw-window-handle",
-]
 
 [[package]]
 name = "wcontainers-win32-conformance"
@@ -5149,7 +5146,6 @@ dependencies = [
 name = "wcontainers-win32-windows"
 version = "0.1.0"
 dependencies = [
- "raw-window-handle",
  "wcontainers-win32",
  "wcontainers-win32-conformance",
  "windows",

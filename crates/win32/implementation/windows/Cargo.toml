@@ -12,7 +12,6 @@ path = "conformance_run.rs"
 
 # The implementation is Windows' alone.
 [target.'cfg(windows)'.dependencies]
-raw-window-handle = "0.6.2"
 wcontainers-win32 = { path = "../.." }
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
@@ -26,7 +25,6 @@ windows = { version = "0.62.2", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_StationsAndDesktops",
     "Win32_System_Threading",
-    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]

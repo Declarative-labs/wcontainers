@@ -5,14 +5,8 @@ use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-
 /// The Windows system calls the graphics tests and the OpenGL driver make, other than Direct3D's.
 pub trait Win32 {
-    /// A window of this process's program, told from every other, as what presents into one takes it: its handle is given while the
-    /// window is open and refused once the program has closed it.
-    type Window: HasWindowHandle + HasDisplayHandle + Clone + PartialEq + Send + Sync + 'static;
-
     /// Returns this process's command line as Windows gave it.
     fn command_line(&self) -> OsString;
 
@@ -41,8 +35,20 @@ pub trait Win32 {
     /// Stops debugging `process`, which goes on running.
     fn stop_debugging(&self, process: u32) -> io::Result<()>;
 
-    /// Returns the window a device context draws into now, or none when it draws into no window.
-    fn window_of_device_context(&self, device_context: isize) -> Option<Self::Window>;
+    /// Copies a picture into what `device_context` draws into, its top left corner at the device context's, in this call alone:
+    /// nothing of the device context is kept after it, so that its program may release it, or close its window, at any time.
+    ///
+    /// `rows` holds the picture's `height` rows, the top one first, each of `width` pixels of four bytes: blue, green, red, and
+    /// one that is not shown. Returns an error of kind [`io::ErrorKind::InvalidInput`] when `rows` is of another length or a side
+    /// is longer than a device context's coordinates reach, and another error when the device context names none or takes no
+    /// picture. A picture of no pixels is copied by doing nothing.
+    fn paint_device_context(
+        &self,
+        device_context: isize,
+        width: u32,
+        height: u32,
+        rows: &[u8],
+    ) -> io::Result<()>;
 }
 
 /// A process to start suspended in a job object that ends every process in it when it closes, then run and wait for.

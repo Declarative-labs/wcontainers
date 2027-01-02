@@ -115,9 +115,39 @@ pub fn stops_debugging_a_process<T: Win32>(subject: T) {
     assert!(child.wait().unwrap().success());
 }
 
-/// Checks that a device context that names nothing draws into no window.
-pub fn finds_no_window_without_a_device_context<T: Win32>(subject: T) {
-    assert!(subject.window_of_device_context(0).is_none());
+/// Checks that a picture is copied into no device context where the number names none, though it is whole.
+pub fn paints_nothing_without_a_device_context<T: Win32>(subject: T) {
+    let painted = subject.paint_device_context(0, 2, 1, &[7; 8]);
+    assert_eq!(
+        painted.map_err(|e| e.kind()),
+        Err(std::io::ErrorKind::Other)
+    );
+}
+
+/// Checks that a picture of more or fewer bytes than its sides say, or of a side no device context's coordinates reach, is
+/// refused before any device context is looked at, and that one of no pixels is copied by doing nothing.
+pub fn refuses_a_picture_that_is_not_as_it_says<T: Win32>(subject: T) {
+    let invalid = Err(std::io::ErrorKind::InvalidInput);
+    for (width, height, bytes) in [
+        (2, 2, 12),
+        (2, 2, 20),
+        (3, 1, 8),
+        (1 << 31, 0, 0),
+        (0, 1 << 31, 0),
+    ] {
+        let painted = subject.paint_device_context(0, width, height, &vec![7; bytes]);
+        assert_eq!(
+            painted.map_err(|e| e.kind()),
+            invalid,
+            "{width} by {height} of {bytes} bytes"
+        );
+    }
+    for (width, height) in [(0, 5), (5, 0), (0, 0)] {
+        assert!(
+            subject.paint_device_context(0, width, height, &[]).is_ok(),
+            "{width} by {height}"
+        );
+    }
 }
 
 /// Returns the path of a file in the temporary folder named by `stem` and this process's number.
@@ -186,8 +216,13 @@ macro_rules! tests {
         }
 
         #[test]
-        fn finds_no_window_without_a_device_context() {
-            $crate::finds_no_window_without_a_device_context($value);
+        fn paints_nothing_without_a_device_context() {
+            $crate::paints_nothing_without_a_device_context($value);
+        }
+
+        #[test]
+        fn refuses_a_picture_that_is_not_as_it_says() {
+            $crate::refuses_a_picture_that_is_not_as_it_says($value);
         }
         $crate::tests!(@StandaloneWin32 $standalone_win32 ($value) $(($standalone_win32_value))?);
     };

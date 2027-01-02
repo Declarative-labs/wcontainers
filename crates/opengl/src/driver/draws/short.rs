@@ -12,11 +12,11 @@ use values::MesaShaderStage as S;
 
 /// Makes `call` in a context of its own with every object the device is asked for refused past the first, the second and so on,
 /// until it asks for no more; `ready` makes what it uses. After each the same context makes the call again, unrefused: what
-/// `seen` then reads is what it reads where nothing was ever refused. Then everything is given back but at most `keeps` objects,
-/// the device's own. Gives how many times the call was refused.
+/// `seen` then reads is what it reads where nothing was ever refused. Then everything is given back. Each refusal but the last is
+/// told to the program where `told`, as of every call but a frame's, which is not shown. Gives how many times the call was refused.
 fn each_refused<B: StandaloneGpu, T>(
     device: Traced<B>,
-    keeps: usize,
+    told: bool,
     ready: impl Fn(&Gl<Traced<B>>) -> T,
     call: impl Fn(&Gl<Traced<B>>, &T),
     seen: impl Fn(&Gl<Traced<B>>, &T) -> Vec<u8>,
@@ -36,7 +36,7 @@ where
         shared.backend().refuse_after(refused);
         call(&gl, &used);
         let unused = shared.backend().refuse_after(None);
-        let told = gl.context.get_device_reset_status() == guilty;
+        let guilty = gl.context.get_device_reset_status() == guilty;
         if refused.is_some() {
             call(&gl, &used);
         }
@@ -44,25 +44,25 @@ where
         drop(used);
         gl.context.destroy();
         let left = shared.backend().held() - before;
-        assert!(left <= keeps, "{left} left, {refused:?} objects given");
+        assert_eq!(left, 0, "{refused:?} objects given");
         assert_eq!(shared.backend().status(), DeviceStatus::Ok);
-        (got, unused, told)
+        (got, unused, guilty)
     };
-    let (want, _, told) = made(None);
-    assert!(!told, "refused though nothing was");
+    let (want, _, guilty) = made(None);
+    assert!(!guilty, "refused though nothing was");
     let mut each = Vec::new();
     loop {
         let given = each.len() as u32;
-        let (got, unused, told) = made(Some(given));
+        let (got, unused, guilty) = made(Some(given));
         assert_eq!(got, want, "after a call given {given} objects");
         if unused.is_some_and(|unused| unused > 0) {
             break;
         }
-        each.push(told);
+        each.push(guilty);
     }
-    // The last was given as many as it asked for; every other is told to the program, but of a frame, which is not shown.
+    // The last was given as many as it asked for.
     let refused = each.len() - 1;
-    let want = (0..=refused).map(|given| given < refused && keeps == 0);
+    let want = (0..=refused).map(|given| given < refused && told);
     assert!(each.iter().copied().eq(want), "{each:?}");
     first.context.destroy();
     refused as u32
@@ -77,7 +77,7 @@ where
     let cut = 77u16;
     each_refused(
         device,
-        0,
+        true,
         |gl| {
             let target = gl.target();
             let indices: [u16; 9] = [0, 1, 2, 3, cut, 0, 1, 2, 3];
@@ -142,7 +142,7 @@ where
     let both = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
     each_refused(
         device,
-        0,
+        true,
         |gl| {
             let small = |format, texels: &[u8]| {
                 let t = gl.texture(PIPE_TEXTURE_2D, format, [2, 2, 1], 1, 0);
@@ -209,7 +209,7 @@ where
     };
     each_refused(
         device,
-        0,
+        true,
         |gl| {
             let from = gl.target();
             filled(gl, &from, [1, 2, 3, 4]);
@@ -253,7 +253,7 @@ where
 {
     each_refused(
         device,
-        0,
+        true,
         |gl| {
             let of = |format, side| gl.texture(PIPE_TEXTURE_2D, format, [side, side, 1], 1, 0);
             let other = gl.target();
@@ -291,7 +291,7 @@ where
 {
     each_refused(
         device,
-        0,
+        true,
         |gl| {
             let array = |format| gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, 0);
             let made = [
@@ -347,7 +347,7 @@ fn a_geometry_programs_draw() -> u32 {
     ];
     each_refused(
         webgpu(),
-        0,
+        true,
         |gl| {
             let layers = gl.texture(
                 PIPE_TEXTURE_2D_ARRAY,
@@ -414,7 +414,7 @@ void main() {
 fn dispatches() -> u32 {
     each_refused(
         webgpu(),
-        0,
+        true,
         |gl| {
             [PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R32_UINT].map(|format| {
                 let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, format);
@@ -450,22 +450,24 @@ void main() {{ ivec2 at = ivec2(gl_GlobalInvocationID.x, 0); {change}; }}"
     )
 }
 
-/// A frame shown in a window, whose surface the device keeps.
+/// A frame painted into its device context, blue first, of which the device keeps nothing.
 fn a_frame() -> u32 {
     each_refused(
         recorder(),
-        1,
+        false,
         |gl| gl.target(),
         |gl, picture| {
             let context = Some(&gl.context);
             gl.driver.flush_frontbuffer(context, picture, 0, 0, 7, &[]);
         },
         |gl, picture| {
-            let shown = gl.driver.shared.backend();
-            let texels = shown.inner().shown().last().map(|frame| frame.4.to_vec());
-            drop(shown);
-            assert_eq!(texels, Some(gl.texels(picture, 0, 0, 4)));
-            texels.unwrap_or_default()
+            let host = &crate::driver::tests::HOST;
+            let painted = host.with_borrow_mut(|host| host.painted.pop());
+            let own = gl.texels(picture, 0, 0, 4);
+            let texels = own.as_chunks::<4>().0.iter();
+            let blue_first = texels.flat_map(|&[r, g, b, a]| [b, g, r, a]).collect();
+            assert_eq!(painted, Some((7, SIDE, SIDE, blue_first)));
+            painted.map(|(.., rows)| rows).unwrap_or_default()
         },
     )
 }

@@ -37,7 +37,7 @@ use crate::stage::{Samplers, Shaders, Stage, Stages, Views};
 use crate::states::{self, Blend, DepthStencil, Elements, Raster, Retired, Sampler, retire};
 use crate::streams::{self, StreamTarget, Streams};
 use crate::views::{self, SamplerView};
-use crate::windows::{self, Windows};
+use crate::windows;
 use wcontainers_nir::mesa::{ReceivedShader, Staged};
 
 /// The timeout Gallium gives for a wait without limit (`OS_TIMEOUT_INFINITE`), in nanoseconds.
@@ -60,8 +60,6 @@ pub struct Shared<B: HostWindows> {
     caps: Caps,
     /// The live programs of each content, which contexts keep what was made of while any is.
     live: Mutex<Live>,
-    /// The host windows frames were shown in.
-    windows: Mutex<Windows<B>>,
     /// The passes of the context that recorded last, the only ones of which one may be open.
     recording: Mutex<Option<Passes<B>>>,
     /// The device's name, as OpenGL's renderer string ends.
@@ -101,7 +99,6 @@ impl<B: HostWindows> Driver<B> {
                 retired: Arc::new(Mutex::new(Vec::new())),
                 caps,
                 live: Mutex::new(Live::default()),
-                windows: Mutex::new(Windows::default()),
                 recording: Mutex::new(None),
                 name,
             }),
@@ -458,11 +455,9 @@ impl<B: HostWindows> Gallium for Driver<B> {
                 return;
             };
             let (mut backend, mut tracker) = context.recording();
-            let mut windows = whole(&self.shared.windows);
             let shown = windows::show(
                 &mut *backend,
                 &mut tracker,
-                &mut windows,
                 &mut context.set.borrow_mut().blits,
                 &windows::Frame {
                     resource,
@@ -1510,7 +1505,7 @@ mod draws;
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     use wcontainers_gpu_recording::Recorder;
 
@@ -1520,16 +1515,14 @@ pub(crate) mod tests {
         Device, bytes, copied, copied_bytes, numbered, pipe_box, texels,
     };
 
-    /// The windows of a host as a test has them: a device context draws into the window of its own number unless it is said to draw
-    /// into another, that of nought into none.
+    /// The windows of a host as a test has them: every device context draws into a window, but that of nought and those said not
+    /// to.
     #[derive(Default)]
     pub(crate) struct Host {
-        pub(crate) drawn_into: HashMap<u64, u64>,
-        pub(crate) closed: HashSet<u64>,
-        /// Those no back end presents to.
-        pub(crate) unpresentable: HashSet<u64>,
-        /// Those the driver registered, by the number it gave each.
-        pub(crate) registered: Vec<(u32, u64)>,
+        /// Device contexts beside that of nought that draw into nothing.
+        pub(crate) unpainted: HashSet<u64>,
+        /// The pictures painted, each by its device context, width, height and rows.
+        pub(crate) painted: Vec<(u64, u32, u32, Vec<u8>)>,
     }
 
     thread_local! {
@@ -1538,25 +1531,17 @@ pub(crate) mod tests {
     }
 
     impl Host {
-        pub(crate) fn window_of(device_context: u64) -> Option<u64> {
-            let window = HOST.with_borrow(|host| {
-                let other = host.drawn_into.get(&device_context);
-                *other.unwrap_or(&device_context)
-            });
-            (window != 0 && Host::is_open(window)).then_some(window)
-        }
-
-        pub(crate) fn is_open(window: u64) -> bool {
-            HOST.with_borrow(|host| !host.closed.contains(&window))
-        }
-
-        pub(crate) fn register(number: u32, window: u64) -> bool {
+        /// Paints a picture as a device context takes it: one of as many bytes as its sides say, four a pixel.
+        pub(crate) fn paint(device_context: u64, width: u32, height: u32, rows: &[u8]) -> bool {
+            let pixels = width as usize * height as usize;
+            assert_eq!(rows.len(), 4 * pixels, "a picture of {width} by {height}");
             HOST.with_borrow_mut(|host| {
-                let shown = !host.unpresentable.contains(&window);
-                if shown {
-                    host.registered.push((number, window));
+                let painted = device_context != 0 && !host.unpainted.contains(&device_context);
+                if painted {
+                    let rows = rows.to_vec();
+                    host.painted.push((device_context, width, height, rows));
                 }
-                shown
+                painted
             })
         }
     }
@@ -1564,18 +1549,8 @@ pub(crate) mod tests {
     /// Has a back end's windows be those of the test's [`Host`].
     macro_rules! windows_of_the_test {
         () => {
-            type Window = u64;
-
-            fn window_of(&self, device_context: u64) -> Option<u64> {
-                crate::driver::tests::Host::window_of(device_context)
-            }
-
-            fn is_open(&self, window: &u64) -> bool {
-                crate::driver::tests::Host::is_open(*window)
-            }
-
-            fn register(&mut self, number: u32, window: u64) -> bool {
-                crate::driver::tests::Host::register(number, window)
+            fn paint(&self, device_context: u64, width: u32, height: u32, rows: &[u8]) -> bool {
+                crate::driver::tests::Host::paint(device_context, width, height, rows)
             }
         };
     }
@@ -1628,42 +1603,6 @@ pub(crate) mod tests {
         });
         let names = screens.each_ref().map(|screen| screen.get_device_vendor());
         assert_eq!(names, [b"first".as_slice(), b"second"]);
-    }
-
-    /// Draws into level and layer nought of `texture` from now on, and clears it to `colour`.
-    pub(crate) fn cleared(
-        context: &DriverContext<Recorder>,
-        texture: &Arc<Resource<Recorder>>,
-        colour: [f32; 4],
-    ) {
-        let surface = |texture: Option<_>, format| Surface {
-            reference: wcontainers_gallium::Reference { count: 0 },
-            format,
-            nr_samples: 0,
-            first_layer: 0,
-            last_layer: 0,
-            level: 0,
-            texture,
-        };
-        let none = || surface(None, values::Format(0));
-        let mut cbufs = std::array::from_fn(|_| none());
-        cbufs[0] = surface(Some(texture), texture.template.format);
-        context.set_framebuffer_state(&FramebufferState {
-            width: texture.template.width0,
-            height: texture.template.height0,
-            layers: 0,
-            samples: 0,
-            nr_cbufs: 1,
-            pls_enabled: false,
-            downscale_cbufs: false,
-            _pad: 0,
-            viewmask: 0,
-            cbufs,
-            zsbuf: none(),
-            resolve: None,
-        });
-        let colour = colour.map(f32::to_bits);
-        context.clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
     }
 
     /// Something waited for is asked after once at least, until it is done or its time is over.
