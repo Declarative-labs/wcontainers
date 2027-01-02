@@ -412,6 +412,7 @@ fn stand_ins(said: Said) -> Told {
         Said::OfNothingHere => [&[("I", "I::A", 24), ("I", "I::B", 32)][..], &[("I", "I::A", 24)]].map(entries),
         Said::LeftOut => ["struct D3D_SHADER_MACRO { int Name; };", "struct D3D_SHADER_MORE { int Name; };"].map(|text| declared(text, &[])),
         Said::TypeOtherwise => ["unsigned", "int"].map(|ty| declared(&format!("struct D3D_SHADER_MACRO {{ {ty} Name; }};"), &["C type D3D_SHADER_MACRO.Name=1 unsigned"])),
+        Said::InAnotherOrder => [["Name", "Definition"], ["Definition", "Name"]].map(|[first, second]| declared(&format!("struct D3D_SHADER_MACRO {{ int {first}; int {second}; }};"), &[])),
         Said::AddressOtherwise => ["D3D12_GPU_VIRTUAL_ADDRESS", "UINT64"].map(|ty| {
             let text = format!("struct D3D12_INDEX_BUFFER_VIEW {{ {ty} BufferLocation; unsigned SizeInBytes; }};");
             plain(&documented::facts_differing(&["direct3d_12"], &[], &[&[("D3D12_INDEX_BUFFER_VIEW", [16, 8], &[])]], &text, &[]))
@@ -429,6 +430,12 @@ fn stand_ins(said: Said) -> Told {
         Said::AnsweredOfNoKind => [&OF_NO_KIND[..], &OF_NO_KIND[1..]].map(|unanswered| answers(unanswered, &[])),
         Said::NeverAnswered => [&OF_NO_KIND[..], &[OF_NO_KIND[0], OF_NO_KIND[1], "IID_ID3D12Fence"]].map(|unanswered| answers(unanswered, &[])),
         Said::NeverRefused => [&[][..], &["IID_ID3D12Fence"]].map(|unrefused| answers(&OF_NO_KIND, unrefused)),
+        // (The fence's id is one the headers of Direct3D 12 declare, the id 1 none.)
+        Said::NeverAskedForNone => {
+            let fence = constants_of("direct3d_12").into_iter().find(|constant| constant.documented == "IID_ID3D12Fence").and_then(|constant| constant.noted()).unwrap_or_default();
+            let refused = |id: &str| asks(id, documented::E_NOINTERFACE, "null").to_vec();
+            [[refused(&fence), refused("id 1")].concat(), refused(&fence)].map(|notes| plain(&documented::answered_otherwise("direct3d_12", &notes)))
+        }
         Said::WordNotRead => [by_words("", &[]), by_words("", &["more"])],
         Said::WordNotWritten => [by_words("", &[]), by_words("room", &[])],
         Said::Panicked => [Wrong::Nothing, Wrong::Panics].map(|wrong| every_method_answers(&suite(), MadeUp::wrong(wrong))),

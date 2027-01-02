@@ -128,10 +128,11 @@ fn types_in(text: &str) -> impl Iterator<Item = (&str, (&str, &str))> {
     })
 }
 
-/// Returns the fields of the structure of the APIs `aliases` the headers name `documented`, as its crate has them; none of one that has none.
-pub(crate) fn fields_of<'i>(interfaces: &'i Interfaces, aliases: &[&str], documented: &str) -> &'i [(String, Type)] {
-    let of_the_apis = SOURCES.iter().filter(|(alias, _)| aliases.contains(alias));
-    let own = of_the_apis.flat_map(|(alias, [_, structures, _])| types_in(structures).map(move |(name, (own, _))| (name, [alias, own].join(PATH)))).find(|(name, _)| *name == documented);
+/// Returns the fields of the structure the headers name `documented`, as its crate has them; none of one that has none.
+///
+/// (A documented name is the structure of one crate alone.)
+pub(crate) fn fields_of<'i>(interfaces: &'i Interfaces, documented: &str) -> &'i [(String, Type)] {
+    let own = SOURCES.iter().flat_map(|(alias, [_, structures, _])| types_in(structures).map(move |(name, (own, _))| (name, [alias, own].join(PATH)))).find(|(name, _)| *name == documented);
     match own.and_then(|(_, own)| interfaces.shapes.get(&own)) {
         Some(Shape::Fields(fields)) => fields,
         _ => &[],

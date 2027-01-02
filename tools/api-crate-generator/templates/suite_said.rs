@@ -230,6 +230,8 @@ said! {
     NeverAnswered,
     #[error("is refused by no object")]
     NeverRefused,
+    #[error("is an object asked for no interface the headers do not declare")]
+    NeverAskedForNone,
     #[error("are two objects at one address")]
     OneAddressForTwo,
     #[error("is a line of C's that is no note of a call")]
@@ -247,6 +249,8 @@ said! {
     LeftOut,
     #[error("are the types it has here and in the header")]
     TypeOtherwise,
+    #[error("are its fields in the order they stand here and in the header")]
+    InAnotherOrder,
     #[error("are the addresses of the GPU's it has here and in the header")]
     AddressOtherwise,
     #[error("is not the integer the enumeration is of")]

@@ -10,9 +10,9 @@ use std::vec::IntoIter;
 
 use super::documented::{Entry, Layout, RETURNED};
 use super::interfaces::{
-    COMMA, CURLY, Constant, GROUPS, IN_PART, Interfaces, PATH, ROUND, SEMICOLON, SQUARE, Type,
-    alias_of, constants_of, ends_a_word, enumerations_of, every_alias, exports_of, fields_of,
-    interface_of, key, letters, part_of, structures_of, words,
+    COMMA, CURLY, GROUPS, IN_PART, Interfaces, PATH, ROUND, SEMICOLON, SQUARE, Type, alias_of,
+    constants_of, ends_a_word, enumerations_of, every_alias, exports_of, fields_of, interface_of,
+    key, letters, part_of, structures_of, words,
 };
 use super::said::Said;
 use super::whole::Found;
@@ -741,14 +741,11 @@ impl Declared {
     /// What one API's header declares may be in the crate of another.
     fn of_the_crates(&self, here: &Here<'_>) -> Vec<List> {
         let tables = here.tables();
-        let constants = every_alias().flat_map(constants_of).collect::<Vec<_>>();
-        let documented = |is_one: fn(&Constant<'_>) -> bool| {
-            constants
-                .iter()
-                .filter(move |constant| is_one(constant))
-                .map(|constant| constant.documented.to_string())
-                .collect::<BTreeSet<_>>()
-        };
+        // (An id and a length are constants too, each under a documented name no other constant has: each list is held by all their names.)
+        let documented: BTreeSet<String> = every_alias()
+            .flat_map(constants_of)
+            .map(|constant| constant.documented.to_string())
+            .collect();
         let enumerated = self.enumerations.iter().flat_map(|(tag, values)| {
             values
                 .iter()
@@ -786,7 +783,7 @@ impl Declared {
                     .cloned()
                     .chain(Self::of_these(here, &self.constants))
                     .collect(),
-                documented(|_| true),
+                documented.clone(),
             ),
             (
                 ListOf::Id,
@@ -796,7 +793,7 @@ impl Declared {
                         .iter()
                         .filter(|id| !is_of_an_interface_left_out(id)),
                 ),
-                documented(|constant| constant.id().is_some()),
+                documented.clone(),
             ),
             // (The length of an array in a member without a name has the metadata's name for that between the two.)
             (
@@ -806,7 +803,7 @@ impl Declared {
                         [structure, &last(&member, &IN_PART.to_string())].join(PATH)
                     })
                     .collect(),
-                documented(|constant| constant.is_a_length())
+                documented
                     .iter()
                     .filter_map(|name| name.split_once(PATH))
                     .map(|(of, field)| [of, &last(field, PATH)].join(PATH))
@@ -860,7 +857,7 @@ impl Declared {
             .copied()
             .flatten()
             .flat_map(|(name, ..)| {
-                let ours = fields_of(&interfaces, here.aliases, name);
+                let ours = fields_of(&interfaces, name);
                 self.members_of(name).into_iter().filter_map(move |member| {
                     let (_, ty) = ours
                         .iter()
@@ -883,6 +880,37 @@ impl Declared {
                     Said::AddressOtherwise,
                 )
             });
+        found
+    }
+
+    /// Returns each structure of the crates of `here` whose fields stand in another order than the header declares them in.
+    ///
+    /// The fields both have are compared, by their names: which there are is held by the lists, and where each lies by the layouts.
+    pub(crate) fn orders_differing(&self, here: &Here<'_>) -> Found {
+        let interfaces = Interfaces::of_every_api();
+        let mut found = Found::default();
+        for structure in here.aliases.iter().flat_map(|alias| structures_of(alias)) {
+            let ours: Vec<String> = fields_of(&interfaces, structure)
+                .iter()
+                .map(|(field, _)| letters(field))
+                .collect();
+            let declared = self
+                .structures
+                .get(split(&self.resolved(structure)).0)
+                .into_iter()
+                .flatten();
+            let theirs: Vec<String> = declared
+                .map(|member| letters(&member.name))
+                .filter(|member| ours.contains(member))
+                .collect();
+            if ours
+                .iter()
+                .filter(|field| theirs.contains(field))
+                .ne(theirs.iter())
+            {
+                found.say(structure, "", Said::InAnotherOrder);
+            }
+        }
         found
     }
 

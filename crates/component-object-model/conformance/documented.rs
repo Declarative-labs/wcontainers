@@ -404,6 +404,7 @@ pub fn facts_differing(
         .for_each(|(of, name)| found.say(name, of.text(), Said::OfNothingHere));
     found.0.extend(headers.left_out(&here).0);
     found.0.extend(headers.types_differing(&here, &types).0);
+    found.0.extend(headers.orders_differing(&here).0);
     found.0.extend(headers.addresses_differing(&here).0);
     let tested = aliases.last().unwrap_or(&"");
     differences_from(
@@ -656,8 +657,9 @@ fn status_of(place: &str, answer: &str) -> Option<String> {
 /// (<https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>)
 pub(crate) const ASKS: &str = "IUnknown::QueryInterface";
 const COUNTS: &[&str] = &["IUnknown::AddRef", "IUnknown::Release"];
-/// The pointer an interface is answered through, and how many references C holds of an object.
+/// The pointer an interface is answered through, the id it is asked by, and how many references C holds of an object.
 const ANSWERED_THROUGH: &str = "ppvobject";
+const ASKED_BY: &str = "riid";
 const REFERENCES: &str = "references";
 /// The status E_NOINTERFACE (<https://learn.microsoft.com/windows/win32/com/com-error-codes-1>).
 pub(crate) const E_NOINTERFACE: &str = "-2147467262";
@@ -700,7 +702,8 @@ fn is_of_com(one: &Asked<'_>, mut say: impl FnMut(&str, Said)) -> bool {
 
 /// Returns what is wrong of the answers of the objects of the API `alias`'s suite, each asked for each interface (between_ask_all): `notes` are C's.
 ///
-/// Each interface of a kind the suite makes is answered by an object, and no other is; and each that some kind made is not of is refused by one.
+/// Each interface of a kind the suite makes is answered by an object, and no other is; each that some kind made is not of is refused by one;
+/// and each object is asked for one the headers do not declare too.
 pub(crate) fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
     let mut found = Found::default();
     let lines: Vec<&str> = notes.iter().map(String::as_str).collect();
@@ -748,6 +751,23 @@ pub(crate) fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
         .flat_map(|(name, _)| constants_of(alias_of(name)))
         .filter_map(|constant| Some((constant.noted()?, constant.documented.strip_prefix(ID_OF)?)))
         .collect();
+    // (Whether it is refused is its status's, held above.)
+    let mut asked_for_none: BTreeMap<&str, bool> = BTreeMap::new();
+    for one in asked.iter().filter(|one| one.place == ASKS) {
+        let given = |key: &str| {
+            one.given
+                .iter()
+                .find(|read| read.key == letters(key))
+                .map(|read| read.value)
+        };
+        *asked_for_none
+            .entry(given(THIS).unwrap_or_default())
+            .or_default() |= given(ASKED_BY).is_some_and(|id| !ids.contains_key(id));
+    }
+    asked_for_none
+        .iter()
+        .filter(|(_, is_asked)| !**is_asked)
+        .for_each(|(object, _)| found.say(object, "", Said::NeverAskedForNone));
     let answers: BTreeMap<&str, &BTreeSet<bool>> = answers
         .iter()
         .filter_map(|(id, answers)| Some((*ids.get(*id)?, answers)))

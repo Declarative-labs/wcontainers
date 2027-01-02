@@ -106,6 +106,21 @@ impl Hash for Exploding {
     fn hash<H: Hasher>(&self, _: &mut H) {}
 }
 
+/// The value of the two-faced test, of two tables of its own: IUnknown's, and `SECOND_FACE`'s.
+struct Faced(u32);
+
+impl PartialEq for Faced {
+    fn eq(&self, other: &Faced) -> bool {
+        distinct(self, other)
+    }
+}
+impl Eq for Faced {}
+impl Hash for Faced {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
 /// An implementation's object as the identity tests see it: the object it is (`object`), and the hash it answers
 /// (`bucket`), so that two objects may hash alike. Its `Hash` panics for `bucket` `PANICS`, its `PartialEq` panics when
 /// either side's object is `PANICS`, and its `PartialEq` runs this thread's `ON_EQ` once first (taking it out).
@@ -156,7 +171,7 @@ impl Drop for Exploding {
 }
 
 /// The probe's table, the count test's, the weak test's and the address tests': each type's own.
-static ENTRY_POINTS: [UnknownTable; 8] = [
+static ENTRY_POINTS: [UnknownTable; 10] = [
     unknown_table::<Probe>(),
     unknown_table::<Counting>(),
     unknown_table::<Device>(),
@@ -165,6 +180,8 @@ static ENTRY_POINTS: [UnknownTable; 8] = [
     unknown_table::<Exploding>(),
     unknown_table::<Same>(),
     unknown_table::<Same>(),
+    unknown_table::<Faced>(),
+    unknown_table::<Faced>(),
 ];
 
 /// Every test serves into the process's one table: each holds this while it runs, so that the chunk test knows that the
@@ -225,6 +242,14 @@ fn same_interfaces(interface: &Guid) -> Option<Table> {
 
 fn other_kind_interfaces(interface: &Guid) -> Option<Table> {
     (*interface == IID_IUNKNOWN).then(|| table(7))
+}
+
+/// The id of the two-faced test's second interface, which is of no header.
+const SECOND_FACE: Guid = Guid { data1: 2, data2: 0, data3: 0, data4: [0; 8] };
+
+/// The two-faced test's kind: IUnknown's table, and another for `SECOND_FACE`.
+fn faced_interfaces(interface: &Guid) -> Option<Table> {
+    [(IID_IUNKNOWN, 8), (SECOND_FACE, 9)].into_iter().find(|(id, _)| id == interface).map(|(_, which)| table(which))
 }
 
 /// A `Same` served as the identity tests' kind, handed to the C side: its address.
@@ -413,6 +438,24 @@ fn an_address_inside_one_of_our_objects_is_none_at_every_entry() {
     assert_eq!(unknown, Some(address), "IUnknown is answered by the object's own address (COM's identity)");
     drop(served);
     assert_eq!(answers(address), NONE, "the dead object");
+}
+
+#[test]
+fn iunknown_asked_through_any_face_is_the_objects_first_word() {
+    // COM's identity: QueryInterface for IUnknown answers one pointer for an object, through whichever of its interfaces
+    // it is asked (https://learn.microsoft.com/windows/win32/api/unknwn/nf-unknwn-iunknown-queryinterface(refiid_void)).
+    // The second face is a word of its own, found again through either.
+    let _serial = serial();
+    let key = GlueKey::OWN;
+    let served = serve(key, Faced(3), Vec::new(), faced_interfaces).expect("served");
+    let first = served.address();
+    let asked = |through: usize, interface: &Guid| query::<Faced>(key, through, interface).map(|queried| queried.address());
+    let second = asked(first, &SECOND_FACE).expect("the second face");
+    let value = |through: usize| object::<Faced>(key, through).map(|found| found.value().0);
+    assert_eq!(
+        ([asked(second, &IID_IUNKNOWN), asked(first, &IID_IUNKNOWN), asked(second, &SECOND_FACE)], value(second)),
+        ([Some(first), Some(first), Some(second)], Some(3)),
+    );
 }
 
 #[test]

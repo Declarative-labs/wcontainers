@@ -244,3 +244,31 @@ fn a_type_that_is_not_the_headers_is_told() {
     assert_eq!([field("float"), field("double")], [vec![], vec![otherwise("D3DVECTOR.x", "double and FLOAT")]]);
     assert_eq!(types("struct D3DVECTOR { float x; };", &[], &[]), [otherwise("D3DVECTOR.x", " and float")]);
 }
+
+/// Returns what is told of the order of the fields of the structures of Direct3D's common crate, with the header `text`.
+fn orders(text: &str) -> Vec<String> {
+    let here = Here { aliases: &["direct3d_common"], entries: &[], layouts: &[] };
+    Declared::read(text).orders_differing(&here).0.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn fields_in_another_order_than_the_headers_are_told() {
+    // D3D_SHADER_MACRO is Name, then Definition (https://learn.microsoft.com/windows/win32/api/d3dcommon/ns-d3dcommon-d3d_shader_macro).
+    let macro_of = |fields: &str| orders(&format!("struct D3D_SHADER_MACRO {{ {fields} }};"));
+    assert_eq!(macro_of("char *Name; char *Definition;"), Vec::<String>::new());
+    assert_eq!(macro_of("char *Definition; char *Name;"), ["D3D_SHADER_MACRO are its fields in the order they stand here and in the header"]);
+    // A field one side alone has is no order: which there are is held by the lists.
+    assert_eq!([macro_of("int Before; char *Name; int Between; char *Definition;"), macro_of("char *Name;")], [Vec::<String>::new(), Vec::new()]);
+}
+
+#[test]
+fn what_is_declared_otherwise_is_said_of_the_suites_it_names() {
+    // A structure only refused methods take is left out of the layouts of DXGI's suite, and a set of flags the headers pass as a number
+    // is of another type there; a suite exceptions.rs names nothing of is told of neither.
+    let of = |alias: &str| super::super::exceptions::declared_otherwise(alias);
+    let said = [("SECURITY_ATTRIBUTES", "layout", Said::LeftOut), ("CreateDXGIFactory2.flags", "DXGI_CREATE_FACTORY_FLAGS and UINT", Said::TypeOtherwise)];
+    assert_eq!(said.map(|one| of("directx_graphics_infrastructure").contains(&one)), [true, true]);
+    assert_eq!(of("of_no_api"), Vec::new());
+    let is_of_another_type = super::super::exceptions::is_of_another_type;
+    assert_eq!(["IDXGISurface::Map.flags", "RECT.left"].map(is_of_another_type), [true, false]);
+}
