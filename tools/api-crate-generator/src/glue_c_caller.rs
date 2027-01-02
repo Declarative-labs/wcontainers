@@ -2389,6 +2389,29 @@ mod tests {
         assert_eq!(in_read_as_out, Err("I::M: parameter 0 (Value) is not written by its annotation but written by the glue's reading".to_string()));
     }
 
+    /// Checks that each answer the serving glue gives itself of an object it made names the cases of the methods that make and answer it.
+    ///
+    /// A descriptor heap is made by CreateDescriptorHeap and answers its CPU start for each heap type a method takes a descriptor of, and its GPU
+    /// start for a shader-visible one (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createdescriptorheap>); a buffer
+    /// made by CreateCommittedResource answers its address (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-getgpuvirtualaddress>).
+    #[test]
+    fn each_answer_of_a_made_object_names_the_cases_of_its_methods() {
+        super::super::writing("direct3d-12", |writer| {
+            let (heap, resource) = ("ID3D12DescriptorHeap", "ID3D12Resource");
+            let (made_heap, cpu, gpu) = ("ID3D12Device::CreateDescriptorHeap", "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart", "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart");
+            let (made_buffer, address) = ("ID3D12Device::CreateCommittedResource", "ID3D12Resource::GetGPUVirtualAddress");
+            // (In another order than any table has, so that a case is found by its name alone.)
+            let cases: Vec<String> = [address, made_buffer, gpu, cpu, made_heap].map(ToString::to_string).to_vec();
+            let key = |name: &str| ("Windows.Win32.Graphics.Direct3D12".to_string(), name.to_string());
+            let plan = super::Plan { interfaces: vec![key(resource), key(heap)], index: [(key(resource), 0), (key(heap), 1)].into_iter().collect() };
+            let made = writer.answers_of_made(&plan, &cases).expect("the answers of made objects");
+            let named: std::collections::BTreeSet<(&str, &str, usize, usize)> = made.iter().map(|[maker, answerer, interface, first]| (cases[*maker].as_str(), cases[*answerer].as_str(), *interface, *first)).collect();
+            // The heap types: CBV_SRV_UAV 0, RTV 2 and DSV 3 of the CPU's, CBV_SRV_UAV of the GPU's; a buffer's dimension, BUFFER 1.
+            let expected = [(made_heap, cpu, 1, 0), (made_heap, cpu, 1, 2), (made_heap, cpu, 1, 3), (made_heap, gpu, 1, 0), (made_buffer, address, 0, 1)];
+            assert_eq!(named, expected.into_iter().collect());
+        });
+    }
+
     /// Checks that an interface's number is its place in the list, and that one not listed, or none at all, fails with what hands it out.
     #[test]
     fn an_interface_not_listed_fails_generation() {
