@@ -657,11 +657,11 @@ fn status_of(place: &str, answer: &str) -> Option<String> {
 /// (<https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>)
 pub(crate) const ASKS: &str = "IUnknown::QueryInterface";
 const COUNTS: &[&str] = &["IUnknown::AddRef", "IUnknown::Release"];
-/// The pointer an interface is answered through, the id it is asked by, and how many references C holds of an object.
+/// The pointer an interface is answered through, and how many references C holds of an object.
 const ANSWERED_THROUGH: &str = "ppvobject";
-const ASKED_BY: &str = "riid";
-/// COM's own IUnknown, whose id unknwn.h declares: {00000000-0000-0000-C000-000000000046}, as C notes an id
-/// (<https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>).
+/// COM's own IUnknown's id, as C notes one.
+///
+/// (unknwn.h declares it {00000000-0000-0000-C000-000000000046}: <https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>.)
 pub(crate) const IUNKNOWN: &str = "id 0 0 0 192 0 0 0 0 0 0 70";
 const REFERENCES: &str = "references";
 /// The status E_NOINTERFACE (<https://learn.microsoft.com/windows/win32/com/com-error-codes-1>).
@@ -763,15 +763,16 @@ pub(crate) fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
         .collect();
     let mut asked_for_none: BTreeMap<&str, bool> = BTreeMap::new();
     for one in asked.iter().filter(|one| one.place == ASKS) {
-        let given = |key: &str| {
-            one.given
-                .iter()
-                .find(|read| read.key == letters(key))
-                .map(|read| read.value)
-        };
-        *asked_for_none
-            .entry(given(THIS).unwrap_or_default())
-            .or_default() |= given(ASKED_BY).is_some_and(|id| !declared.contains(id));
+        let object = one
+            .given
+            .iter()
+            .find(|read| read.key == letters(THIS))
+            .map_or("", |read| read.value);
+        // (The interface is asked by the one id the call is given.)
+        *asked_for_none.entry(object).or_default() |= one
+            .given
+            .iter()
+            .any(|read| Word::Id.starts(read.value) && !declared.contains(read.value));
     }
     asked_for_none
         .iter()

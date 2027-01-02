@@ -692,7 +692,10 @@ fn stand_ins(said: Said) -> Told {
             let refused = |id: &str| asks(id, documented::E_NOINTERFACE, "null").to_vec();
             let of_another = id_of("directx_graphics_infrastructure", "IID_IDXGIObject");
             let declared = [refused(&id_of("direct3d_12", "IID_ID3D12Fence")), refused(&of_another), refused(documented::IUNKNOWN)].concat();
-            [[declared.clone(), refused("id 1")].concat(), declared].map(|notes| plain(&documented::answered_otherwise("direct3d_12", &notes)))
+            // (A second object, asked the same of its own: each object is held alone.)
+            let of_another_object = |notes: Vec<String>| notes.iter().map(|note| note.replace("This=object 7", "This=object 9")).collect::<Vec<_>>();
+            let each = |second: Vec<String>| [declared.clone(), refused("id 1"), of_another_object(second)].concat();
+            [each([declared.clone(), refused("id 1")].concat()), each(declared.clone())].map(|notes| plain(&documented::answered_otherwise("direct3d_12", &notes)))
         }
         Said::WordNotRead => [by_words("", &[]), by_words("", &["more"])],
         Said::WordNotWritten => [by_words("", &[]), by_words("room", &[])],
