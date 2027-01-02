@@ -7,6 +7,7 @@ use super::*;
 use wcontainers_gpu::slow::SlowPath;
 
 on_each_device! {
+    each_blit_reads_the_level_it_names
     a_blit_that_copies_bits_draws_nothing
     a_blit_writes_the_channels_it_names
     a_copy_between_two_formats_keeps_the_bits
@@ -17,6 +18,45 @@ on_each_device! {
     a_whole_resolve_draws_nothing
     a_resolve_of_a_part_or_to_another_size_is_drawn
     a_blit_of_layers_of_samples_goes_layer_by_layer
+}
+
+/// Blits from the levels of one texture one after another each read the level they name, not that of a blit before: of normalised
+/// texels, which are drawn, and of whole numbers, which are copied where the boxes are of one size and drawn where they are not.
+fn each_blit_reads_the_level_it_names<B: HostWindows>(gl: &Gl<B>) {
+    for format in [PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_UINT] {
+        let from = gl.texture(PIPE_TEXTURE_2D, format, [4, 4, 1], 3, 0);
+        // Every texel of level n is of red 10 (n + 1).
+        let texel = |level: u32| [10 * (level as u8 + 1), 1, 2, 255];
+        for level in 0..3 {
+            let side = 4 >> level;
+            let texels = texel(level).repeat((side * side) as usize);
+            gl.write(&from, level, [0, 0, 0, side, side, 1], &texels, 4 * side);
+        }
+        for (level, grown) in [
+            (0, false),
+            (2, true),
+            (1, false),
+            (2, false),
+            (0, true),
+            (1, true),
+        ] {
+            let to = gl.texture(PIPE_TEXTURE_2D, format, [2, 2, 1], 1, 0);
+            gl.write(&to, 0, [0, 0, 0, 2, 2, 1], &[7; 16], 8);
+            let side = if grown { 2 } else { 1 };
+            gl.context.blit(&blit(
+                (&from, level, area(0, 0, 0, 1, 1, 1)),
+                (&to, 0, area(0, 0, 0, side, side, 1)),
+                PIPE_MASK_RGBA,
+            ));
+            let mut want = [[7; 4]; 4];
+            for at in [0, 1, 2, 3].into_iter().filter(|at| grown || *at == 0) {
+                want[at] = texel(level);
+            }
+            let what = format!("level {level} of {format}, grown {grown}");
+            assert_eq!(gl.texels(&to, 0, 0, 4), want.concat(), "{what}");
+        }
+    }
+    gl.ok();
 }
 
 /// How many times a blit has drawn its colours.
