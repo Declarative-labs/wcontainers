@@ -150,6 +150,43 @@ fn shader(r: &mut Recorder, entry: &str, stage: ShaderStage) -> Id {
     .unwrap()
 }
 
+/// Each shader held is told once by [`Recorder::shaders`], with its entry point and key, among objects of other kinds; one destroyed
+/// is told no more.
+#[test]
+fn the_shaders_held_are_told_and_no_other() {
+    let mut r = full();
+    let told = |r: &Recorder| -> Vec<(String, [u8; 32])> {
+        let mut told: Vec<_> = r
+            .shaders()
+            .map(|s| (s.entry_point.clone(), s.key))
+            .collect();
+        told.sort();
+        told
+    };
+    let own = |entry: &str| {
+        (
+            entry.to_string(),
+            *blake3::hash(entry.as_bytes()).as_bytes(),
+        )
+    };
+    assert_eq!(told(&r), []);
+    let ids = shader(&mut r, "ids", ShaderStage::Compute);
+    let buffer = r
+        .create_buffer(&BufferDesc {
+            size: 16,
+            usage: BufferUsage::STORAGE,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    let logic = shader(&mut r, "logic", ShaderStage::Compute);
+    assert_eq!(told(&r), [own("ids"), own("logic")]);
+    r.destroy(Object::Shader(ids));
+    assert_eq!(told(&r), [own("logic")]);
+    r.destroy(Object::Shader(logic));
+    r.destroy(Object::Buffer(buffer));
+    assert_eq!(told(&r), []);
+}
+
 fn compute(r: &mut Recorder, entry: &str) -> Result<Id, GpuError> {
     let s = shader(r, entry, ShaderStage::Compute);
     r.create_program(&Program::Compute(&s))

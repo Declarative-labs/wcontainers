@@ -58,10 +58,13 @@ impl Recorder {
 
     /// Every shader it holds.
     pub fn shaders(&self) -> impl Iterator<Item = &ShaderModule> {
-        self.objects.iter().flatten().filter_map(|object| match object {
-            Obj::Shader(module) => Some(&**module),
-            _ => None,
-        })
+        self.objects
+            .iter()
+            .flatten()
+            .filter_map(|object| match object {
+                Obj::Shader(module) => Some(&**module),
+                _ => None,
+            })
     }
 
     /// Every frame presented, in order: its window, its format, its width and height, whether it was to
