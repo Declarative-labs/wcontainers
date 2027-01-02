@@ -205,7 +205,7 @@ fn arguments_in_a_buffer_draw_as_those_of_a_call<B: HostWindows>(gl: &Gl<B>) {
         gl.vertices(&[(&elements, 0, 4)], &[(0, 0, PIPE_FORMAT_R32_UINT, 1)]);
     };
     // Each: vertices, instances, the first vertex or index, for indices what is added to each, the first instance.
-    let plain = [vec![2u32, 1, 1, 3], vec![1, 0, 0, 0], vec![1, 2, 1, 0]];
+    let plain = [vec![2u32, 1, 1, 3], vec![1, 0, 0, 0], vec![1, 2, 2, 0]];
     let minus = u32::MAX;
     let indexed = [
         vec![2u32, 2, 1, minus, 1],
@@ -215,7 +215,7 @@ fn arguments_in_a_buffer_draw_as_those_of_a_call<B: HostWindows>(gl: &Gl<B>) {
     let indices = gl.buffer(&[9u32, 1, 3, 2].map(u32::to_le_bytes).concat());
     // The pixels of each and what each holds: vertex, element and instance.
     // The last has one vertex: a second would be beside it.
-    let of_plain = [[1, 3, 0], [2, 3, 0], [1, 0, 0], [1, 1, 1]];
+    let of_plain = [[1, 3, 0], [2, 3, 0], [2, 0, 0], [2, 1, 1]];
     let of_indexed = [[0, 1, 0], [2, 1, 0], [0, 2, 1], [2, 2, 1], [3, 0, 0]];
     for (draws, by_index, pixels) in [
         (&plain, false, &of_plain[..]),
